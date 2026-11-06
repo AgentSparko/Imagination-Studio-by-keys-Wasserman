@@ -58,6 +58,7 @@ FastH3 video with sound (125 GB), motion graphics, Finish and phone notification
 | `--image-only` | Qwen-Image-2.1 only (26 GB) |
 | `--ref2va` | Reference pictures to video (39 GB more) |
 | `--swap` | The Library's Character Swap: MiniMax H3 Ref2VA in int8, two LoRAs and SAM 3.1 (23 GB more; 2.1 GB where the int8 Ref2VA is already there). DGX Spark and CUDA only |
+| `--remake` | The Library's Remake (Viggle Remake): its node pack, the merged int8 swap and edit models and their bf16 LoRAs (50 GB more). bf16 also needs `--h3-base`. DGX Spark and CUDA only |
 | `--h3-base` | MiniMax H3's own transformer, for keyframe LoRAs and the Library actions (40 GB more) |
 | `--image-edit` | Qwen-Image-2.1's 40-step model (14 GB more) |
 | `--flux3` | FLUX3-K pictures (41 GB more, gated) |

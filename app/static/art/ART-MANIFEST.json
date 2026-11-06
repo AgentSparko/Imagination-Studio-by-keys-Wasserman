@@ -512,6 +512,14 @@
    "aspect": "16:9",
    "purpose": "Apps: Extend a clip from its last frame",
    "ready": true
+  },
+  {
+   "name": "app-remake",
+   "file": "art/app-remake.webp",
+   "size": "1280x720",
+   "aspect": "16:9",
+   "purpose": "Apps: Remake, the same shot recast or changed",
+   "ready": true
   }
  ]
 }

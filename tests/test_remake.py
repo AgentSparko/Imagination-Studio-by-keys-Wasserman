@@ -1,0 +1,411 @@
+"""Remake (app/remake.py, spark/spark_remake.py, spark/studio_remake, spark/setup-remake.sh, app/static/remake.js): the
+settings a remake takes and refuses, int8 by default and bf16 by itself with a hub LoRA, the prompt it writes, the graph
+it sends to ComfyUI for each kind of weights, the memory check and the installer. Nothing is rendered: ComfyUI and the
+studio around the action are stood in for.
+Run: python3 -m pytest tests/test_remake.py."""
+
+import importlib.util
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "app"))
+sys.path.insert(0, str(ROOT / "spark"))
+import remake  # noqa: E402
+
+spec = importlib.util.spec_from_file_location("spark_remake", ROOT / "spark/spark_remake.py")
+spark_remake = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(spark_remake)
+
+IDLE_SPARK = {"MemTotal": 124_500, "MemAvailable": 118_000, "MemFree": 118_000}  # MB: an idle DGX Spark
+
+
+@pytest.fixture(autouse=True)
+def keep_environment(monkeypatch):
+    import memory_guard
+
+    monkeypatch.setattr(memory_guard, "meminfo", lambda text=None: dict(IDLE_SPARK))
+    monkeypatch.setattr(memory_guard, "device", lambda fresh=False: None)
+    monkeypatch.setattr(memory_guard, "server_pid", lambda: None)
+    monkeypatch.delenv("STUDIO_ROOM_MB", raising=False)
+    saved = {k: os.environ.get(k) for k in ("SPARK_MODELS", "PREFIX")}
+    yield
+    for k, v in saved.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
+
+
+def stand_in(tmp_path, spark=True, length=8.0, installed=True, base=True, loras=None):
+    home = tmp_path / "home"
+    for name in ("renders", "uploads"):
+        (home / name).mkdir(parents=True, exist_ok=True)
+    (home / "uploads/clip.mp4").write_bytes(b"clip")
+    (home / "uploads/a.png").write_bytes(b"png")
+    (home / "uploads/b.png").write_bytes(b"png")
+    models, prefix = tmp_path / "models", tmp_path / "prefix"
+    (prefix / "venv/bin").mkdir(parents=True)
+    (prefix / "venv/bin/python").write_text("")
+    (prefix / "ComfyUI").mkdir(parents=True)
+    (prefix / "ComfyUI/main.py").write_text("")
+    if installed:
+        files = list(remake.INT8.values()) + list(remake.LORA.values()) + ([remake.BASE] if base else [])
+        for one in files:
+            (models / one).parent.mkdir(parents=True, exist_ok=True)
+            (models / one).write_bytes(b"x")
+        (prefix / remake.NODES).parent.mkdir(parents=True)
+        (prefix / remake.NODES).write_text("")
+    os.environ["SPARK_MODELS"], os.environ["PREFIX"] = str(models), str(prefix)
+
+    def inside(path):
+        found = (home / str(path)).resolve()
+        if not str(found).startswith(str(home.resolve())):
+            raise HTTPException(400, "outside the studio folder")
+        return found
+
+    def resolve(picked, target="video"):
+        return [{"id": p["id"], "path": str(tmp_path / f"{p['id']}.safetensors"), "strength": float(p.get("strength", 1)),
+                 "lead": "80s_horror_wk", "trigger": "80s_horror_wk", "comma": False} for p in picked]
+
+    def lead(prompt, picked):
+        return prompt.replace("[Shot 1] ", "[Shot 1] 80s_horror_wk. ", 1)
+
+    router, build, title, source, guess = remake.attach(home, ROOT, spark, inside, lambda p: str(Path(p).relative_to(home.resolve())),
+                                                        lambda path: (length, True), None, resolve, lead)
+    return SimpleNamespace(home=home, router=router, build=build, title=title, source=source, guess=guess, models=models, prefix=prefix)
+
+
+GOOD = {"mode": "swap", "video": "uploads/clip.mp4", "pictures": ["uploads/a.png", "uploads/b.png"], "pins": [12, 100], "frames": 124,
+        "change": "a tall woman with silver braids in a teal sweater"}
+
+
+def arg(command, flag):
+    return command[command.index(flag) + 1]
+
+
+def test_frames_are_seventeen_n_plus_five_from_90_to_345():
+    assert [n for n in range(80, 360) if remake.frames_valid(n)] == list(range(90, 346, 17))
+    assert remake.frames_for(5.2) == 124 and remake.frames_for(20) == 345 and remake.frames_for(1) == 90
+
+
+def test_a_remake_runs_int8_by_default_with_its_pictures_pins_and_a_written_prompt(tmp_path):
+    s = stand_in(tmp_path)
+    command, env, outputs = s.build("remake", dict(GOOD), "job1")
+    assert command[1].endswith("spark/spark_remake.py") and arg(command, "--mode") == "swap"
+    assert arg(command, "--weights") == "int8" and arg(command, "--unet").endswith("viggle_remake_swap_pruned_int8_convrot.safetensors")
+    assert "--remake-lora" not in command and "--lora" not in command
+    assert [command[i + 1] for i, c in enumerate(command) if c == "--picture"] == [str(s.home / "uploads/a.png"), str(s.home / "uploads/b.png")]
+    assert [command[i + 1] for i, c in enumerate(command) if c == "--pin"] == ["12", "100"]
+    assert arg(command, "--frames") == "124" and arg(command, "--size") == "480" and arg(command, "--seed") == "0"
+    prompt = next(c for c in command if c.startswith("--prompt="))[len("--prompt="):]
+    for section in ("subject_definitions:", "summary:", "retention_analysis:", "detailed_description:", "overall_soundscape:", "non_diegetic_music:"):
+        assert section in prompt
+    assert "a tall woman with silver braids" in prompt and "00:00.500 the frame matches <Picture 1>" in prompt
+    assert outputs == [str(s.home / "renders/job1.mp4")] and env["SPARK_MODELS"] == str(s.models)
+
+
+def test_bf16_loads_the_base_and_the_modes_lora_and_a_hub_lora_switches_to_it_by_itself(tmp_path):
+    s = stand_in(tmp_path)
+    command, _, _ = s.build("remake", {**GOOD, "mode": "edit", "weights": "bf16"}, "job2")
+    assert arg(command, "--weights") == "bf16" and arg(command, "--unet").endswith("minimax_h3_fl2va_pruned_bf16.safetensors")
+    assert arg(command, "--remake-lora").endswith("viggle_remake_edit_comfyui.safetensors")
+    command, _, _ = s.build("remake", {**GOOD, "weights": "int8", "loras": [{"id": "horror", "strength": 0.8}]}, "job3")
+    assert arg(command, "--weights") == "bf16" and arg(command, "--lora") == f"{tmp_path / 'horror.safetensors'}:0.8"
+    assert "[Shot 1] 80s_horror_wk. " in next(c for c in command if c.startswith("--prompt="))  # the LoRA's trigger leads the shot
+
+
+def test_a_prompt_of_ones_own_is_sent_as_it_is(tmp_path):
+    s = stand_in(tmp_path)
+    mine = "subject_definitions:\n<Video 1> is ...\n\nsummary:\n..."
+    command, _, _ = s.build("remake", {**GOOD, "prompt": mine, "change": ""}, "job4")
+    assert "--prompt=" + mine in command
+
+
+@pytest.mark.parametrize("change, said", [
+    ({"mode": "both"}, "swap or edit"),
+    ({"pictures": []}, "one to 4 painted pictures"),
+    ({"pictures": ["uploads/a.png"] * 5}, "one to 4 painted pictures"),
+    ({"pictures": ["uploads/clip.mp4"]}, "is not a picture"),
+    ({"video": None}, "choose a clip"),
+    ({"frames": 100}, "17n + 5"),
+    ({"frames": 360}, "17n + 5"),
+    ({"frames": 226}, "run past its end"),
+    ({"start": 4}, "run past its end"),
+    ({"start": -1}, "0 s or later"),
+    ({"pins": [12]}, "one pin per picture"),
+    ({"pins": [12, 124]}, "a pin is a frame of the part"),
+    ({"pins": [True, 3]}, "list of frame numbers"),
+    ({"change": "", "prompt": ""}, "write the prompt"),
+    ({"prompt": "x" * 12001}, "at most 12000"),
+    ({"size": 600}, "480, 736 or 768"),
+    ({"seed": -1}, "whole number"),
+    ({"weights": "fp8"}, "int8 or bf16"),
+])
+def test_what_a_remake_refuses(tmp_path, change, said):
+    s = stand_in(tmp_path)
+    with pytest.raises(HTTPException) as refused:
+        s.build("remake", {**GOOD, **change}, "job")
+    assert said in refused.value.detail
+
+
+def test_frames_default_to_the_longest_part_the_clip_has(tmp_path):
+    s = stand_in(tmp_path, length=8.0)
+    command, _, _ = s.build("remake", {**{k: v for k, v in GOOD.items() if k not in ("frames", "pins")}}, "job")
+    assert arg(command, "--frames") == "192"  # 8 s is 192 frames, 17 x 11 + 5
+    command, _, _ = stand_in(tmp_path / "less", length=7.9).build("remake", {**{k: v for k, v in GOOD.items() if k not in ("frames", "pins")}}, "job")
+    assert arg(command, "--frames") == "175"  # 7.9 s is 189.6 frames: the count below
+    with pytest.raises(HTTPException) as refused:
+        stand_in(tmp_path / "short", length=3.0).build("remake", {**{k: v for k, v in GOOD.items() if k not in ("frames", "pins")}}, "job")
+    assert "at least 3.75 s" in refused.value.detail
+
+
+def test_where_it_cannot_run_it_says_how_to_install(tmp_path):
+    with pytest.raises(HTTPException) as refused:
+        stand_in(tmp_path / "mac", spark=False).build("remake", dict(GOOD), "job")
+    assert "not on a Mac" in refused.value.detail
+    with pytest.raises(HTTPException) as refused:
+        stand_in(tmp_path / "bare", installed=False).build("remake", dict(GOOD), "job")
+    assert "oneshot-setup-spark.sh --remake" in refused.value.detail
+    s = stand_in(tmp_path / "nobase", base=False)
+    assert s.build("remake", dict(GOOD), "job")[0]  # int8 needs no base transformer
+    with pytest.raises(HTTPException) as refused:
+        s.build("remake", {**GOOD, "weights": "bf16"}, "job")
+    assert "--h3-base" in refused.value.detail
+
+
+def test_the_state_the_panel_reads(tmp_path):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    s = stand_in(tmp_path, base=False)
+    app = FastAPI()
+    app.include_router(s.router)
+    state = TestClient(app).get("/api/remake").json()
+    assert state["ready"] and state["have"]["swap"] == {"int8": True, "bf16": False} and "--h3-base" in state["bf16_why"]
+    assert state["sizes"] == [480, 736, 768] and state["estimates"]["480"]["124"] == remake.estimate(124, 480)
+    assert "Powered by Viggle Remake" in state["licence"] and "MiniMax H3 Community License" in state["licence"]
+    written = TestClient(app).post("/api/remake/prompt", json={"mode": "edit", "frames": 124, "pictures": 1, "pins": None,
+                                                                "change": "a heavy snowfall"}).json()["prompt"]
+    assert "a heavy snowfall" in written and "<Picture 1> (reference)" in written
+    assert TestClient(app).post("/api/remake/prompt", json={"mode": "edit"}).status_code == 400
+
+
+def test_title_source_and_estimate(tmp_path):
+    s = stand_in(tmp_path)
+    assert s.title(GOOD) == "Remake (recast): clip.mp4" and s.title({**GOOD, "mode": "edit"}) == "Remake (edit): clip.mp4"
+    assert s.source(GOOD) == "uploads/clip.mp4" and s.guess({"frames": 124}) == remake.estimate(124, 480)
+    assert s.guess({"frames": 124, "loras": [{"id": "x"}]}) == remake.estimate(124, 480, "bf16") > remake.estimate(124, 480)
+    assert remake.estimate(124, 768) > remake.estimate(124, 736) > remake.estimate(124, 480)
+    assert s.guess({"frames": 100}) is None and s.guess({"frames": "x"}) is None
+
+
+def test_the_memory_guard_refuses_what_does_not_fit_and_says_what_does(tmp_path):
+    import memory_guard
+
+    assert memory_guard.remake_check(480, 124, "int8", available_mb=118_000)["fits"]
+    tight = memory_guard.remake_check(768, 124, "bf16", available_mb=memory_guard.REMAKE_ESTIMATE[(768, "int8")] + 20_000)
+    assert not tight["fits"] and tight["nearest"] == {"weights": "int8"} and "int8 fits" in tight["reason"]
+    longer = memory_guard.remake_check(480, 345, "int8", available_mb=118_000)
+    assert longer["need_mb"] == memory_guard.REMAKE_ESTIMATE[(480, "int8")] + (345 - 124) * memory_guard.REMAKE_FRAMES_MB[480]
+
+
+# ---------------------------------------------------------------- the graph it sends
+
+class FakeComfy:
+    H3_TEXT, H3_VAE, H3_AUDIO_VAE = "text.safetensors", "video_vae_int8.safetensors", "audio_vae.safetensors"
+    PREFIX = Path("/nowhere")
+
+    def __init__(self):
+        self.UPLOADED = []
+
+
+def graph(monkeypatch, weights="int8", mode="swap", loras=(), pins=(12, 100)):
+    monkeypatch.setattr(spark_remake, "sg", FakeComfy(), raising=False)
+    args = SimpleNamespace(mode=mode, prompt="the six sections", pin=list(pins), frames=124, size=768, seed=7)
+    return spark_remake.graph(args, "in_part.mp4", ["up_a.png", "up_b.png"], "unet.safetensors",
+                              "hub_viggle_remake_swap_comfyui.safetensors" if weights == "bf16" else None, list(loras), "vae16.safetensors")
+
+
+def test_the_int8_graph_is_viggles_with_the_studios_conditioning_and_no_lora(monkeypatch):
+    w = graph(monkeypatch)
+    assert w["1"]["inputs"]["unet_name"] == "unet.safetensors" and "2" not in w
+    assert w["3"] == {"class_type": "RemakeKeyframeUntil", "inputs": {"model": ["1", 0], "keyframe_until": 0.9}}
+    c = w["11"]
+    assert c["class_type"] == "StudioRemakeConditioning" and c["inputs"]["short_edge"] == 768 and c["inputs"]["frames"] == 124
+    assert c["inputs"]["pins"] == "12, 100" and c["inputs"]["ref_1"] == ["30", 0] and c["inputs"]["ref_2"] == ["31", 0]
+    assert c["inputs"]["source"] == ["8", 0] and c["inputs"]["audio"] == ["8", 1] and w["7"]["inputs"]["file"] == "in_part.mp4"
+    assert w["14"]["inputs"]["sampler_name"] == "euler" and w["15"]["inputs"]["sigmas"] == spark_remake.SIGMAS["swap"]
+    assert w["12"]["inputs"] == {"positive": ["11", 0], "seed": 7} and w["13"]["inputs"]["model"] == ["3", 0]
+    assert w["5"]["inputs"]["vae_name"] == "vae16.safetensors" and w["19"]["inputs"]["fps"] == 24.0
+
+
+def test_the_bf16_graph_puts_the_modes_lora_on_the_bypass_loader_then_the_hubs(monkeypatch):
+    w = graph(monkeypatch, weights="bf16", mode="edit", loras=[("hub_horror.safetensors", 0.8)], pins=())
+    assert w["2"] == {"class_type": "LoraLoaderBypassModelOnly", "inputs": {"model": ["1", 0], "lora_name": "hub_viggle_remake_swap_comfyui.safetensors",
+                                                                              "strength_model": 1.0}}
+    assert w["40"]["class_type"] == "LoraLoaderModelOnly" and w["40"]["inputs"]["model"] == ["2", 0] and w["40"]["inputs"]["strength_model"] == 0.8
+    assert w["3"]["inputs"]["model"] == ["40", 0] and w["11"]["inputs"]["pins"] == ""
+    assert w["15"]["inputs"]["sigmas"] == spark_remake.SIGMAS["edit"]
+
+
+def test_the_sigmas_are_viggles_own():
+    # comfyui/workflows/remake_{swap,edit}_api.json at revision 21665fa7
+    assert spark_remake.SIGMAS == {"swap": "1.0, 0.990476, 0.965243, 0.923077, 0.8, 0.631579, 0.0",
+                                   "edit": "1.0, 0.983607, 0.96, 0.923077, 0.857143, 0.705882, 0.0"}
+
+
+def test_the_script_refuses_a_second_lora_on_int8(tmp_path, monkeypatch):
+    for one in ("clip.mp4", "a.png", "unet.safetensors"):
+        (tmp_path / one).write_bytes(b"x")
+    monkeypatch.setattr(sys, "argv", ["spark_remake.py", "--mode", "swap", "--video", str(tmp_path / "clip.mp4"), "--frames", "124",
+                                      "--picture", str(tmp_path / "a.png"), "--prompt", "p", "--unet", str(tmp_path / "unet.safetensors"),
+                                      "--lora", "x.safetensors:1", "-o", str(tmp_path / "out.mp4")])
+    with pytest.raises(SystemExit) as stopped:
+        spark_remake.main()
+    assert "takes no other" in str(stopped.value)
+
+
+# ---------------------------------------------------------------- the installer
+
+@pytest.mark.skipif(shutil.which("bash") is None or sys.platform == "win32", reason="the installer is bash")
+def test_setup_remake_fetches_checks_and_lists_the_folder_once(tmp_path):
+    prefix, models, bin_ = tmp_path / "prefix", tmp_path / "models", tmp_path / "bin"
+    (prefix / "ComfyUI").mkdir(parents=True)
+    (prefix / "ComfyUI/main.py").write_text("")
+    (prefix / "ComfyUI/extra_model_paths.yaml").write_text("studio:\n  base_path: /m\n  diffusion_models: |\n    FastH3-Comfy/diffusion_models\n")
+    bin_.mkdir()
+    # curl writes the file's name into it; sha256sum always agrees; comfy.sh is not there
+    (bin_ / "curl").write_text('#!/bin/bash\nout=""; while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done; echo data > "$out"\n')
+    (bin_ / "sha256sum").write_text("#!/bin/bash\ncat >/dev/null; exit 0\n")
+    for tool in ("curl", "sha256sum"):
+        (bin_ / tool).chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "PREFIX": str(prefix), "SPARK_MODELS": str(models)}
+    done = subprocess.run(["bash", str(ROOT / "spark/setup-remake.sh")], env=env, capture_output=True, text=True)
+    assert done.returncode == 0, done.stdout + done.stderr
+    for one in list(remake.INT8.values()) + list(remake.LORA.values()) + ["FastH3-Comfy/vae/minimax_h3_video_vae_fp16.safetensors"]:
+        assert (models / one).is_file()
+    assert (prefix / remake.NODES).is_file() and (prefix / "ComfyUI/custom_nodes/ComfyUI-Viggle-Remake/LICENSE-CODE").is_file()
+    yaml = (prefix / "ComfyUI/extra_model_paths.yaml").read_text()
+    assert yaml.count("viggle_remake:") == 1 and "  diffusion_models: diffusion_models" in yaml
+    assert yaml.startswith("studio:\n  base_path: /m\n  diffusion_models: |\n    FastH3-Comfy/diffusion_models\n")  # the studio's own list kept
+    again = subprocess.run(["bash", str(ROOT / "spark/setup-remake.sh"), "--verify"], env=env, capture_output=True, text=True)
+    assert again.returncode == 0 and (prefix / "ComfyUI/extra_model_paths.yaml").read_text() == yaml
+
+
+def test_the_oneshot_template_lists_the_remake_folders():
+    text = (ROOT / "oneshot-setup-cuda.sh").read_text()
+    assert "    Viggle-Remake-Comfy/diffusion_models\n" in text and "    Viggle-Remake-Comfy/loras\n" in text
+    assert "--remake) REMAKE=1;;" in text and 'bash "$HERE/spark/setup-remake.sh"' in text
+
+
+def test_the_studio_node_only_widens_the_size():
+    text = (ROOT / "spark/studio_remake/__init__.py").read_text()
+    assert '"max": 768' in text and "RemakeConditioning" in text and "def run" not in text
+
+
+def test_each_transformer_is_its_own_server_kind_so_a_change_unloads_the_one_before():
+    # two of the 21 to 40 GB files held at once reached the memory floor on a DGX Spark (2026-11-05)
+    text = (ROOT / "spark/spark_remake.py").read_text()
+    assert 'sg.ensure_server(f"remake-{Path(args.unet).stem}")' in text
+
+
+def test_what_is_said_in_the_part_becomes_timed_lines_the_new_person_speaks(tmp_path, monkeypatch):
+    import graphics
+
+    words = [{"word": "Hello", "start": 0.2, "end": 0.6}, {"word": "there.", "start": 0.7, "end": 1.0},
+             {"word": "Morning!", "start": 2.2, "end": 2.8}, {"word": "The", "start": 3.0, "end": 3.1},
+             {"word": "boats", "start": 3.2, "end": 3.5}, {"word": "later", "start": 9.0, "end": 9.4}]
+    monkeypatch.setattr(graphics, "transcribe", lambda clip: words)
+    lines = remake.speech_of(tmp_path / "clip.mp4", start=2.0, frames=124)  # 2.0 to 7.17 s of the clip
+    assert lines == [(0.2, 1.5, "Morning! The boats")]
+    prompt = remake.prompt_for("swap", 124, 1, [12], "a sailor", speech=lines)
+    assert 'at 00:00.200 <Subject 1> says: "Morning! The boats"' in prompt and "lips moving in time with the soundtrack" in prompt
+    assert 'unchanged with the speech: "Morning! The boats"' in prompt
+    edit = remake.prompt_for("edit", 124, 1, None, "a heavy snowfall", speech=lines)
+    assert 'the people speak exactly as in <Video 1>, at 00:00.200 the person says: "Morning! The boats"' in edit
+    assert "says:" not in remake.prompt_for("swap", 124, 1, None, "a sailor")  # nothing said: no lines
+
+
+def test_a_queued_remake_without_a_prompt_hears_its_part(tmp_path, monkeypatch):
+    import graphics
+
+    monkeypatch.setattr(graphics, "transcribe", lambda clip: [{"word": "Ahoy!", "start": 1.0, "end": 1.4}])
+    s = stand_in(tmp_path)
+    command, _, _ = s.build("remake", dict(GOOD), "job")
+    assert 'at 00:01.000 <Subject 1> says: "Ahoy!"' in next(c for c in command if c.startswith("--prompt="))
+
+
+@pytest.mark.skipif(shutil.which("bash") is None or sys.platform == "win32", reason="the installer is bash")
+def test_setup_remake_links_the_fp16_decoder_from_the_training_install(tmp_path):
+    prefix, models, bin_ = tmp_path / "prefix", tmp_path / "models", tmp_path / "bin"
+    (prefix / "ComfyUI").mkdir(parents=True)
+    (prefix / "ComfyUI/main.py").write_text("")
+    (models / "Train-H3/vae").mkdir(parents=True)
+    (models / "Train-H3/vae/minimax_h3_video_vae_fp16.safetensors").write_bytes(b"vae")
+    bin_.mkdir()
+    (bin_ / "curl").write_text('#!/bin/bash\nout=""; while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done; echo data > "$out"\n')
+    (bin_ / "sha256sum").write_text("#!/bin/bash\ncat >/dev/null; exit 0\n")
+    for tool in ("curl", "sha256sum"):
+        (bin_ / tool).chmod(0o755)
+    env = {**os.environ, "PATH": f"{bin_}:{os.environ['PATH']}", "PREFIX": str(prefix), "SPARK_MODELS": str(models)}
+    done = subprocess.run(["bash", str(ROOT / "spark/setup-remake.sh")], env=env, capture_output=True, text=True)
+    vae = models / "FastH3-Comfy/vae/minimax_h3_video_vae_fp16.safetensors"
+    assert done.returncode == 0 and vae.is_symlink() and vae.read_bytes() == b"vae" and "linked from Train-H3" in done.stdout
+
+
+def test_what_happens_goes_into_the_shot_and_every_gesture_is_named_without_it():
+    told = remake.prompt_for("swap", 124, 2, [12, 100], "a sailor", happens="waves from 0.6 s to 2.6 s, then talks in a close-up")
+    assert "What happens: waves from 0.6 s to 2.6 s, then talks in a close-up." in told
+    plain = remake.prompt_for("swap", 124, 1, None, "a sailor")
+    assert "every step, gesture, wave, turn and change of expression of the person in <Video 1>, with the same timing" in plain
+    edit = remake.prompt_for("edit", 124, 1, None, "snow", happens="he waves")
+    assert "Every person keeps every step, gesture, wave, turn and change of expression they have in <Video 1>" in edit and "What happens: he waves" in edit
+
+
+def test_describe_asks_the_local_vision_model_with_the_frames_times_or_says_why_not(tmp_path, monkeypatch):
+    import captions
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    s = stand_in(tmp_path)
+    app = FastAPI()
+    app.include_router(s.router)
+    asked = []
+    monkeypatch.setattr(remake, "describe_part", lambda clip, start, frames: asked.append((clip.name, start, frames)) or "He waves, then talks.")
+    r = TestClient(app).post("/api/remake/describe", json={"video": "uploads/clip.mp4", "start": 1, "frames": 124})
+    assert r.json() == {"happens": "He waves, then talks."} and asked == [("clip.mp4", 1.0, 124)]
+
+    def busy(clip, start, frames):
+        raise RuntimeError("No local vision model can be asked now (none set up): say what happens yourself.")
+    monkeypatch.setattr(remake, "describe_part", busy)
+    r = TestClient(app).post("/api/remake/describe", json={"video": "uploads/clip.mp4"})
+    assert r.status_code == 409 and "say what happens yourself" in r.json()["detail"]
+    assert "{times}" in remake.DESCRIBE and captions.ask_model.__defaults__ == (captions.ASK,)  # the Library's caption question unchanged
+
+
+def test_with_a_workload_governor_bolt_gives_way_before_a_job_starts_the_renderer(monkeypatch):
+    import contextlib
+    import tempfile
+    os.environ.setdefault("STUDIO_HOME", str(Path(tempfile.mkdtemp()) / "TensorFoldStudio"))
+    import server
+
+    monkeypatch.delenv("SPARK_GOVERNOR", raising=False)
+    assert not server.governed_start("remake")  # no governor: Bolt's room is the memory guard's alone
+    monkeypatch.setenv("SPARK_GOVERNOR", "/somewhere/governor")
+
+    def down(*a, **k):
+        raise OSError("refused")
+    monkeypatch.setattr(server.urllib.request, "urlopen", down)
+    # the governor refuses a renderer's start beside an untracked resident (Bolt) at any size (measured on a DGX Spark)
+    assert server.governed_start("remake") and server.governed_start("swap") and server.governed_start("video")
+    assert not server.governed_start("music")
+    monkeypatch.setattr(server.urllib.request, "urlopen", lambda *a, **k: contextlib.nullcontext())
+    assert not server.governed_start("remake")  # the renderer runs inside its reservation: Bolt may stay beside it

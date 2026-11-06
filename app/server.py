@@ -1592,6 +1592,12 @@ def bolt_need(job: dict, resident_gb: float) -> tuple[bool, str] | None:
     if said is None:
         return None
     need, have, floor = said["need_mb"], said["available_mb"], said["floor_mb"]
+    if said["fits"] and governed_start(job["kind"]):
+        # the job fits beside Bolt, but the machine's workload governor admits a renderer's start only with no active or
+        # unknown resident beside it (its resource_policy: "no arbitrary growth allowance is considered safe"), and Bolt
+        # is not one of its reservations: with Bolt loaded the start is refused at any size, so Bolt goes first
+        return False, (f"{have / 1000:.0f} GB with Bolt resident, but the workload governor does not start the renderer "
+                       "beside a resident it does not track")
     return bool(said["fits"]), (f"{have / 1000:.0f} GB for the job with Bolt resident, the job's estimated peak about "
                                 f"{need / 1000:.0f} GB, the floor {floor / 1000:.0f} GB")
 
@@ -1642,6 +1648,9 @@ def job_fit(job: dict, room: int | None = None) -> dict | None:
         elif kind in swap.KINDS:
             said = memory_guard.swap_check(int(params.get("quality") or swap.QUALITY), available_mb=room, card=on_card,
                                            weights=swap_build.weights())
+        elif kind in remake.KINDS:
+            said = memory_guard.remake_check(int(params.get("size") or remake.SIZE), int(params.get("frames") or 124),
+                                             "bf16" if params.get("loras") else params.get("weights") or "int8", available_mb=room)
         elif kind == "voice":
             one = voice.backend()
             need = 0 if one.loaded() else int(float(getattr(one, "NEED_GB", 50)) * 1024)
@@ -1658,6 +1667,22 @@ def job_fit(job: dict, room: int | None = None) -> dict | None:
         return None
     need, have = said.get("need_mb") or 0, said.get("available_mb") or room
     return {"fits": bool(said.get("fits")), "need_mb": need, "available_mb": have, "floor_mb": said.get("floor_mb") or floor}
+
+
+GOVERNED_KINDS = ("video", "studio", "long")  # with swap.KINDS and remake.KINDS: the jobs that start the H3 renderer
+
+
+def governed_start(kind: str) -> bool:
+    """Whether this job starts the studio's ComfyUI under a workload governor (SPARK_GOVERNOR): a job that starts the H3
+    renderer while it is not running. A running renderer holds its reservation already; Bolt may stay beside it."""
+
+    if not os.environ.get("SPARK_GOVERNOR") or kind not in GOVERNED_KINDS + swap.KINDS + remake.KINDS:
+        return False
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{os.environ.get('SPARK_COMFY_PORT', '8191')}/system_stats", timeout=1):
+            return False
+    except (OSError, ValueError):
+        return True
 
 
 def memory_of(params: dict, env: dict, frames: int, lora: bool, found: dict | None = None, available_mb: int | None = None) -> dict:
@@ -1831,6 +1856,8 @@ def build(kind: str, params: dict, job_id: str, room: bool = True) -> tuple[list
         return built
     if kind in swap.KINDS:  # Character Swap, a Library action on a clip (swap.py: spark/spark_swap.py)
         return swap_build(kind, params, job_id)
+    if kind in remake.KINDS:  # Remake, a Library action on a clip (remake.py: spark/spark_remake.py)
+        return remake_build(kind, params, job_id)
     if kind in sound.KINDS:  # a sound effect or a clip's foley (sound.py)
         return sound_build(kind, params, job_id)
     if kind in train.KINDS:  # a LoRA trained on this Spark (train.py: spark/train_lora.py)
@@ -2397,6 +2424,9 @@ def local_ram_need(job: dict) -> int | None:
         room = memory_guard.sound_check(route, float(seconds))
     elif kind in swap.KINDS:
         room = memory_guard.swap_check(int(params.get("quality") or swap.QUALITY), weights=swap_build.weights())
+    elif kind in remake.KINDS:
+        room = memory_guard.remake_check(int(params.get("size") or remake.SIZE), int(params.get("frames") or 124),
+                                         "bf16" if params.get("loras") else params.get("weights") or "int8")
     elif kind in train.KINDS:
         return int(train.NEED_GB * 1024)
     else:
@@ -2610,6 +2640,8 @@ def perform_job(job: dict, worker: dict | None = None) -> None:
                     job["log"] += f"\n[studio] Could not save the qualification attempt: {error}\n"
             if job["kind"] in swap.KINDS:  # a cancelled or failed swap's frames do not stay behind
                 swap.tidy(HOME, job["id"])
+            if job["kind"] in remake.KINDS:  # nor a remake's cut part
+                shutil.rmtree(HOME / "renders" / f".remake-{job['id']}", ignore_errors=True)
 
 
 def work() -> None:
@@ -3009,7 +3041,7 @@ def queue_job(body: dict) -> dict:
     if body.get("title") is not None and not isinstance(body.get("title"), str):
         raise HTTPException(400, "title is text")
     params = dict(body.get("params") or {})
-    if kind not in ("scout", "video", "studio", "export", "long", "edit") + actions.KINDS + swap.KINDS + sound.KINDS + finish.KINDS + graphics.KINDS:
+    if kind not in ("scout", "video", "studio", "export", "long", "edit") + actions.KINDS + swap.KINDS + remake.KINDS + sound.KINDS + finish.KINDS + graphics.KINDS:
         raise HTTPException(400, "unknown job kind")
     if WINCUDA and windows_cuda.unsupported(kind):  # refused when queued, with the reason: never sent to WSL or bash
         raise HTTPException(501, windows_cuda.unsupported(kind))
@@ -3022,7 +3054,7 @@ def queue_job(body: dict) -> dict:
             raise HTTPException(400, f"a long video is over {LONGEST} seconds and at most {max(LONG) // 60} minutes")
         pieces = plan(total, int(params.get("segment_seconds", LONGEST)))
         build("video", {**params, "seconds": pieces[0], "output": None}, "check")
-    if kind not in ("export", "edit", "foley") + actions.KINDS + swap.KINDS + finish.KINDS + graphics.KINDS and not (params.get("prompt") or "").strip():
+    if kind not in ("export", "edit", "foley") + actions.KINDS + swap.KINDS + remake.KINDS + finish.KINDS + graphics.KINDS and not (params.get("prompt") or "").strip():
         raise HTTPException(400, "a prompt is needed")
     if kind != "video" and params.get("references"):
         raise HTTPException(400, "reference pictures are for single clips")
@@ -3074,10 +3106,12 @@ def queue_job(body: dict) -> dict:
         body = {**body, "title": graphics_title(params)}
     if kind in swap.KINDS and not body.get("title"):
         body = {**body, "title": swap_title(params)}
+    if kind in remake.KINDS and not body.get("title"):
+        body = {**body, "title": remake_title(params)}
     job = {"id": job_id, "kind": kind, "status": "queued", "title": body.get("title") or (action_title(kind, params) if kind in actions.KINDS else sound_title(kind, params) if kind in sound.KINDS else kind), "params": params,
-           "source": action_source(kind, params) if kind in actions.KINDS else swap_source(params) if kind in swap.KINDS else sound_source(kind, params) if kind in sound.KINDS else None,
+           "source": action_source(kind, params) if kind in actions.KINDS else swap_source(params) if kind in swap.KINDS else remake_source(params) if kind in remake.KINDS else sound_source(kind, params) if kind in sound.KINDS else None,
            "outputs": [], "progress": None, "error": None, "log": "", "created": time.time(), "started": None,
-           "finished": None, "estimate": swap_estimate(params) if kind in swap.KINDS else clip_estimate(kind, params, referenced, ref_media)}
+           "finished": None, "estimate": swap_estimate(params) if kind in swap.KINDS else remake_estimate(params) if kind in remake.KINDS else clip_estimate(kind, params, referenced, ref_media)}
     if placement is not None:
         job["placement"] = placement
     if isinstance(body.get("sender"), str) and body["sender"].strip():
@@ -4007,6 +4041,10 @@ action_router, action_build, action_title, action_source = actions.attach(
 import swap  # noqa: E402  (Character Swap: the person in a part of a clip replaced by a character, a Library action, beside this file)
 swap_router, swap_build, swap_title, swap_source, swap_estimate = swap.attach(HOME, PACK, SPARK, inside, relative, media_seconds, held_room)
 app.include_router(swap_router)
+import remake  # noqa: E402  (Remake: Viggle Remake recasts people or changes things in a part of a clip, a Library action, beside this file)
+remake_router, remake_build, remake_title, remake_source, remake_estimate = remake.attach(HOME, PACK, SPARK, inside, relative, media_seconds,
+                                                                                          held_room, lora_resolve, lora_lead)
+app.include_router(remake_router)
 import sound  # noqa: E402  (sound effects and foley: Stable Audio Open and MMAudio, run locally, beside this file)
 sound_router, sound_build, sound_title, sound_source = sound.attach(HOME, PACK, SPARK, inside, relative, held_room, media_seconds)
 app.include_router(action_router)

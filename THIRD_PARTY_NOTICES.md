@@ -196,6 +196,31 @@ no node pack is installed for it and no code of anyone below is copied into this
   `1f7ecc75ded5df6da151d4d5eeee87b35161e3c2`, Apache License 2.0) so it loads a MiniMax H3 transformer without
   FastH3's gate weights, for the optional `SWAP_ENGINE=tensorfold` route. It is not applied by any installer.
 
+# Third-party notices: Remake
+
+"Remake" (`app/remake.py`, `app/static/remake.js`, `spark/spark_remake.py`, `spark/studio_remake/`,
+`spark/setup-remake.sh`) re-shoots a part of a clip with Viggle Remake on MiniMax H3. Nothing of Viggle's is copied into
+this repository: `spark/setup-remake.sh` downloads Viggle's files from their repository at a pinned revision, each
+checked against its SHA-256, and `spark/studio_remake` loads Viggle's node from its installed file and subclasses it.
+
+## Viggle Remake, by Viggle AI
+
+- <https://huggingface.co/Viggle/Viggle-Remake>, revision `21665fa7a1e038e0a5312fb15f37b18d0f06f117`.
+  Powered by Viggle Remake.
+- The ComfyUI node pack (`comfyui/ComfyUI-Viggle-Remake`), installed into ComfyUI's `custom_nodes` with Viggle's
+  `LICENSE-CODE` and `NOTICE` beside it: Apache License 2.0, Copyright © 2026 Viggle AI. The graph the studio sends
+  (`spark/spark_remake.py`) follows Viggle's `comfyui/workflows/remake_{swap,edit}_api.json`: the same nodes, the
+  manual sigmas of each mode, the keyframes held to sigma 0.9, euler.
+- The swap and edit LoRAs (`comfyui/viggle_remake_{swap,edit}_comfyui.safetensors`) and the merged int8 transformers
+  (`int8/viggle_remake_{swap,edit}_pruned_int8_convrot.safetensors`): Model Derivatives of MiniMax H3 under the
+  MiniMax H3 Community License Agreement (Viggle's `LICENSE`, downloaded beside them; their modifications are listed in
+  Viggle's `MODIFICATIONS.md`). Modifications and additions Copyright © 2026 Viggle AI. MiniMax H3 is licensed under
+  the MiniMax H3 Community License Agreement, Copyright © 2026 MiniMax. All Rights Reserved. The licence does not cover
+  use in the European Union, the United Kingdom, South Korea or the United States, and it requires MiniMax's written
+  authorization above US$20 million of annual revenue.
+- Viggle's model card asks that the model be used only on footage the user has the rights to change and on people who
+  have agreed, and that what is made be labelled as AI-generated; the panel says so.
+
 # Third-party notices: the Music tab
 
 The Music tab (app/music.py, app/static/music.js) makes songs with MiniMax-Music3. Nothing of the model is in this

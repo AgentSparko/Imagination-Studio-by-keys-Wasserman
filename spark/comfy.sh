@@ -75,6 +75,12 @@ case "${1:-start}" in
       mkdir -p "$NODE"
       cp "$HERE/studio_mmaudio/__init__.py" "$NODE/__init__.py.$$" && mv -f "$NODE/__init__.py.$$" "$NODE/__init__.py"
     fi
+    # the Studio's Remake conditioning (the Sharp size), beside Viggle's node pack when oneshot-setup-spark.sh --remake put it there
+    NODE="$PREFIX/ComfyUI/custom_nodes/studio_remake"
+    if [ -f "$PREFIX/ComfyUI/custom_nodes/ComfyUI-Viggle-Remake/nodes.py" ] && [ -f "$HERE/studio_remake/__init__.py" ]; then
+      mkdir -p "$NODE"
+      cp "$HERE/studio_remake/__init__.py" "$NODE/__init__.py.$$" && mv -f "$NODE/__init__.py.$$" "$NODE/__init__.py"
+    fi
     cd "$PREFIX/ComfyUI"
     COMMAND=("$PREFIX/venv/bin/python" main.py --listen 127.0.0.1 --port "$PORT")
     if [ "${STUDIO_AUDIO3_CALIBRATION:-0}" = 1 ]; then

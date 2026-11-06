@@ -82,8 +82,9 @@ class Store:
 
 # ---- the vision model ---------------------------------------------------------------------------------------------
 
-def ask_model(picture: Path) -> str:
-    """The local vision model's answer about a picture; Busy when it cannot be asked now. Only a local model is used."""
+def ask_model(picture: Path, ask: str = ASK) -> str:
+    """The local vision model's answer about a picture (``ask``: the question, the Library's caption by default); Busy
+    when it cannot be asked now. Only a local model is used."""
 
     import qa
     brain = qa.default_brain()
@@ -97,9 +98,9 @@ def ask_model(picture: Path) -> str:
             if not getattr(engine.engine(), "vision", False):
                 raise Busy(f"the Studio's {engine.NAME} here has no vision tower (BOLT_VISION=1 asks for one)")
             with engine.request(wait=False) as live:  # refused at once while a render holds the memory
-                return _vision(picture, live, model or qa.engine_model())
+                return _vision(picture, live, model or qa.engine_model(), **({} if ask == ASK else {"ask": ask}))
         if endpoint:
-            return _vision(picture, endpoint, model)
+            return _vision(picture, endpoint, model, **({} if ask == ASK else {"ask": ask}))
     except Exception as error:  # noqa: BLE001
         if type(error).__name__ == "Held":
             raise Busy(str(error))
@@ -107,11 +108,11 @@ def ask_model(picture: Path) -> str:
     raise Busy("no local vision model is set up")
 
 
-def _vision(picture: Path, endpoint: str, model: str) -> str:
+def _vision(picture: Path, endpoint: str, model: str, ask: str = ASK) -> str:
     kind = "image/png" if picture.suffix.lower() == ".png" else "image/jpeg"  # a picture as it is; a frame is a JPEG
     image = f"data:{kind};base64," + base64.b64encode(picture.read_bytes()).decode()
     body = json.dumps({"model": model, "temperature": 0, "messages": [{"role": "user", "content": [
-        {"type": "text", "text": ASK}, {"type": "image_url", "image_url": {"url": image}}]}]}).encode()
+        {"type": "text", "text": ask}, {"type": "image_url", "image_url": {"url": image}}]}]}).encode()
     request = urllib.request.Request(endpoint.rstrip("/") + "/chat/completions", body, {"Content-Type": "application/json"})
     with urllib.request.urlopen(request, timeout=180) as answer:
         return json.loads(answer.read())["choices"][0]["message"]["content"]

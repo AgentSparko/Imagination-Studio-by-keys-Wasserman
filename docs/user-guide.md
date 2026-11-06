@@ -561,6 +561,64 @@ MiniMax H3 Community License, which does not cover use in the EU, the UK, South 
 beside the button. Agents have it as `swap_character` (clip, picture, start, seconds, quality, direction); over the
 API it is `POST /api/jobs {kind: "swap", params: {video, image, start, seconds, quality, anchor, direction, seed}}`.
 
+### Remake
+
+*Remake* under a clip in the Library re-shoots a part of it with [Viggle Remake](https://huggingface.co/Viggle/Viggle-Remake)
+on MiniMax H3. The camera, the motion, the timing and the clip's own sound stay; what your painted pictures and the
+prompt say changes. Powered by Viggle Remake. In Apps it is **Remake**.
+
+- **Recast people** (swap): the people of the part become other characters, an invented person, an animal, a mascot.
+- **Change things** (edit): an object is removed or replaced, or the setting, the weather or the light changes, and the
+  people stay.
+
+1. Press **Remake** under a clip and choose the mode.
+2. Choose **the part**: where it starts and its length (90 to 345 frames, 3.75 to 14.4 s, in the counts the model takes).
+3. Say **who the person becomes** (or **what changes**), optionally **what stays**, and **what happens** in the part, with
+   times: every wave, turn and line, because the model does what the prompt names and leaves out what it does not
+   (a recast told only to copy the person's moves walked in without the source's wave). **Describe it** fills this
+   from the Library's local vision model where one is running.
+4. Add one to four **painted pictures**: **Take** a frame of the part, press **Paint** (the picture model repaints it
+   from your words, keeping the framing and the pose), then **Use the painted frame**. A picture **pinned** at the frame
+   it was painted from is a keyframe the result passes through: pin when the composition at that frame matters; leave
+   pins out (for an edit's look, say) and the pictures set the look only. A pinned picture fixes the framing at its
+   frame, so paint it at the frame's own camera distance.
+5. **Write the prompt** fills MiniMax H3's six sections from your words (edit it as you like), or leave it empty and
+   the studio writes it when the job is queued. Either way the studio transcribes the part (the Captions action's
+   speech-to-text) and writes the lines into it, so a recast person talks with the soundtrack instead of only smiling.
+   Write a prompt of your own as the target video, not as an instruction.
+6. Choose the **size** (480p, 736p or **Sharp**, the studio's 1376x768) and the **weights**, then press **Remake**.
+
+**Weights.** **int8**, the default, is Viggle's merged int8 transformer for the mode, which carries its LoRA. **bf16** is
+MiniMax H3's own fl2va transformer with the mode's LoRA beside it on ComfyUI's bypass loader (`--h3-base`). A hub LoRA
+on the job needs bf16, because the int8 file takes no second LoRA, so adding one switches the job to bf16 by itself.
+Measured on a DGX Spark with the same seed, int8 and bf16 make the same clip (38.9 and 40.3 dB apart at 480p for a
+recast and an edit, 36.2 dB at Sharp) at about the same speed; int8 needs about 30 GB less memory at Sharp. A look LoRA
+changes little: the look comes from the clip and the painted pictures.
+
+How long a 124-frame part (5.2 s) takes on a DGX Spark with the GPU to itself, from the measured runs (the panel shows
+the estimate for your part; the first job after a start also loads the model):
+
+| Size | int8 | bf16 | Peak memory (int8 / bf16) |
+|---|---|---|---|
+| 480p (832x480 for 16:9) | about 4 min | about 4.5 min | 57 / 85 GB |
+| 736p (1280x736) | about 11 min | about 12 min | 63 / 92 GB |
+| Sharp (1376x768) | about 12 min | about 13.5 min | 65 / 95 GB |
+
+**The sound is the clip's own.** Viggle Remake keeps the source soundtrack and makes none, so a recast person speaks
+with the original voice. A new voice for the recast person is not part of Remake yet.
+
+A longer part takes longer than in proportion (226 frames at 480p: about 7 min). Remake checks memory before it is
+queued and unloads the brain (Bolt) when the two would not fit; a change between the swap, edit and bf16 models
+unloads the one before. It runs on one Spark; the result is in the Library (`renders/<job>.mp4`) with the part's sound.
+
+Needs: a DGX Spark (or another Linux machine with an NVIDIA GPU) and `bash oneshot-setup-spark.sh --remake` (Viggle's node
+pack, the two merged int8 models and the two bf16 LoRAs, about 50 GB, from Viggle's repository at a pinned revision,
+each file checked against its SHA-256, and MiniMax H3's fp16 video decoder, linked from the training install where it is
+there, so every machine renders a remake the same way); bf16 also needs `--h3-base`. Not on a Mac or on native Windows yet. Viggle
+Remake's weights are Model Derivatives of MiniMax H3 under the MiniMax H3 Community License, which does not cover use in
+the EU, the UK, South Korea or the US; its ComfyUI nodes are Apache-2.0. Viggle asks that it be used on footage you
+have the rights to change and on people who have agreed, and that what you publish be labelled as AI-generated.
+
 ### Clearing prompts and deleting clips
 
 From 2.6. Nothing below erases a file except *Empty trash*.

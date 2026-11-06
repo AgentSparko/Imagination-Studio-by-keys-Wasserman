@@ -31,6 +31,9 @@ const apActReady = kind => { if (typeof ACT === "undefined" || !ACT.state) retur
 const apSwapReady = () => { if (typeof SWAP === "undefined") return "Character Swap is not in this build";
   if (!SWAP.state) { SWAP.state = { ready: false, why: "" }; swapLoad().then(() => { if (tab === "Apps") render(); }); return ""; }
   return SWAP.state.ready || !SWAP.state.why ? "" : SWAP.state.why; };
+const apRemakeReady = () => { if (typeof REMAKE === "undefined") return "Remake is not in this build";
+  if (!REMAKE.state) { REMAKE.state = { ready: false, why: "" }; remakeLoad().then(() => { if (tab === "Apps") render(); }); return ""; }
+  return REMAKE.state.ready || !REMAKE.state.why ? "" : REMAKE.state.why; };
 
 // the apps: [id, category, title, one line, art slot (or {src}), sign, what it opens]; `lora` apps are the hub's LoRAs
 const APPS = () => [
@@ -52,6 +55,8 @@ const APPS = () => [
     off: () => S && S.ref2va ? "" : "Needs MiniMax H3 Ref2VA on this machine", run: apCreate({ goes: "video", start: "refs" }, 1) },
   { id: "swap", cat: "people", title: "Character Swap · Openjutsu", one: "Comfy's Openjutsu, fully local: one picture recasts a clip, performance and sound kept", art: "look-character-swap", sign: "cast", words: "genjutsu recast face swap",
     off: apSwapReady, run: () => apPick("video", "Character Swap", path => actOpen("swap", path)) },
+  { id: "remake", cat: "people", title: "Remake", one: "Re-shoot a clip: recast the people or change things in it, camera, motion and sound kept", art: apArt("app-remake", "look-character-swap"), sign: "cast",
+    words: "viggle recast replace edit weather remove object", off: apRemakeReady, run: () => apPick("video", "Remake", path => actOpen("remake", path)) },
   { id: "speech", cat: "people", title: "Talking faces", one: "Natural face muscles and clear speech for a person on camera", art: "look-natural-face-speech", sign: "cast", lora: "natural-face-speech" },
   { id: "realism", cat: "people", title: "Realistic people", one: "Faces that hold up in close-up, with real skin texture", src: "art/looks/realism-people.webp", sign: "cast", lora: "realism-people" },
   { id: "turnaround", cat: "people", title: "Turnaround sheet", one: "Five views of a character from one picture", art: "look-turnaround", sign: "image",

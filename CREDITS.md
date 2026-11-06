@@ -116,6 +116,11 @@ repository at a pinned commit when the Studio is installed; none of their code i
   Meta for the person (SAM License) and **MiniMax H3** Ref2VA. The settings are the ones Akatz Labs published; the
   code is this pack's own, on ComfyUI's own nodes (no node pack). The first frame is drawn by FLUX3-K (Black Forest
   Labs) where Openjutsu used a paid picture service.
+- **Remake:** Powered by **Viggle Remake** (https://huggingface.co/Viggle/Viggle-Remake) by **Viggle** AI: its swap and
+  edit LoRAs and their merged int8 transformers (Model Derivatives of MiniMax H3, MiniMax H3 Community License) and its
+  ComfyUI node pack (Apache-2.0), installed from Viggle's repository at a pinned revision. The graph and its settings
+  (six passes, the manual sigmas, the keyframe hold) are Viggle's own workflows'; the studio's code runs them and adds
+  the Sharp size. **MiniMax H3**'s fl2va transformer for bf16.
 
 ## The Motion Previs tab: Sam Wasserman's Motion Previs Studio
 
