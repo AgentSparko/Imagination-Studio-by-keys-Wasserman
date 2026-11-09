@@ -520,6 +520,14 @@
    "aspect": "16:9",
    "purpose": "Apps: Remake, the same shot recast or changed",
    "ready": true
+  },
+  {
+   "name": "app-layerlab",
+   "file": "art/app-layerlab.webp",
+   "size": "1280x720",
+   "aspect": "16:9",
+   "purpose": "Apps: Layer Lab, a thing in a shot cut out as a layer and moved",
+   "ready": true
   }
  ]
 }

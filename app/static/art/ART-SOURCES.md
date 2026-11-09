@@ -103,3 +103,4 @@ style of the key art above. Invented content only.
 - art/app-fix.webp: a loupe over a 35mm film strip, one frame lit amber
 - art/app-extend.webp: a film strip unspooling off a reel along an editing bench at night
 - art/app-remake.webp: two 35mm frames of the same pier shot on an editing desk under an amber lamp, a man in one and the same pose recast as a woman in the other (made 2026-11-05 with the studio's own Image Engine, Qwen-Image-2.1 Turbo; invented people)
+- art/app-layerlab.webp: a film still on an editing desk under an amber lamp, a red mug cut out of the print as a separate paper layer and slid aside (made 2026-11-09 with the studio's own Image Engine, Qwen-Image-2.1 Turbo)

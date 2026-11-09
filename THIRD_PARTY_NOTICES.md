@@ -497,3 +497,35 @@ installer downloads its pieces from the author's own page, at the version named 
 - <https://github.com/SYSTRAN/faster-whisper>. MIT License. With the CTranslate2 conversion `faster-whisper-large-v3-turbo`
   by Mobius Labs (MIT), it hears the spoken words for the QA gate's and Voice's checks. Installed from PyPI; if it is
   not there that check is skipped.
+
+# Third-party notices: Layer Lab
+
+`spark/layerlab/` is adapted from Layer Lab (<https://github.com/joshdaws/layer-lab>, commit
+`91bb2a6`), by Josh Daws, under the MIT License (kept beside the code as `spark/layerlab/LICENSE`). `frames.py`,
+`lock.py` and `sam.py` are unchanged; `pipeline.py` and `prompter.py` are changed to run as jobs of the studio's queue
+and to render through `spark/spark_remake.py`. `app/static/layerlab.js` is the studio's own panel, drawn after Layer
+Lab's page.
+
+```text
+MIT License
+
+Copyright (c) 2026 Josh Daws
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

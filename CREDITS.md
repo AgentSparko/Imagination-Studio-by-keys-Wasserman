@@ -121,6 +121,8 @@ repository at a pinned commit when the Studio is installed; none of their code i
   ComfyUI node pack (Apache-2.0), installed from Viggle's repository at a pinned revision. The graph and its settings
   (six passes, the manual sigmas, the keyframe hold) are Viggle's own workflows'; the studio's code runs them and adds
   the Sharp size. **MiniMax H3**'s fl2va transformer for bf16.
+- **Layer Lab:** the way of working and its engine are [Layer Lab](https://github.com/joshdaws/layer-lab) by **Josh Daws**
+  (MIT). It tracks with SAM 3.1 (Meta) and renders with Viggle Remake on MiniMax H3.
 
 ## The Motion Previs tab: Sam Wasserman's Motion Previs Studio
 

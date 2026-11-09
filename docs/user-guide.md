@@ -619,6 +619,28 @@ Remake's weights are Model Derivatives of MiniMax H3 under the MiniMax H3 Commun
 the EU, the UK, South Korea or the US; its ComfyUI nodes are Apache-2.0. Viggle asks that it be used on footage you
 have the rights to change and on people who have agreed, and that what you publish be labelled as AI-generated.
 
+### Layer Lab
+
+Layer Lab changes one thing in a finished shot and leaves the rest as it was. Under a clip in the Library press **Layer
+Lab** (or open it from Apps). It uses the first 14.3 seconds of the clip.
+
+1. **Find.** Type what to find, for example "mug" or "the man in white". The parts it finds are highlighted on the first
+   frame. Click every highlight that belongs together, name the layer, and press **Make layer**. The name goes into the
+   edit's prompt, so a plain noun works best.
+2. **Delete from shot** removes the layer, and its shadow if **Include its shadow** is on.
+3. **Move…** shows the layer as a cut-out. Drag it, change its size with the slider or the scroll wheel, then press
+   **Render move**.
+4. The edit appears under **Edits** and in the Library. **Before / after** wipes between the two, and **New take**
+   renders the same edit with another seed.
+
+Each step is a job in the queue, so it waits for whatever is rendering. An edit paints the first and last frames, then
+renders the shot through them, and keeps the original pixels outside the area that changes. It takes about the time of a
+736p Remake plus a few minutes.
+
+The edit's prompt is written by Claude Code when it is installed and signed in on this machine; the job sends it three
+stills of the shot and the painted frames. Without it the studio writes a plainer prompt itself. It needs SAM 3.1
+(`--swap`), Remake (`--remake`) and the picture model (`--image-edit`).
+
 ### Clearing prompts and deleting clips
 
 From 2.6. Nothing below erases a file except *Empty trash*.
