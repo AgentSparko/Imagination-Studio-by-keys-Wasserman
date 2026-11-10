@@ -25,9 +25,12 @@ function gfxButtons(m) { if (m.kind !== "video") return [];
     el("button", { class: "small", title: "Burn this clip's speech in as captions, word by word", onclick: () => gfxOpen("captions", m.path) }, "Caption this clip")]; }
 // one Library file from a list: a dropdown of its kind (as Sound effects picks its clip)
 function gfxPick(obj, key, kind, label, empty) { const list = gfxOf(kind);
-  return field(label, el("select", { "aria-label": label, onchange: e => { obj[key] = e.target.value; render(); } },
+  const shown = list.slice(0, 300), need = ["voice", "music"].includes(kind) ? "audio" : kind;
+  return field(label, el("div", { class: "row", style: "align-items:center" }, el("select", { "aria-label": label, onchange: e => { obj[key] = e.target.value; render(); } },
     el("option", { value: "" }, list.length ? (empty || "Choose from the Library…") : "Nothing of this kind in the Library yet"),
-    list.slice(0, 300).map(m => el("option", { value: m.path, selected: obj[key] === m.path }, (m.title ? m.title.slice(0, 60) + " · " : "") + gfxName(m.path))))); }
+    obj[key] && !shown.some(m => m.path === obj[key]) ? el("option", { value: obj[key], selected: true }, gfxName(obj[key])) : null,
+    shown.map(m => el("option", { value: m.path, selected: obj[key] === m.path }, (m.title ? m.title.slice(0, 60) + " · " : "") + gfxName(m.path)))),
+    pickButton("Choose…", { need, title: label, then: p => { obj[key] = p; render(); } }))); }
 // several Library files in order: tiles to tick
 function gfxMany(obj, key, kind, label) { const list = gfxOf(kind), chosen = obj[key];
   return el("div", {}, el("label", {}, label + (chosen.length ? " · " + chosen.length + " chosen, in the order ticked" : "")),

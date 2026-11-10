@@ -212,7 +212,8 @@ function ndField(node, key, kind, options) {
       ...(p.kind === "audio" ? [["voice", "Voice lines"], ["music", "Songs"], ["sfx", "Sound effects"]].map(([k, label]) => { const of = list.filter(x => (x.sound || "sfx") === k).slice(0, 200);
         return of.length ? el("optgroup", { label }, of.map(x => el("option", { value: x.path, selected: p.path === x.path }, x.path.split("/").slice(-2).join("/")))) : null; })
         : list.slice(0, 300).map(x => el("option", { value: x.path, selected: p.path === x.path }, x.path.split("/").slice(-2).join("/")))),
-      p.path && !list.some(x => x.path === p.path) ? el("option", { value: p.path, selected: true }, p.path.split("/").pop()) : null); }
+      p.path && !list.some(x => x.path === p.path) ? el("option", { value: p.path, selected: true }, p.path.split("/").pop()) : null);
+    if (!ro && typeof pickButton === "function") input = el("div", { class: "row", style: "align-items:center;flex-wrap:nowrap" }, input, pickButton("Choose…", { need: p.kind, title: "Choose a file", then: path => { p.path = path; changed(true); ndRetype(node); } }, { class: "small fit" })); }
   else if (kind === "project") input = el("select", { disabled: ro, onchange: e => { p.project = e.target.value; changed(false); } }, el("option", { value: "" }, "Pass the clips on only"),
     (ND.projects || []).map(x => el("option", { value: x.id, selected: p.project === x.id }, "Add to " + x.name)));
   const words = { image_model: "model", music_db: "song dB", look: "look", path: "file", project: "editor", count: "how many", index: "which" }[key] || ndSay(key);

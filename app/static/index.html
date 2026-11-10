@@ -68,6 +68,7 @@ try { const a = JSON.parse(localStorage.getItem("studio-look") || "null"), c = d
 <script src="captions.js"></script>
 <script src="revise.js"></script>
 <script src="swap.js"></script>
+<script src="picker.js"></script>
 <script src="remake.js"></script>
 <script src="layers.js"></script>
 <script src="layerlab.js"></script>
@@ -234,18 +235,8 @@ const noFrame = () => C.mode === "t2v" || isRef();
 // the end keyframe (MiniMax H3's first-and-last-frame mode): single clips that are not reference clips
 const lastOf = () => !isRef() && !isLong() && C.goes !== "image" && C.lastImage ? C.lastImage : null;
 const L = { lib: false, clip: "", prompt: "", job: null, took: null };
-async function frameFrom(path, at, set) { try { const r = await api("/api/frame", { path, at }); set(r.path); render(); } catch (e) { toast(e.message); } }
 // a frame out of a Library clip: its last frame (to continue from it), its first (to lead into it), or the one at a time
-function clipFrames(set, lead) { const box = el("div", { class: "row", style: "margin-top:8px;align-items:flex-end" });
-  api("/api/library").then(list => { const clips = list.filter(m => m.kind === "video"); if (!clips.length) { box.append(el("div", { class: "note" }, "No clips in the Library yet.")); return; }
-    const pick = el("select", {}, clips.slice(0, 80).map(m => el("option", { value: m.path }, m.path.split("/").pop()))); if (clips.some(m => m.path === L.clip)) pick.value = L.clip; pick.onchange = () => { L.clip = pick.value; };
-    const at = el("input", { type: "number", min: 0, step: 0.1, placeholder: "seconds", style: "width:110px" });
-    box.append(field(lead, pick), el("button", { class: "fit", onclick: () => frameFrom(pick.value, "last", set) }, "Use its last frame"), el("button", { class: "fit", onclick: () => frameFrom(pick.value, "first", set) }, "Use its first frame"),
-      el("div", { class: "fit" }, el("label", {}, "or the frame at"), at), el("button", { class: "fit", onclick: () => at.value === "" ? toast("Type the seconds first") : frameFrom(pick.value, Number(at.value), set) }, "Use frame at time")); }).catch(() => {});
-  return box; }
-function lastFramePanel() { const set = p => { C.lastImage = p; C.prompt = ""; };
-  const up = el("input", { type: "file", accept: "image/*", onchange: async () => { const data = new FormData(); data.append("file", up.files[0]);
-    const r = await fetch("/api/upload", { method: "POST", body: data }); const j = await r.json(); if (j.path) { set(j.path); render(); } else toast(j.error || "upload failed"); } });
+function lastFramePanel() { const set = p => { C.lastImage = p; C.prompt = ""; render(); };
   const need = lorasOf(C).map(p => LORAS.find(r => r.id === p.id)).filter(r => r && r.needs === "first-last");
   const scout = L.job && jobs.find(j => j.id === L.job);
   if (scout && scout.status === "done" && L.took !== scout.id) { const made = scout.outputs.find(p => !p.endsWith("sheet.jpg")); if (made) set(made); L.took = scout.id; }
@@ -253,18 +244,14 @@ function lastFramePanel() { const set = p => { C.lastImage = p; C.prompt = ""; }
     el("div", { class: "note" }, isLong() ? "A last frame is for single clips: a long video is a chain of clips." : "Optional. The clip ends on this picture: MiniMax H3 holds it as its end keyframe, the way it holds a first frame. Beside a first frame it is fitted by a centre crop, so give both the same aspect ratio, and say in the prompt how the first picture becomes the last."),
     need.filter(r => r.prompt).map(r => el("div", { class: "row", style: "align-items:center" }, el("div", { class: "note", style: "margin:0" }, r.name + " was trained with one prompt: "), el("button", { class: "fit small", title: r.prompt, onclick: () => { C.prompt = r.prompt; C.step = 3; render(); toast("The author's prompt is in step 4. “Rebuild” would replace it."); } }, "Use the author's prompt"))),
     need.length && !C.lastImage ? el("div", { class: "note", style: "color:var(--warn)" }, need.map(r => r.name).join(" and ") + (need.length > 1 ? " need" : " needs") + " a last frame" + (need.some(r => r.id === "orbit-360") ? ": for 360° Orbit, the same picture as the first frame." : ".")) : null,
-    el("div", { class: "row", style: "align-items:flex-end" }, field("Upload a picture", up),
+    el("div", { class: "row", style: "align-items:flex-end" }, pickButton("Choose a picture", { need: "image", frames: true, title: "Choose the last frame", then: set }),
       C.image && !noFrame() ? el("button", { class: "fit", title: "The clip comes back to the picture it starts from", onclick: () => { set(C.image); render(); } }, "Same as the first frame") : null,
-      el("button", { class: "fit", onclick: () => { L.lib = !L.lib; render(); } }, L.lib ? "Hide the Library" : "Pick from the Library"),
       C.lastImage ? el("button", { class: "fit", onclick: () => { set(null); render(); } }, "No last frame") : null),
-    clipFrames(set, "From a clip in the Library"),
     el("div", { class: "row", style: "margin-top:8px;align-items:flex-end" }, field("Or make one from a prompt (" + imageModelName() + ")", bind(L, "prompt", el("input", { placeholder: "the picture the clip ends on" }))),
       el("button", { class: "fit", disabled: !!imageModelWhy(), title: imageModelWhy(), onclick: async () => { if (!L.prompt.trim()) return toast("Describe the picture first"); try {
         if (imageModelWhy()) throw new Error(imageModelWhy());
         const j = await api("/api/jobs", { kind: "scout", title: "Last frame", params: stillParams({ prompt: L.prompt, count: 1, seed: C.seed, preset: C.preset, image_model: imageModel(), ...(C.preset === "custom" ? { width: Number(C.cw), height: Number(C.ch) } : {}) }) }); L.job = j.id; await poll(); render(); } catch (e) { toast(e.message); } } }, "Make it"),
       scout ? el("span", { class: "pill " + scout.status }, scout.status) : null));
-  if (L.lib) { const grid = el("div", { class: "grid", style: "margin-top:10px" }); box.append(grid);
-    api("/api/library").then(list => list.filter(m => m.kind === "image").slice(0, 24).forEach(m => grid.append(el("div", { class: "tile" + (C.lastImage === m.path ? " on" : ""), onclick: () => { set(m.path); L.lib = false; render(); } }, media(m.path), el("div", { class: "cap" }, m.path.split("/").pop().slice(-26)))))).catch(() => {}); }
   if (C.lastImage) box.append(el("h3", {}, "Selected last frame"), el("div", { style: "max-width:420px" }, media(C.lastImage, { style: "width:100%;border-radius:8px" })));
   return box; }
 const isLong = () => !C.frames && Number(C.seconds) > 15;
@@ -793,33 +780,27 @@ function viewCreate() {
   } else if (C.step === 1) {
     if (isRef()) {
       for (const path of [...C.refVideos, ...C.refAudios]) if (!REF_META[path]) refMeta(path).then(() => { if (tab === "Create" && C.step === 1) render(); });
-      const send = async one => { const data = new FormData(); data.append("file", one); const r = await fetch("/api/upload", { method: "POST", body: data }); const j = await r.json().catch(() => ({})); if (!j.path) throw new Error(j.detail || j.error || "upload failed"); return j.path; };
-      const add = el("input", { type: "file", accept: "image/*", multiple: true, onchange: async () => { REF_SAID.pictures = "";
-        for (const one of add.files) { try { const full = refFull("pictures", C.refs); if (full) throw new Error(full); const path = await send(one); C.refs.push(path); C.subjects.push(""); } catch (e) { REF_SAID.pictures = one.name + ": " + e.message; break; } }
-        C.prompt = ""; render(); } });
-      // one uploader per kind; each list is numbered in the order its files were added. A clip is measured as it
-      // arrives, so a file the model would refuse (too short, too long, no sound) is turned away here with the reason.
-      const uploader = (accept, list, labels, kind) => { const input = el("input", { type: "file", accept, multiple: true, onchange: async () => { REF_SAID[kind] = "";
-        for (const one of input.files) { try { const full = refFull(kind, list); if (full) throw new Error(full);
-            const path = await send(one), meta = await refMeta(path), wrong = refWrong(kind, list, meta);
-            if (wrong) throw new Error(wrong);
-            list.push(path); labels.push("");
-          } catch (e) { REF_SAID[kind] = one.name + ": " + e.message; break; } }
+      const addRefPicture = path => { REF_SAID.pictures = ""; const full = refFull("pictures", C.refs); if (full) REF_SAID.pictures = full; else if (!C.refs.includes(path)) { C.refs.push(path); C.subjects.push(""); C.prompt = ""; } render(); };
+      // each list is numbered in the order its files were added. A clip is measured as it arrives, so a file the model
+      // would refuse (too short, too long, no sound) is turned away here with the reason.
+      const addRef = (list, labels, kind) => async path => { REF_SAID[kind] = ""; if (list.includes(path)) return;
+        try { const full = refFull(kind, list); if (full) throw new Error(full); const meta = await refMeta(path), wrong = refWrong(kind, list, meta); if (wrong) throw new Error(wrong); list.push(path); labels.push(""); }
+        catch (e) { REF_SAID[kind] = path.split("/").pop() + ": " + e.message; }
         if (kind === "videos" && C.refVideos.length === 1 && !C.motion) C.video_sound = REF_SOUND_DEFAULT && !soundless().length;
-        C.prompt = ""; render(); } }); return input; };
+        C.prompt = ""; render(); };
       const said = kind => REF_SAID[kind] ? el("div", { class: "note", style: "color:var(--warn)" }, REF_SAID[kind]) : null;
       const drop = (list, labels, i) => el("a", { href: "#", onclick: e => { e.preventDefault(); list.splice(i, 1); labels.splice(i, 1); if (list === C.refVideos && i === 0) { C.motion = null; MA.job = null; } if (!C.refVideos.length) C.video_sound = false; Object.assign(REF_SAID, { pictures: "", videos: "", audios: "" }); C.prompt = ""; render(); } }, "remove");
       const length = path => REF_META[path] && REF_META[path].duration ? " · " + REF_META[path].duration.toFixed(1) + " s" : "";
       const quiet = soundless();
       put(body, el("h2", {}, refWord()), el("div", { class: "note" }, "Up to " + S.reference_limit + " pictures of who or what must look the same in the clip. They are not frames of it: the scene comes from the prompt, which names them <Picture 1>, <Picture 2>, … in this order. A clear, front-facing picture works best; any aspect ratio." + (S.ref_media ? " At most " + S.reference_total + " references of all kinds." : "")),
-        field("Add pictures", add), said("pictures"),
+        el("div", { class: "row" }, pickButton("Add pictures", { need: "image", many: true, frames: true, chosen: C.refs, title: "Add reference pictures", then: addRefPicture }), el("span")), said("pictures"),
         C.refs.length ? el("div", { class: "grid", style: "margin-top:10px" }, C.refs.map((p, i) => el("div", { class: "tile on" }, media(p),
           el("div", { class: "cap" }, "<Picture " + (i + 1) + ">", drop(C.refs, C.subjects, i)),
           bind(C.subjects, i, el("input", { placeholder: "who or what this is: the woman with red hair" }), () => { C.prompt = ""; })))) : null,
         S.ref_media ? [
           el("h3", { style: "margin-top:18px" }, "Reference videos"),
           el("div", { class: "note" }, "Up to " + S.reference_video_limit + " clips (mp4 or mov), each 2 to 15 seconds and 15 seconds in all: <Video 1>, <Video 2>, … A video carries a subject and how it moves. It is read up to the clip's own length. Every second of it adds work to each pass: a 5 second reference about " + (S.platform === "spark" ? "doubles" : "triples") + " the time of a 5 second clip."),
-          field("Add videos", uploader("video/mp4,video/quicktime,.mp4,.mov", C.refVideos, C.video_subjects, "videos")), said("videos"),
+          el("div", { class: "row" }, pickButton("Add videos", { need: "video", many: true, chosen: C.refVideos, title: "Add reference videos", then: addRef(C.refVideos, C.video_subjects, "videos") }), el("span")), said("videos"),
           C.refVideos.length ? el("div", { class: "grid", style: "margin-top:10px" }, C.refVideos.map((p, i) => el("div", { class: "tile on" }, media(p),
             el("div", { class: "cap" }, el("span", {}, "<Video " + (i + 1) + ">" + length(p) + (i === 0 && C.motion && C.motion.layer !== C.motion.made ? " · sent as its " + MOTION_LAYERS[C.motion.layer][0].toLowerCase() + " layer" : "") + (C.video_sound ? " · its sound is <Audio " + (i + 1) + ">" : "")), drop(C.refVideos, C.video_subjects, i)),
             bind(C.video_subjects, i, el("input", { placeholder: "who or what it shows (empty: only the motion is used)" }), () => { C.prompt = ""; })))) : null,
@@ -829,15 +810,13 @@ function viewCreate() {
           motionPanel(),
           el("h3", { style: "margin-top:18px" }, "Reference audio"),
           el("div", { class: "note" }, "Up to " + S.reference_audio_limit + " sound clips (wav, mp3, m4a, aac, flac, ogg), each 2 to 15 seconds and 15 seconds in all. Only beside a picture or a video: the model does not take sound alone. A clip longer than the video is cut to its length. " + AUDIO_SAYS),
-          field("Add audio", uploader("audio/*,.wav,.mp3,.m4a,.aac,.flac,.ogg", C.refAudios, C.audio_notes, "audios")), said("audios"),
+          el("div", { class: "row" }, pickButton("Add audio", { need: "audio", many: true, chosen: C.refAudios, title: "Add reference audio", then: addRef(C.refAudios, C.audio_notes, "audios") }), el("span")), said("audios"),
           C.refAudios.length ? el("div", { class: "grid", style: "margin-top:10px" }, C.refAudios.map((p, i) => el("div", { class: "tile on" }, el("audio", { src: file(p), controls: true, preload: "metadata", style: "width:100%" }),
             el("div", { class: "cap" }, el("span", {}, audioName(i) + length(p)), drop(C.refAudios, C.audio_notes, i)),
             bind(C.audio_notes, i, el("input", { placeholder: "what it is: the voice timbre reference for the woman's voice" }), () => { C.prompt = ""; })))) : null,
           C.refAudios.length && !C.refs.length && !C.refVideos.length ? el("div", { class: "note", style: "color:var(--warn)" }, "Add a picture or a video too: audio cannot be the only reference.") : null ] : null);
     } else if (noFrame()) put(body, el("h2", {}, "First frame"), el("div", { class: "note" }, "Text to video has no first frame. Change “The clip starts from” in step 1 to start from an image. A last frame alone works too: the clip then arrives at that picture."), lastFramePanel());
     else {
-      const up = el("input", { type: "file", accept: "image/*", onchange: async () => { const data = new FormData(); data.append("file", up.files[0]);
-        const r = await fetch("/api/upload", { method: "POST", body: data }); const j = await r.json(); if (j.path) { C.image = j.path; render(); } else toast(j.error || "upload failed"); } });
       put(body, el("h2", {}, "First frame"));
       if (C.mode === "scout") {
         if (!C.imagePrompt) C.imagePrompt = C.scene;
@@ -851,7 +830,7 @@ function viewCreate() {
           scout ? el("div", { class: "note" }, "Scout job: ", el("span", { class: "pill " + scout.status }, scout.status)) : el("div", { class: "note" }, "Six scouts take about half a minute. They are made at the size the video model starts from."));
         if (scout && scout.status === "done") put(body, el("div", { class: "grid", style: "margin-top:10px" }, scout.outputs.filter(p => !p.endsWith("sheet.jpg")).map(p =>
           el("div", { class: "tile" + (C.image === p ? " on" : ""), onclick: () => { C.image = p; render(); } }, media(p), el("div", { class: "cap" }, p.split("/").pop(), C.image === p ? "✓ selected" : "pick")))));
-      } else put(body, field("Upload an image", up), clipFrames(p => { C.image = p; C.prompt = ""; }, "Or continue from a clip in the Library"));
+      } else put(body, el("div", { class: "row" }, pickButton("Choose a picture", { need: "image", frames: true, title: "Choose the first frame", then: p => { C.image = p; C.prompt = ""; render(); } }), el("span")));
       if (C.mode !== "scout" && C.image && C.image.startsWith("scouts/")) put(body, el("div", { class: "note" }, "Using the image you chose to animate."));
       if (C.image) put(body, el("h3", {}, "Selected first frame"), el("div", { style: "max-width:420px" }, media(C.image, { style: "width:100%;border-radius:8px" })),
         el("div", { class: "note" }, "The image is stretched onto the clip's canvas, so match its aspect ratio (16:9 for the presets here)."));
@@ -1034,7 +1013,7 @@ function viewEditor() {
         el("a", { class: "fit tag2", href: "/api/export/timeline/" + project.id + ".edl", title: "A CMX 3600 cut list of this timeline" }, "Cut list · EDL"), el("span")),
       muExportPick(project), info, el("h3", {}, "Timeline"), strip,
       exp ? el("div", { style: "margin-top:10px" }, jobCard(exp), exp.status === "done" ? el("div", {}, el("video", { class: "main", src: file(exp.outputs[0]), controls: true }), el("a", { href: file(exp.outputs[0]), download: "" }, "Download the export")) : null) : null,
-      el("h3", {}, "Media bin"), el("div", { class: "grid" }, lib.slice(0, 60).map(m => el("div", { class: "tile" }, media(m.path, { controls: false, muted: true, onmouseenter: e => e.target.play().catch(() => {}), onmouseleave: e => e.target.pause() }),
+      el("h3", {}, "Media bin"), el("div", { class: "row" }, pickButton("Add from everything", { need: "video", many: true, title: "Add clips to the timeline", then: p => addToTimeline(p) }), el("span")), el("div", { class: "grid" }, lib.slice(0, 60).map(m => el("div", { class: "tile" }, media(m.path, { controls: false, muted: true, onmouseenter: e => e.target.play().catch(() => {}), onmouseleave: e => e.target.pause() }),
         el("div", { class: "cap" }, m.path.split("/").pop().slice(0, 20), el("button", { class: "small", onclick: () => addToTimeline(m.path) }, "+ timeline"))))));
     if (tl.length) load(0, false);
   }).catch(e => put(box, el("div", { class: "note" }, e.message)));

@@ -3,7 +3,7 @@
 // Studio's own form (Create, a Library action, a room) with the model, the LoRA or the start already chosen. A LoRA
 // app that is not installed opens Looks on it; a Library action asks for the clip or the picture first, from the
 // newest takes, then opens its panel (actions.js actOpen). What this machine cannot run says why instead of opening.
-const AP = { cat: "all", q: "", pick: null, lib: null };
+const AP = { cat: "all", q: "" };
 const AP_CATS = [
   { id: "cinema", name: "Cinema", line: "A film from a logline, a plan or one prompt" },
   { id: "people", name: "Characters", line: "The same face in every shot, swapped, cast or speaking" },
@@ -21,9 +21,7 @@ const apUseLora = r => r.target === "image" && typeof edUse === "function" ? edU
 function apGetLora(r) { if (typeof HUB !== "undefined") { HUB.q = r.name; HUB.tab = "all"; HUB.mine = false; }
   toast("Install “" + r.name + "” here, then open the app again"); go("Looks"); }
 // a Library action wants a take of its kind first: the newest clips (or pictures) to pick from
-function apPick(need, title, then) { AP.pick = { need, title, then }; if (!AP.lib) apLibrary(); render();
-  setTimeout(() => { const n = document.querySelector("#appick"); if (n && n.scrollIntoView) n.scrollIntoView({ behavior: "smooth", block: "start" }); }, 60); }
-async function apLibrary() { try { AP.lib = await api("/api/library"); if (typeof SHELL !== "undefined") SHELL.libCache = AP.lib; } catch { AP.lib = []; } render(); }
+function apPick(need, title, then) { pickMedia({ need, title: title + ": choose the " + (need === "video" ? "clip" : "picture"), then }); }
 const apAct = (kind, need, title) => () => apPick(need, title, path => actOpen(kind, path));
 const apArt = (slot, fallback) => typeof ART !== "undefined" && ART.ready.has(slot) ? slot : fallback;  // an app still of its own, once it is made
 const apCreate = (set, step = 0) => () => startCreate(set, step);
@@ -141,17 +139,6 @@ function apCard(a) { const st = apState(a);
 const apHit = (a, words) => !words || [a.title, a.one, a.words, (AP_CATS.find(c => c.id === a.cat) || {}).name].join(" ").toLowerCase().includes(words);
 
 // the take a Library action works on: the newest of the kind it needs
-function apPicker() { const p = AP.pick; if (!p) return null;
-  const list = AP.lib ? AP.lib.filter(m => m.kind === p.need).slice(0, 18) : null;
-  return el("section", { class: "panel appick", id: "appick" },
-    el("div", { class: "row", style: "align-items:center" }, el("h3", { style: "margin:0" }, p.title + ": pick the " + (p.need === "video" ? "clip" : "picture")), el("span", { class: "su-grow" }),
-      el("button", { type: "button", class: "small ghost", onclick: () => { AP.pick = null; render(); } }, "Cancel")),
-    list === null ? el("div", { class: "note" }, "Loading your takes…")
-    : !list.length ? el("div", { class: "note" }, "No " + (p.need === "video" ? "clips" : "pictures") + " in the Library yet. Make one first, then open the app again.",
-        el("div", { class: "row", style: "margin-top:10px" }, el("button", { type: "button", class: "small", onclick: () => startCreate({ goes: p.need === "video" ? "video" : "image", start: "text" }) }, p.need === "video" ? "Make a clip" : "Make a picture"), el("span")))
-    : el("div", { class: "strip2" }, list.map(m => el("button", { type: "button", class: "tile appick-t", title: m.path, onclick: () => { const then = p.then; AP.pick = null; then(m.path); } },
-        media(m.path, m.kind === "video" ? { controls: false, muted: true, playsinline: true, preload: "metadata" } : {}), el("div", { class: "cap" }, el("span", {}, m.path.split("/").pop()))))) ); }
-
 function viewApps() {
   if (typeof LORAS !== "undefined" && !LORAS.length && !AP.loras) { AP.loras = true; loadLoras().then(() => render()).catch(() => {}); }
   const all = APPS(), words = AP.q.trim().toLowerCase();
@@ -167,7 +154,7 @@ function viewApps() {
     el("div", { class: "ap-count" }, [[all.length, "apps"], [usable, "ready here"], [0, "credits to spend"]].map(([n, what], i) => [i ? el("i") : null, el("span", { class: "ap-n" }, el("b", {}, String(n)), " ", el("span", {}, what))])));
   const sections = AP_CATS.filter(c => AP.cat === "all" || AP.cat === c.id).map(c => { const list = all.filter(a => a.cat === c.id && apHit(a, words)); if (!list.length) return null;
     return el("section", { class: "ap-sec", "data-cat": c.id }, el("div", { class: "sectionhead" }, el("h2", {}, c.name), el("span", { class: "note" }, c.line)), el("div", { class: "cards apps-grid" }, list.map(apCard))); }).filter(Boolean);
-  return el("div", { class: "apps" }, head, marks, bar, apPicker(),
+  return el("div", { class: "apps" }, head, marks, bar,
     sections.length ? sections : el("div", { class: "note", style: "margin-top:24px" }, "No app matches “" + AP.q + "”.")); }
 
 // ⌘K: every app by name

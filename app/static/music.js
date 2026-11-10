@@ -81,6 +81,7 @@ async function muLay(t) {
 function muUnder(t) {
   if (MU.videos === null) { MU.videos = []; api("/api/library").then(list => { MU.videos = list.filter(m => m.kind === "video"); if (tab === "Music") render(); }, () => {}); }
   const pick = el("select", { onchange: e => { MU.under = e.target.value || null; } }, el("option", { value: "" }, "Choose a video…"),
+    MU.under && !MU.videos.some(m => m.path === MU.under) ? el("option", { value: MU.under, selected: true }, MU.under.split("/").pop()) : null,
     MU.videos.map(m => el("option", { value: m.path, selected: MU.under === m.path }, (m.folder === "exports" ? "Export · " : "") + m.path.split("/").pop())));
   const lay = MU.lay && jobs.find(j => j.id === MU.lay.id);
   return el("div", { class: "group", style: "margin-top:8px" },

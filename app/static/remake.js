@@ -5,7 +5,7 @@
    opens in the Library's action panel (actions.js: actOpen, ACT.open, actQueue, actShow) and queues one job of kind
    "remake". Weights: int8 (Viggle's merged file, the default) or bf16 (MiniMax H3's fl2va with the mode's LoRA); a hub
    LoRA on the job needs bf16, so choosing one switches to it. Credit: Viggle Remake by Viggle AI. */
-const REMAKE = { state: null, lib: null, picking: null, length: null, for: null, writing: false, describing: false,
+const REMAKE = { state: null, length: null, for: null, writing: false, describing: false,
   f: { mode: "swap", start: 0, frames: 0, size: "480", weights: "int8", pictures: [], change: "", keep: "", happens: "", prompt: "", loras: [], seed: 0 } };
 async function remakeLoad() { try { REMAKE.state = await api("/api/remake"); } catch { REMAKE.state = { ready: false, why: "" }; } }
 function remakeButtons(m) { if (m.kind !== "video") return [];
@@ -20,7 +20,7 @@ const remakeMinutes = (f, st) => { const s = ((st.estimates || {})[f.size] || {}
 const remakeWeights = f => f.loras.length ? "bf16" : f.weights;
 const remakeVideoLoras = () => (typeof LORAS !== "undefined" ? LORAS : []).filter(r => r.usable && (r.target || "video") === "video" && !["action", "unsupported"].includes(r.status));
 function remakeAddPicture(path, pin) { const f = REMAKE.f; if (f.pictures.length >= ((REMAKE.state || {}).pictures_most || 4)) return toast("At most four painted pictures");
-  f.pictures.push({ path, pin: pin == null ? "" : pin }); REMAKE.picking = null; render(); }
+  f.pictures.push({ path, pin: pin == null ? "" : pin }); render(); }
 async function remakeTakeFrame(o) { const f = REMAKE.f, at = Number(f.start) + Number(REMAKE.grab || 0) / 24;
   try { const r = await api("/api/frame", { path: o.path, at }); remakeAddPicture(r.path, Number(REMAKE.grab || 0)); toast("Frame " + (REMAKE.grab || 0) + " taken: paint it (Paint), then the result is used"); }
   catch (e) { toast(e.message); } }
@@ -35,7 +35,7 @@ function remakePanel(o) { const f = REMAKE.f, st = REMAKE.state || {}, redraw = 
   if (REMAKE.for !== o.path) { REMAKE.for = o.path; REMAKE.length = null; f.start = 0; f.frames = 0; f.pictures = []; f.prompt = ""; }
   if (typeof LORAS !== "undefined" && !LORAS.length && typeof loadLoras === "function" && !REMAKE.lorasAsked) { REMAKE.lorasAsked = true; loadLoras().then(redraw); }
   const box = el("div", { class: "seg", id: "actpanel", style: "margin-top:12px" },
-    el("div", { class: "seghead" }, el("b", {}, "Remake"), el("span", { class: "note", style: "margin:0" }, o.path.split("/").pop()), el("span", { style: "flex:1" }),
+    el("div", { class: "seghead" }, el("b", {}, "Remake"), el("span", { class: "note", style: "margin:0" }, o.path.split("/").pop()), el("span", { style: "flex:1" }), actChange(o),
       el("button", { class: "small", onclick: () => { ACT.open = null; render(); } }, "Close")));
   if (!st.ready) { put(box, el("div", { class: "note", style: "color:var(--warn)" }, st.why || "Not available on this machine.")); return box; }
   const clip = media(o.path, { style: "width:260px;border-radius:var(--r2)" });
@@ -44,10 +44,7 @@ function remakePanel(o) { const f = REMAKE.f, st = REMAKE.state || {}, redraw = 
   if (!counts.includes(Number(f.frames))) f.frames = counts.length ? (counts.includes(124) ? 124 : counts[counts.length - 1]) : 0;
   const seg = (label, value, options, set) => el("div", { class: "seg-ctl", role: "radiogroup", "aria-label": label }, options.map(([v, t, s]) =>
     el("button", { type: "button", role: "radio", "aria-checked": value === v ? "true" : "false", class: value === v ? "on" : "", title: s || "", onclick: () => { set(v); redraw(); } }, t)));
-  const up = el("input", { type: "file", accept: ".png,.jpg,.jpeg,.webp", "aria-label": "Upload a painted picture", onchange: async () => { if (!up.files[0]) return; const data = new FormData(); data.append("file", up.files[0]);
-    try { const r = await (await fetch("/api/upload", { method: "POST", body: data })).json(); if (!r.path) throw new Error(r.error || "upload failed"); remakeAddPicture(r.path); } catch (e) { toast(e.message); } } });
-  const pick = el("button", { class: "fit", onclick: () => { REMAKE.picking = REMAKE.picking ? null : "lib"; if (REMAKE.picking) api("/api/library").then(list => { REMAKE.lib = list; render(); }).catch(() => {}); render(); } }, REMAKE.picking ? "Close the Library" : "Pick from the Library");
-  const stills = (REMAKE.lib || []).filter(m => m.kind === "image").slice(0, 24);
+  const pick = pickButton("Choose a picture", { need: "image", frames: true, title: "Choose a painted picture", then: path => remakeAddPicture(path) });
   const grab = el("input", { type: "number", min: 0, max: Math.max(0, Number(f.frames) - 1), step: 1, value: REMAKE.grab || 0, style: "max-width:90px", "aria-label": "The frame of the part to take",
     oninput: e => { REMAKE.grab = Math.max(0, Math.min(Number(f.frames) - 1, Math.round(Number(e.target.value) || 0))); } });
   const pictures = f.pictures.map((p, i) => el("div", { class: "row", style: "align-items:center" },
@@ -87,10 +84,7 @@ function remakePanel(o) { const f = REMAKE.f, st = REMAKE.state || {}, redraw = 
           REMAKE.describing = false; redraw(); } }, REMAKE.describing ? "Looking…" : "Describe it"),
           el("span", { class: "note", style: "margin:0" }, "Name every wave, turn and line: the model follows what the prompt names. Describe it asks the local vision model.")))),
       field("Painted pictures (one to four)", el("div", {}, ...pictures,
-        el("div", { class: "row", style: "align-items:center" }, el("span", { class: "note", style: "margin:0" }, "Take frame"), grab, el("button", { class: "small", onclick: () => remakeTakeFrame(o) }, "Take"),
-          el("div", { class: "fit" }, up), pick))),
-      REMAKE.picking ? (stills.length ? el("div", { class: "grid", style: "margin-top:10px" }, stills.map(m => el("div", { class: "tile", style: "cursor:pointer", title: m.path, onclick: () => remakeAddPicture(m.path) }, media(m.path))))
-        : el("div", { class: "note" }, REMAKE.lib ? "No pictures in the Library yet: take a frame or upload one." : "Reading the Library…")) : null,
+        el("div", { class: "row", style: "align-items:center" }, el("span", { class: "note", style: "margin:0" }, "Take frame"), grab, el("button", { class: "small", onclick: () => remakeTakeFrame(o) }, "Take"), pick))),
       field("Prompt", el("div", {}, prompt, el("div", { class: "row" }, write, el("span", { class: "note", style: "margin:0" }, "Write it as the target video, not as an instruction. Its timestamps must fit the part's length.")))),
       field("Size", el("div", { class: "row", style: "align-items:center" }, seg("Size", f.size, [["480", "480p", "832x480"], ["736", "736p", "1280x736"], ["768", "Sharp", "1376x768, the studio's Sharp"]], v => { f.size = v; }),
         el("span", { class: "note", style: "margin:0" }, remakeMinutes(f, st)))),

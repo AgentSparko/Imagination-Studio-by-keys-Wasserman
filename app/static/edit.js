@@ -26,37 +26,21 @@ function edWants() { const out = [];
     if (!ED.angles.length) out.push("at least one camera angle"); }
   return out; }  // the words are checked when the button is pressed: typing does not redraw the form
 // the picture: an upload, one from the Library, or a frame of a Library clip (the last-frame panel's own picker)
-function edPicture() { const set = p => { ED.image = p; ED.picking = false; render(); };
-  const up = el("input", { type: "file", accept: "image/*", onchange: async () => { if (!up.files[0]) return; const data = new FormData(); data.append("file", up.files[0]);
-    try { const r = await fetch("/api/upload", { method: "POST", body: data }); const j = await r.json(); if (j.path) set(j.path); else toast(j.error || "upload failed"); } catch (e) { toast(e.message); } } });
+function edPicture() { const set = p => { ED.image = p; render(); };
   const box = el("div", { class: "group", id: "editpicture" }, el("h3", {}, "1 · The picture"),
     ED.image ? el("div", { class: "row", style: "align-items:flex-start" }, el("div", { class: "fit", style: "width:260px" }, el("img", { src: file(ED.image), alt: "The picture to edit", style: "width:100%;border-radius:10px;display:block" })),
       el("div", {}, el("div", { class: "note" }, ED.image), el("div", { class: "row", style: "margin-top:8px" }, el("button", { class: "fit small", onclick: () => { ED.image = null; render(); } }, "Take it out"), el("span"))))
       : el("div", { class: "note" }, "Give the picture the model re-draws. The result has this picture's own size unless you choose another under Size."),
-    el("div", { class: "row", style: "margin-top:8px" }, el("div", { class: "fit" }, el("label", {}, "Upload a picture"), up),
-      el("button", { class: "fit", onclick: () => { ED.picking = !ED.picking; if (ED.picking) api("/api/library").then(list => { ED.lib = list; render(); }).catch(() => {}); render(); } }, ED.picking ? "Close the Library" : "Pick from the Library"), el("span")));
-  if (ED.picking && ED.lib) { const stills = ED.lib.filter(m => m.kind === "image").slice(0, 24), clips = ED.lib.filter(m => m.kind === "video").slice(0, 60);
-    put(box, stills.length ? el("div", { class: "grid", style: "margin-top:10px" }, stills.map(m => el("div", { class: "tile" + (ED.image === m.path ? " on" : ""), style: "cursor:pointer", title: m.path, onclick: () => set(m.path) }, media(m.path))))
-      : el("div", { class: "note" }, "No pictures in the Library yet."));
-    if (clips.length) { const pick = el("select", {}, clips.map(m => el("option", { value: m.path }, m.path.split("/").pop()))), at = el("input", { type: "number", step: 0.1, min: 0, placeholder: "seconds", style: "width:110px" });
-      const grab = async when => { try { const r = await api("/api/frame", { path: pick.value, at: when }); set(r.path); } catch (e) { toast(e.message); } };
-      put(box, el("div", { class: "row", style: "margin-top:10px;align-items:flex-end" }, el("div", {}, el("label", {}, "From a clip in the Library"), pick),
-        el("button", { class: "fit", onclick: () => grab("first") }, "Use its first frame"), el("button", { class: "fit", onclick: () => grab("last") }, "Use its last frame"),
-        el("div", { class: "fit" }, el("label", {}, "or the frame at"), at), el("button", { class: "fit", onclick: () => at.value === "" ? toast("Type the seconds first") : grab(Number(at.value)) }, "Use frame at time"))); } }
+    el("div", { class: "row", style: "margin-top:8px" }, pickButton("Choose a picture", { need: "image", frames: true, title: "Choose the picture to edit", then: set }), el("span")));
   if (ED.image && ED.way === "words") put(box, edMore());
   return box; }
 // Further pictures: the model takes several at once (ten in all). The first is the one that is edited; the prompt
 // calls the others image 2, image 3, ... in the order they are listed here.
 function edMore() { const most = ((ED.state && ED.state.pictures) || 10) - 1, add = p => { if (ED.more.length >= most) return toast("At most " + most + " further pictures"); if (p !== ED.image && !ED.more.includes(p)) ED.more.push(p); render(); };
-  const up = el("input", { type: "file", accept: "image/*", "aria-label": "Upload a further picture", onchange: async () => { if (!up.files[0]) return; const data = new FormData(); data.append("file", up.files[0]);
-    try { const r = await fetch("/api/upload", { method: "POST", body: data }); const j = await r.json(); if (j.path) add(j.path); else toast(j.error || "upload failed"); } catch (e) { toast(e.message); } } });
-  const lib = (ED.lib || []).filter(m => m.kind === "image" && m.path !== ED.image && !ED.more.includes(m.path)).slice(0, 24);
-  const pick = lib.length ? el("select", { "aria-label": "A further picture from the Library" }, [el("option", { value: "" }, "from the Library…"), ...lib.map(m => el("option", { value: m.path }, m.path.split("/").pop()))]) : null;
-  if (pick) pick.onchange = () => { if (pick.value) add(pick.value); }; else if (!ED.lib) api("/api/library").then(list => { ED.lib = list; render(); }).catch(() => {});
   return el("div", { id: "editmore", style: "margin-top:12px" }, el("label", {}, "Further pictures the prompt can draw on (optional, up to " + most + ")"),
     el("div", { class: "note" }, "The model sees all the pictures at once, so a person from one and a place from another need no side-by-side montage. The picture above is image 1 and is the one that is edited; these are image 2, image 3, … in this order. Name them that way: “the man of image 2 stands in the room of image 1”. Every further picture makes the edit slower."),
     ED.more.length ? el("div", { class: "grid", style: "margin-top:8px" }, ED.more.map((p, i) => el("div", { class: "tile" }, media(p), el("div", { class: "cap" }, el("span", {}, "image " + (i + 2)), el("button", { class: "small", "aria-label": "Take image " + (i + 2) + " out", onclick: () => { ED.more.splice(i, 1); render(); } }, "Take it out"))))) : null,
-    el("div", { class: "row", style: "margin-top:8px" }, el("div", { class: "fit" }, el("label", {}, "Upload"), up), pick ? el("div", { class: "fit" }, el("label", {}, "Or pick"), pick) : null, el("span"))); }
+    el("div", { class: "row", style: "margin-top:8px" }, pickButton("Add pictures", { need: "image", many: true, frames: true, chosen: ED.more, title: "Add further pictures", then: add }), el("span"))); }
 // the camera: 12 directions round the subject, 4 heights, each also as a close-up
 function edCamera() { const st = ED.state, on = a => ED.angles.some(b => edSame(a, b)), limit = st.limit || 12;
   const flip = a => { if (on(a)) ED.angles = ED.angles.filter(b => !edSame(a, b)); else if (ED.angles.length >= limit) return toast("At most " + limit + " pictures from one job"); else ED.angles.push(a); render(); };

@@ -38,6 +38,7 @@ function trainPicker() { if (!TR.lib) { TR.lib = []; api("/api/library").then(l 
   const fromLibrary = typeof LIBPICK !== "undefined" ? [...LIBPICK].filter(p => TR.lib.some(m => m.path === p)) : [];
   return el("div", { class: "panel ag-pick" }, el("div", { class: "kv" }, el("b", { class: "ag-h" }, "Pick clips and stills from the Library (" + TR.pick.size + ")"),
       el("div", { class: "chips" }, fromLibrary.length ? el("button", { class: "small", title: "The ones ticked on the Library page", onclick: () => { for (const p of fromLibrary) TR.pick.add(p); render(); } }, "Add the " + fromLibrary.length + " selected in the Library") : null,
+        pickButton("Choose from everything", { need: ["video", "image"], many: true, chosen: [...TR.pick], title: "Pick clips and stills", then: p => { TR.pick.add(p); render(); } }, { class: "small" }),
         TR.pick.size ? el("button", { class: "small ghost", onclick: () => { TR.pick.clear(); render(); } }, "Clear") : null,
         el("button", { class: "small", onclick: () => { TR.picking = false; render(); } }, "Done"))),
     TR.lib.length ? el("div", { class: "grid ag-grid" }, TR.lib.slice(0, 120).map(m => el("div", { class: "tile ag-tile" + (TR.pick.has(m.path) ? " on" : ""), "data-path": m.path, onclick: () => { if (TR.pick.has(m.path)) TR.pick.delete(m.path); else TR.pick.add(m.path); render(); } },

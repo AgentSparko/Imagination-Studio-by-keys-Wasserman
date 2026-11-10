@@ -3271,7 +3271,9 @@ async def upload(file: UploadFile = File(...)) -> dict:
     # .safetensors: a LoRA for the hub; sound files: reference audio
     if suffix not in (".png", ".jpg", ".jpeg", ".webp", ".safetensors") + VIDEO_SUFFIXES + AUDIO_SUFFIXES:
         raise HTTPException(400, "images (png, jpg, webp), videos (mp4, mov) and sound (wav, mp3, m4a, aac, flac, ogg) only")
-    target = HOME / "uploads" / f"{uuid.uuid4().hex[:10]}{suffix}"
+    # the file's own name stays readable after a unique start: the picker's search finds it by that
+    named = re.sub(r"[^\w. -]+", "", Path(file.filename or "").stem).strip(" .")[:60]
+    target = HOME / "uploads" / (f"{uuid.uuid4().hex[:10]}-{named}{suffix}" if named else f"{uuid.uuid4().hex[:10]}{suffix}")
     with open(target, "wb") as handle:
         shutil.copyfileobj(file.file, handle)
     return {"path": relative(target)}
@@ -3392,7 +3394,7 @@ def organize_run(body: dict | None = None) -> dict:
 
 
 @app.get("/api/library")
-def library() -> list[dict]:
+def library(limit: int = 400) -> list[dict]:
     """Every clip, still, voice line, song and sound effect under the studio folder, newest first."""
 
     found = []
@@ -3410,7 +3412,7 @@ def library() -> list[dict]:
                               else "image", "folder": folder, "modified": stat.st_mtime,
                               "size": stat.st_size})
     found += library_sounds()
-    found = sorted(found, key=lambda item: -item["modified"])[:400]
+    found = sorted(found, key=lambda item: -item["modified"])[:max(1, min(int(limit), 20000))]  # the picker (picker.js) asks for all of it
     made = hub.takes()  # which Spark rendered a clip, and at which seed (sparks.py)
     failed = failed_takes()
     for item in found:

@@ -41,6 +41,7 @@ function actPanel() { const o = ACT.open; if (!o) return null; if (typeof REV_KI
   const a = actOf(o.kind), f = ACT[ACT_KEY[o.kind]], redraw = () => render();
   const box = el("div", { class: "seg", id: "actpanel", style: "margin-top:12px" },
     el("div", { class: "seghead" }, el("b", {}, a.title || o.kind), el("span", { class: "note", style: "margin:0" }, o.path.split("/").pop()), el("span", { style: "flex:1" }),
+      actChange(o),
       el("button", { class: "small", onclick: () => { ACT.open = null; render(); } }, "Close")));
   if (typeof featureGuidance === "function") put(box, featureGuidance(o.kind));
   if (!a.ready) { put(box, el("div", { class: "note", style: "color:var(--warn)" }, a.why || "Not available on this machine.")); return box; }
@@ -63,8 +64,7 @@ function actPanel() { const o = ACT.open; if (!o) return null; if (typeof REV_KI
       by, el("button", { class: "hot", disabled: ACT.busy, onclick: () => actQueue("upscale", { video: o.path, megapixels: Number(f.megapixels), denoise: Number(f.denoise) }) }, "Upscale this clip"),
       actShow("upscale", job => el("video", { class: "main", src: file(job.outputs[0]), controls: true, style: "margin-top:8px" })));
   } else {
-    const up = el("input", { type: "file", accept: ".png,.jpg,.jpeg,.webp", onchange: async () => { if (!up.files[0]) return; const data = new FormData(); data.append("file", up.files[0]);
-      try { const r = await (await fetch("/api/upload", { method: "POST", body: data })).json(); if (!r.path) throw new Error(r.error || "upload failed"); f.clean_frame = r.path; render(); } catch (e) { toast(e.message); } } });
+    const up = pickButton("Choose a picture", { need: "image", frames: true, title: "Choose a clean first frame", then: path => { f.clean_frame = path; render(); } });
     const need = () => { if (!f.person.trim()) { toast("Say who to remove in a few words"); return false; } return true; };
     put(box, el("div", { class: "note", style: "margin-top:0" }, "Takes one person out of a clip and draws the background again. The person is found from a few words and followed through the clip; the removal then runs in overlapping windows of 22 frames. The whole picture is drawn again, so small details outside the person can change too. Best on a short continuous shot."),
       field("Who to remove", bind(f, "person", el("input", { placeholder: "man in a gray shirt · woman in a red coat · person on the left" }))),

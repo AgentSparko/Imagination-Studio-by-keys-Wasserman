@@ -69,7 +69,9 @@ function viewFoley() {
   const clips = SFX.clips || [];
   const form = m === "foley" ? [
       field("The clip", el("select", { "aria-label": "The clip", onchange: e => { SFX.video = e.target.value; render(); } }, el("option", { value: "" }, clips.length ? "Choose a clip from the Library…" : "No clips in the Library yet"),
+        SFX.video && !clips.slice(0, 200).some(c => c.path === SFX.video) ? el("option", { value: SFX.video, selected: true }, SFX.video.split("/").pop()) : null,
         clips.slice(0, 200).map(c => el("option", { value: c.path, selected: SFX.video === c.path }, c.path.split("/").slice(-2).join("/"))))),
+      el("div", { class: "row" }, pickButton("Choose from everything", { need: "video", title: "Choose the clip", then: p => { SFX.video = p; render(); } }), el("span")),
       SFX.video ? el("video", { class: "main", src: file(SFX.video), controls: true, preload: "metadata", style: "max-height:32vh" }) : null,
       field("What is heard (optional: MMAudio hears the picture by itself)", area("prompt", 2, "footsteps on wet gravel, a car door shuts")),
       el("div", { class: "chips" }, ...[[true, "Under the clip's own sound"], [false, "In place of it"]].map(([v, label]) => el("button", { type: "button", class: "small" + (SFX.keep === v ? " on" : ""), onclick: () => { SFX.keep = v; render(); } }, label))),

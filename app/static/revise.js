@@ -51,6 +51,7 @@ const revSound = f => el("label", { style: "display:flex;gap:6px;align-items:cen
 function revPanel(o) { const f = REV[o.kind], redraw = () => render();
   const box = el("div", { class: "seg", id: "actpanel", style: "margin-top:12px" },
     el("div", { class: "seghead" }, el("b", {}, REV_TITLES[o.kind]), el("span", { class: "note", style: "margin:0" }, o.path.split("/").pop()), el("span", { style: "flex:1" }),
+      actChange(o),
       el("button", { class: "small", onclick: () => { ACT.open = null; render(); } }, "Close")));
   const preview = el("div", { style: "flex:0 0 220px" }, media(o.path, { style: "width:220px;border-radius:var(--r2)" }));
   if (o.kind === "restyle") {

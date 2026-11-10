@@ -313,7 +313,7 @@ function agChooser(found) {
 }
 function agPicker() {
   if (!AG.picking) return null; if (!AG.lib) api("/api/library").then(l => { AG.lib = l; render(); }).catch(() => {});
-  return el("div", { class: "panel ag-pick" }, el("div", { class: "kv" }, el("b", { class: "ag-h" }, "Attach from the Library"), el("button", { class: "small", onclick: () => { AG.picking = false; render(); } }, "Done")),
+  return el("div", { class: "panel ag-pick" }, el("div", { class: "kv" }, el("b", { class: "ag-h" }, "Attach from the Library"), el("div", { class: "chips" }, pickButton("Choose from everything", { need: "any", many: true, chosen: AG.attach, title: "Attach files", then: p => { if (!AG.attach.includes(p)) AG.attach.push(p); render(); } }, { class: "small" }), el("button", { class: "small", onclick: () => { AG.picking = false; render(); } }, "Done"))),
     el("div", { class: "grid ag-grid" }, (AG.lib || []).slice(0, 36).map(m => el("div", { class: "tile ag-tile" + (AG.attach.includes(m.path) ? " on" : ""), onclick: () => { const i = AG.attach.indexOf(m.path); i < 0 ? AG.attach.push(m.path) : AG.attach.splice(i, 1); render(); } },
       m.kind === "audio" ? el("div", { class: "ag-audio" }, icon("sound")) : media(m.path, { controls: false, muted: true }), el("div", { class: "cap" }, m.path.split("/").pop())))));
 }

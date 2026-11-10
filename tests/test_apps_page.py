@@ -56,13 +56,12 @@ def test_a_lora_app_uses_installs_or_says_why():
 
 
 def test_a_library_action_asks_for_the_take_first_then_opens_its_panel():
-    out = run("""AP.lib = [{ path: "renders/a.mp4", kind: "video" }, { path: "scouts/b.png", kind: "image" }];
-      card(viewApps(), "restyle").attrs.onclick(); const v = viewApps(); out.asks = text(find(v, n => n.attrs && n.attrs.id === "appick"));
-      const tile = find(find(v, n => n.attrs && n.attrs.id === "appick"), n => n.attrs && n.attrs.title === "renders/a.mp4"); tile.attrs.onclick();
-      out.opened = [ACT.open && ACT.open.kind, ACT.open && ACT.open.path, tab, AP.pick];
+    out = run("""globalThis.pickMedia = o => { out.asks = [o.need, o.title]; o.then("renders/a.mp4"); };
+      card(viewApps(), "restyle").attrs.onclick();
+      out.opened = [ACT.open && ACT.open.kind, ACT.open && ACT.open.path, tab];
       out.upscale = [card(viewApps(), "upscale").attrs.disabled, text(card(viewApps(), "upscale"))];""")
-    assert "pick the clip" in out["asks"] and "a.mp4" in out["asks"] and "b.png" not in out["asks"]
-    assert out["opened"] == ["restyle", "renders/a.mp4", "Library", None]
+    assert out["asks"][0] == "video" and "choose the clip" in out["asks"][1]
+    assert out["opened"] == ["restyle", "renders/a.mp4", "Library"]
     assert out["upscale"][0] is True and "Video Upscaler" in out["upscale"][1]
 
 
