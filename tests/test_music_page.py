@@ -21,6 +21,7 @@ globalThis.jobs = []; globalThis.poll = async () => {}; globalThis.window = { sc
 const text = node => node == null || node === false ? "" : typeof node !== "object" ? String(node) : Array.isArray(node) ? node.map(text).join(" ") : [node.attrs && node.attrs.placeholder, node.attrs && node.attrs.value, node.attrs && node.attrs.title, text(node.kids)].filter(Boolean).join(" ");
 globalThis.text = text;
 globalThis.el = (tag, attrs = {}, ...kids) => ({ tag, attrs, kids: kids.flat(), addEventListener() {} });
+globalThis.undoBar = () => null; globalThis.undoPanel = () => {}; globalThis.undoPick = o => o;
 globalThis.put = (node, ...kids) => node.kids.push(...kids); globalThis.field = (label, node) => el("div", {}, label, node);
 globalThis.bind = (obj, key, node) => { node.attrs.value = obj[key] ?? ""; return node; };
 globalThis.file = path => "/files/" + path; globalThis.jobCard = job => el("div", {}, "job " + job.id); globalThis.clearButton = () => [el("button", {}, "Clear")];
@@ -60,7 +61,7 @@ def test_the_tab_shows_the_credit_the_tags_and_the_helper():
     """)
     if got is None:
         return
-    assert got["title"] == "Music · MiniMax-Music3" and "MiniMax-Music3 Community License" in got["text"]
+    assert got["title"].strip() == "Music · MiniMax-Music3" and "MiniMax-Music3 Community License" in got["text"]
     assert got["tag_buttons"] and "Section tags go on lines of their own" in got["text"] and "backing vocals" in got["text"]
     assert "Style helper" in got["text"] and "Generate" in got["text"] and "Not played while it is made" in got["text"]
     assert got["caption"] == "Upbeat modern pop, 118 BPM, in A minor, bright. Bright synths, clean guitar. Warm female lead vocal."

@@ -1093,7 +1093,7 @@ nav#rooms button[data-room="apps"] { margin-bottom:6px; }
 button.ll-del { color:var(--red); }
 .ll-jobs:empty { display:none; }
 .ll-top { display:flex; align-items:center; gap:10px; margin-top:12px; flex-wrap:wrap; }
-.undo-bar { display:inline-flex; gap:6px; flex:none; }
+.undo-bar { display:inline-flex; gap:6px; flex:none; } .row > .undo-bar { flex:0 0 auto; min-width:0; }
 .seghead .undo-bar { margin-right:2px; }
 .ly-swatches { display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin:4px 0 8px; }
 .ly-swatch { width:22px; height:22px; min-height:0; min-width:0; padding:0; border-radius:50%; border:1px solid var(--line3); box-shadow:none; }

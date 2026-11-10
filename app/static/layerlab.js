@@ -130,5 +130,5 @@ function llDraw() { if (!LL.root || !llHere()) return; const st = LL.state || {}
 // a new node each time the page redraws: the page lets go of the media in every node it took down (shell.js: releaseMedia)
 function layerlabPanel(o) { LL.root = el("div", { class: "seg", id: "actpanel", style: "margin-top:12px" });
   if (LL.path !== o.path) llOpen(o.path); else if (LL.shot) llSync();
-  undoWatch(LL.root, llUndoKey); llDraw(); setTimeout(() => { if (LL.root && LL.root.isConnected) LL.root.scrollIntoView({ block: "start" }); }, 0);  // the Library refills after a redraw, which loses the page's place
+  llDraw(); setTimeout(() => { if (LL.root && LL.root.isConnected) LL.root.scrollIntoView({ block: "start" }); }, 0);  // the Library refills after a redraw, which loses the page's place
   return LL.root; }

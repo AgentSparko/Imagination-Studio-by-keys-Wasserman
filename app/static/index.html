@@ -725,7 +725,6 @@ function viewCreate() {
     el("span"), C.step === 3 && C.mode !== "image" ? null : clearButton("create-" + C.step, "Clear this step"), el("button", { class: "small fit", title: "Empty every prompt field of this clip: scene, action, camera, lines, sound, and the composed prompt. Pictures, clips and settings stay.", onclick: clearAllCreate }, "Clear all"),
     undoBar("create", () => undoPick(C, ["step", "job", "scoutJob", "imageJob"]), v => { Object.assign(C, v); render(); }),
     C.step < 4 ? el("button", { class: "primary fit", onclick: () => { C.step++; render(); } }, "Next") : null);
-  undoWatch(body, "create");
   body.setAttribute("data-clear", "create-" + C.step);
   sync();
   const goes = null;  // what the prompt goes to is chosen over the form (intentBar in shell.js)
@@ -1014,7 +1013,8 @@ function viewEditor() {
       el("div", { class: "row", style: "margin:0 0 8px" }, el("a", { class: "fit tag2 t", href: timelineZip(project.id), title: "This timeline and its clips for DaVinci Resolve: unzip, then File › Import › Timeline (the folder is set under Write › Bring in)" }, "Send to Resolve · with media"),
         el("a", { class: "fit tag2", href: "/api/export/timeline/" + project.id + ".fcpxml", title: "A Final Cut XML of this timeline, naming the clips where they are on this machine" }, "FCPXML"),
         el("a", { class: "fit tag2", href: "/api/export/timeline/" + project.id + ".edl", title: "A CMX 3600 cut list of this timeline" }, "Cut list · EDL"), el("span")),
-      muExportPick(project), info, el("h3", {}, "Timeline"), strip,
+      muExportPick(project), info, el("div", { class: "row", style: "align-items:center" }, el("h3", { style: "margin:0" }, "Timeline"), undoBar("editor:" + project.id, () => ({ timeline: project.timeline, soundtrack: project.soundtrack, exportSize: project.exportSize }),
+        v => { project.timeline = v.timeline; project.soundtrack = v.soundtrack; project.exportSize = v.exportSize; saveProject(); render(); })), strip,
       exp ? el("div", { style: "margin-top:10px" }, jobCard(exp), exp.status === "done" ? el("div", {}, el("video", { class: "main", src: file(exp.outputs[0]), controls: true }), el("a", { href: file(exp.outputs[0]), download: "" }, "Download the export")) : null) : null,
       el("h3", {}, "Media bin"), el("div", { class: "row" }, pickButton("Add from everything", { need: "video", many: true, title: "Add clips to the timeline", then: p => addToTimeline(p) }), el("span")), el("div", { class: "grid" }, lib.slice(0, 60).map(m => el("div", { class: "tile" }, media(m.path, { controls: false, muted: true, onmouseenter: e => e.target.play().catch(() => {}), onmouseleave: e => e.target.pause() }),
         el("div", { class: "cap" }, m.path.split("/").pop().slice(0, 20), el("button", { class: "small", onclick: () => addToTimeline(m.path) }, "+ timeline"))))));

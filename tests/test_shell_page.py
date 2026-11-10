@@ -37,7 +37,7 @@ const text = node => node == null || node === false ? "" : typeof node !== "obje
 globalThis.text = text;
 globalThis.el = (tag, attrs = {}, ...kids) => { const n = { tag, attrs, kids: kids.flat(), value: attrs.value || "", addEventListener() {}, classList: { add() {}, remove() {}, toggle() {} } };
 globalThis.pickButton = (label, o, attrs = {}) => el("button", { ...attrs }, label); globalThis.actChange = o => el("button", {}, "Change");
-globalThis.undoBar = () => null; globalThis.undoWatch = () => {}; globalThis.undoPanel = () => {}; globalThis.undoPick = o => o;
+globalThis.undoBar = () => null; globalThis.undoPanel = () => {}; globalThis.undoPick = o => o;
   n.replaceChildren = (...k) => { n.kids = k.flat(); }; n.append = (...k) => n.kids.push(...k.flat()); n.replaceWith = () => {}; return n; };
 globalThis.put = (node, ...kids) => node.kids.push(...kids.flat()); globalThis.field = (label, node) => el("div", {}, label, node);
 const find = (node, test) => !node || typeof node !== "object" ? null : Array.isArray(node) ? node.map(n => find(n, test)).find(Boolean) || null : test(node) ? node : find(node.kids, test);

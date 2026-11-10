@@ -52,7 +52,7 @@ function viewCast() { const head = roomHead("cast", "Cast & Places", "The people
   if (!SL.p) return el("div", {}, head, rmNone("The cast and the places belong to a film."));
   rmBrain(); const p = SL.p;
   return el("div", { "data-room-view": "cast" }, head, el("section", { class: "card" },
-    el("h3", { style: "margin-top:0" }, "Faces, places and voices"), slBibleChoices(),
+    el("div", { class: "row", style: "align-items:center" }, el("h3", { style: "margin:0" }, "Faces, places and voices"), slUndoBar()), slBibleChoices(),
     el("div", { class: "choice tight", style: "margin:18px 0 14px" }, ["cast", "locations"].map(k => el("button", { type: "button", class: RM.kind === k ? "on" : "", onclick: () => { RM.kind = k; render(); } },
       el("b", {}, SL_SHEETS[k].title), el("span", {}, (p[SL_SHEETS[k].key] || []).length + " sheets")))),
     slSheets(RM.kind),

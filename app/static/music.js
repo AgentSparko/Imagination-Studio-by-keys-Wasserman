@@ -111,7 +111,8 @@ function muHelper() {
     el("div", { class: "row" }, box("instruments", "Instruments", "bright synths, four-on-the-floor kick, clean guitar plucks"),
       el("div", { class: "fit", style: "align-self:end" }, el("button", { onclick: () => { const c = muCaption(MU.style); if (!c) return toast("Fill at least one box"); MU.caption = c; render(); } }, "Write the style")))); }
 function viewMusic() {
-  const box = el("section", { class: "card" }, el("h2", {}, "Music · " + muCredit(muEngine())));
+  const box = el("section", { class: "card" }, el("div", { class: "row", style: "align-items:center" }, el("h2", { style: "margin:0" }, "Music · " + muCredit(muEngine())),
+    undoBar("music", () => undoPick(MU, ["engine", "takes", "job", "busy", "open", "player", "lay", "videos"]), v => { Object.assign(MU, v); render(); })));
   if (MU.takes === null) { MU.takes = []; muLoad(); }
   const yue = muEngine() === "yue2";
   const st = muState() || { available: false, why: "This app does not know MiniMax Music 3.", seconds: [10, 300], sections: MU_TAGS, rtf: 1 };

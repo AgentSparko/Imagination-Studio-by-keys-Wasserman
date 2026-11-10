@@ -82,7 +82,7 @@ function viewFoley() {
       field("What is heard", area("prompt", 3, "a heavy wooden door slams shut in a stone hall, short reverb")),
       field(seconds[0] === seconds[1] ? "Seconds (fixed recipe: " + seconds[0] + ")" : "Seconds (" + seconds[0] + " to " + seconds[1] + ")",
         num("seconds", { min: seconds[0], max: seconds[1], step: .5, disabled: seconds[0] === seconds[1] }))];
-  return el("div", { class: "sfx" }, head,
+  return el("div", { class: "sfx" }, head, el("div", { class: "row" }, el("span"), undoBar("sound", () => undoPick(SFX, ["state", "takes", "clips", "busy", "timer"]), v => { Object.assign(SFX, v); render(); })),
     el("div", { class: "sfx-cards", role: "radiogroup", "aria-label": "What to make" }, Object.entries(SFX_MODES).map(([id, [name, one]]) => {
       const state = id === "sfx" ? sfxModel() : SFX.state.kinds[id], ready = state.ready, limited = state.bounded ?? !!SFX.state.windows;
       return el("button", { type: "button", class: "sfx-card" + (m === id ? " on" : ""), role: "radio", "aria-checked": m === id ? "true" : "false", onclick: () => { SFX.mode = id; render(); } },

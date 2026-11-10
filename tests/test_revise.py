@@ -410,7 +410,7 @@ const text = node => node == null || node === false ? "" : typeof node !== "obje
 globalThis.text = text;
 globalThis.el = (tag, attrs = {}, ...kids) => ({ tag, attrs, kids: kids.flat(), addEventListener() {} });
 globalThis.pickButton = (label, o, attrs = {}) => el("button", { ...attrs }, label); globalThis.actChange = o => el("button", {}, "Change");
-globalThis.undoBar = () => null; globalThis.undoWatch = () => {}; globalThis.undoPanel = () => {}; globalThis.undoPick = o => o;
+globalThis.undoBar = () => null; globalThis.undoPanel = () => {}; globalThis.undoPick = o => o;
 globalThis.put = (node, ...kids) => node.kids.push(...kids); globalThis.field = (label, node) => el("div", {}, label, node);
 globalThis.bind = (obj, key, node) => { node.attrs.value = obj[key] ?? ""; return node; };
 globalThis.select = (obj, key, options) => el("select", {}, Object.entries(options).map(([v, t]) => el("option", { value: v }, t)));

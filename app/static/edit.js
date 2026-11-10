@@ -74,7 +74,6 @@ function viewEdit(goes) { const body = el("div"), st = ED.state;
   if (!st) { edLoad(); put(body, el("h2", {}, "Edit a picture"), goes, el("div", { class: "note" }, "Looking at what is installed…")); return el("section", { class: "card" }, body); }
   const made = ED.job && jobs.find(j => j.id === ED.job), angle = edAngleLora(), wants = edWants();
   put(body, el("div", { class: "row", style: "align-items:center" }, el("h2", { style: "margin:0" }, "Edit a picture"), undoBar("edit", () => undoPick(ED, ["state", "job", "busy", "lib", "picking"]), v => { Object.assign(ED, v); render(); })), goes);
-  undoWatch(body, "edit");
   if (!st.ready) { put(body, el("div", { class: "note", style: "color:var(--warn)" }, el("b", {}, "Edit a picture is not set up on this machine. "), st.why)); return el("section", { class: "card" }, body); }
   const ways = { words: ["Change it in words", "Say what is different"] }, qwen = edQwen();
   if (!qwen) ED.way = "words";  // the camera is Qwen's Multiple Angles LoRA

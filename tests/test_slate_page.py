@@ -22,6 +22,7 @@ globalThis.poll = async () => {};
 const text = node => node == null || node === false ? "" : typeof node !== "object" ? String(node) : Array.isArray(node) ? node.map(text).join(" ") : [node.attrs && node.attrs.placeholder, node.attrs && node.attrs.value, text(node.kids)].filter(Boolean).join(" ");
 globalThis.text = text;
 globalThis.el = (tag, attrs = {}, ...kids) => ({ tag, attrs, kids, addEventListener() {}, set value(v) { this.attrs.value = v; }, get value() { return this.attrs.value; } });
+globalThis.undoBar = () => null; globalThis.undoPanel = () => {}; globalThis.undoPick = o => o;
 globalThis.put = (node, ...kids) => node.kids.push(...kids); globalThis.field = (label, node) => el("div", {}, label, node);
 globalThis.bind = (obj, key, node) => { node.attrs.value = obj[key] ?? ""; return node; }; globalThis.select = (obj, key, options) => el("select", { value: obj[key] }, Object.values(options));
 globalThis.choice = (obj, key, options) => el("div", {}, Object.values(options).flat()); globalThis.media = path => el("img", {}, path); globalThis.file = path => "/files/" + path;

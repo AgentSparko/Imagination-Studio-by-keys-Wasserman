@@ -121,5 +121,5 @@ function graphicsPanel() {
         el("button", { class: "small", onclick: () => addToTimeline(j.outputs[0]) }, "+ timeline"))))));
 }
 function viewGraphics() {
-  return el("div", {}, pageHead("Edit", "Motion graphics", "Titles, lower thirds, captions, slideshows and music videos, made from your takes and rendered on this machine."),
-    graphicsPanel()); }
+  return el("div", {}, pageHead("Edit", "Motion graphics", "Titles, lower thirds, captions, slideshows and music videos, made from your takes and rendered on this machine.",
+      undoBar("graphics", () => undoPick(GFX, ["state", "lib", "busy", "job", "beatsBusy"]), v => { Object.assign(GFX, v); render(); })), graphicsPanel()); }

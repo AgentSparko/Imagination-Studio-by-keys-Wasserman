@@ -20,7 +20,7 @@ const text = node => node == null || node === false ? "" : typeof node !== "obje
 globalThis.text = text;
 globalThis.el = (tag, attrs = {}, ...kids) => ({ tag, attrs, kids: kids.flat(Infinity).filter(k => k != null && k !== false), addEventListener() {} });
 globalThis.pickButton = (label, o, attrs = {}) => el("button", { ...attrs }, label); globalThis.actChange = o => el("button", {}, "Change");
-globalThis.undoBar = () => null; globalThis.undoWatch = () => {}; globalThis.undoPanel = () => {}; globalThis.undoPick = o => o;
+globalThis.undoBar = () => null; globalThis.undoPanel = () => {}; globalThis.undoPick = o => o;
 globalThis.field = (label, node) => el("div", {}, el("label", {}, label), node);
 globalThis.bind = (obj, key, node) => { node.attrs.value = obj[key] ?? ""; node.obj = obj; node.key = key; return node; };
 globalThis.select = (obj, key, options) => bind(obj, key, el("select", {}, Object.entries(options).map(([v, t]) => el("option", { value: v }, t))));

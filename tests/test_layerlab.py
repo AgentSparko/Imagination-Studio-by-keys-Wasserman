@@ -188,4 +188,6 @@ def test_every_tool_has_undo():
     for name in ("remake.js", "swap.js", "revise.js", "actions.js"):
         assert "undoPanel(" in (static / name).read_text(), name
     assert "undoBar(" in (static / "edit.js").read_text() and "llUndoBar" in (static / "layerlab.js").read_text()
+    for name in ("sound.js", "music.js", "graphics.js", "nodes.js", "index.html", "slate.js"):
+        assert "undoBar(" in (static / name).read_text(), name
 

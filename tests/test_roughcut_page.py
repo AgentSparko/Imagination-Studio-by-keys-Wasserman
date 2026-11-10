@@ -20,6 +20,7 @@ globalThis.mmss = s => Math.round(s) + " s"; globalThis.file = p => "/files/" + 
 const text = node => node == null || node === false ? "" : typeof node !== "object" ? String(node) : Array.isArray(node) ? node.map(text).join(" ") : [node.attrs && node.attrs.title, text(node.kids)].filter(Boolean).join(" ");
 globalThis.text = text;
 globalThis.el = (tag, attrs = {}, ...kids) => ({ tag, attrs, kids: kids.flat(Infinity).filter(k => k != null && k !== false), value: attrs.value || "" });
+globalThis.undoBar = () => null; globalThis.undoPanel = () => {}; globalThis.undoPick = o => o;
 globalThis.field = (label, node) => el("div", {}, el("label", {}, label), node);
 globalThis.choice = (obj, key, options, after) => el("div", { class: "choice", role: "radiogroup" }, Object.entries(options).map(([v, [t, sub]]) =>
   el("button", { type: "button", class: String(obj[key]) === v ? "on" : "", onclick: () => { obj[key] = v; if (after) after(); } }, el("b", {}, t), sub ? el("span", {}, sub) : null)));

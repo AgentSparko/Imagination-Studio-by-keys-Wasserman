@@ -28,6 +28,7 @@ const classes = n => String(n.attrs.class || "").split(/\s+/).filter(Boolean);
 const matches = (n, sel) => n && typeof n === "object" && n.attrs && sel.split(",").some(one => one.trim().split(".").filter(Boolean).every(c => classes(n).includes(c)));
 const all = (n, sel, out = []) => { for (const k of (n.kids || [])) if (k && typeof k === "object" && k.attrs) { if (matches(k, sel)) out.push(k); all(k, sel, out); } return out; };
 globalThis.el = (tag, attrs = {}, ...kids) => { attrs = { ...attrs }; const n = { tag, attrs, kids: kids.flat().filter(k => k != null && k !== false), style: {}, parentNode: null, isConnected: true, value: attrs.value || "" };
+globalThis.undoBar = () => null; globalThis.undoPanel = () => {}; globalThis.undoPick = o => o;
   for (const k of n.kids) if (k && typeof k === "object") k.parentNode = n;
   Object.defineProperty(n, "className", { get: () => n.attrs.class || "", set: v => { n.attrs.class = v; } });
   n.dataset = new Proxy({}, { get: (_, k) => n.attrs["data-" + String(k).replace(/[A-Z]/g, c => "-" + c.toLowerCase())], set: (_, k, v) => { n.attrs["data-" + k] = v; return true; } });

@@ -282,6 +282,9 @@ function ndPaintStatus() {
 function ndPaintBar() {
   const bar = ND.root && ND.root.querySelector && ND.root.querySelector(".nd-bar"); if (!bar) return;
   bar.replaceChildren(...ndBar().filter(Boolean)); }
+// Undo: the cards, their links and settings; panning and zooming are not steps, and nothing is read in the middle of a drag
+const ndUndoState = () => { if (ND.drag || ND.link) return null; const { id, view, ...rest } = ndSerialize(); return rest; };
+function ndUndoTo(v) { const id = ND.graph.id, view = ND.view; ndLoad({ ...v, id, view }); ND.dirty = true; ndPaint(); ndPaintBar(); }
 function ndBar() {
   const ro = ndPhone(), run = ND.run, busy = ndLive();
   const open = el("select", { class: "nd-open", "aria-label": "Open a graph", onchange: e => ndOpen(e.target.value) }, el("option", { value: "" }, "Open…"),
@@ -292,7 +295,7 @@ function ndBar() {
   const cur = run && run.current && ndNode(run.current);
   const status = run ? el("span", { class: "nd-status s-" + run.status }, el("i", { class: "nd-dot" }),
     busy ? "Running " + Math.min(done + 1, total) + " of " + total + (cur ? " · " + ndTitle(cur) : "") : { done: "Finished", failed: "Stopped", cancelled: "Cancelled" }[run.status] + " · " + done + " of " + total + " made") : null;
-  return [open, name, ND.dirty && !ro ? el("span", { class: "nd-chip" }, "Unsaved") : null, status, el("span", { class: "fill" }),
+  return [ro ? null : undoBar("nodes:" + (ND.graph.id || "new"), ndUndoState, ndUndoTo), open, name, ND.dirty && !ro ? el("span", { class: "nd-chip" }, "Unsaved") : null, status, el("span", { class: "fill" }),
     el("button", { class: "small ghost", title: "Fit the whole graph in view", onclick: ndFit }, "Fit"),
     ro ? null : el("button", { class: "small", title: "Add a card (right-click or double-click the canvas)", onclick: () => ndPalette(null) }, "Add card"),
     ro ? null : el("button", { class: "small", title: "A new, empty graph", onclick: () => { if (ND.dirty && ND.graph.nodes.length && !confirm("Leave " + ND.graph.name + " without saving it?")) return; ndLoad(ndBlank()); ndPaint(); } }, "New"),
