@@ -51,6 +51,7 @@ os.environ["STUDIO_HOME"] = str(HOME)  # the scripts and engines it starts keep 
 for name in ("projects", "uploads", "renders", "scouts", "exports"):
     (HOME / name).mkdir(parents=True, exist_ok=True)
 import access  # noqa: E402  (the studio's access key, beside this file)
+import review  # noqa: E402  (timecoded notes on a timeline, beside this file)
 ACCESS_KEY = access.ensure(HOME)  # <studio folder>/access-key, 0600, made once and kept
 APP_PORT = os.environ.get("PORT", "7870")
 LOCAL_GPU_CHILD = os.environ.get("STUDIO_LOCAL_GPU_CHILD") == "1"
@@ -656,7 +657,7 @@ app.add_middleware(SecurityHeaders)
 
 WINDOWS_WRITES = re.compile(
     r"/api/(?:key(?:/new)?|settings|compose|prompt/check|estimate|upload|frame|clear|trash(?:/restore)?|storage/refresh|motion/packs/import|jobs(?:/[A-Za-z0-9_-]+/cancel)?|"
-    r"projects(?:/[A-Za-z0-9_-]+)?|slate/(?:projects(?:/[A-Za-z0-9_-]+)?|exists|compile|brain|package|trash/[A-Za-z0-9_-]+/restore)|"
+    r"projects(?:/[A-Za-z0-9_-]+(?:/review(?:/snapshot|/relink|/frames/[A-Za-z0-9_-]+)?|/timeline/[A-Za-z0-9_-]+/replace)?)?|reviews/[A-Za-z0-9_-]+/(?:resolve|reopen|attempt)|slate/(?:projects(?:/[A-Za-z0-9_-]+)?|exists|compile|brain|package|trash/[A-Za-z0-9_-]+/restore)|"
     r"suite/import|suite/imports/[A-Za-z0-9_-]+/(?:slate|attach|motion)|"
     r"brains/(?:settings|test|(?:copilot|local)/(?:verify|default))|agent/(?:tasks(?:/[A-Za-z0-9_-]+/cancel)?|"
     r"threads(?:/[A-Za-z0-9_-]+(?:/(?:messages|cancel))?)?)|"
@@ -3682,10 +3683,14 @@ def get_project(project_id: str) -> dict:
     file = project_file(project_id)
     if not file.is_file():
         raise HTTPException(404, "no such project")
-    try:
-        return json.loads(file.read_text())
-    except (OSError, ValueError):
-        raise HTTPException(404, "the project file could not be read")
+    with review.project_lock(project_id):
+        try:
+            data = json.loads(file.read_text())
+        except (OSError, ValueError):
+            raise HTTPException(404, "the project file could not be read")
+        if review.stamp_timeline(data, data):  # a project from before placements had ids: they are given once, and kept
+            review.write_json(file, data)
+    return data
 
 
 @app.put("/api/projects/{project_id}")
@@ -3694,9 +3699,13 @@ def save_project(project_id: str, body: dict) -> dict:
     if not file.is_file():
         raise HTTPException(404, "no such project")
     body["id"] = project_id
-    fresh = file.with_name(f"{file.name}.{uuid.uuid4().hex[:8]}.new")  # written beside it and swapped in: a reader never sees half a file, a second saver never steals this temp
-    fresh.write_text(json.dumps(body, indent=1))
-    fresh.replace(file)
+    with review.project_lock(project_id):
+        try:
+            previous = json.loads(file.read_text())
+        except (OSError, ValueError):
+            previous = None
+        review.stamp_timeline(body, previous)  # each placement keeps its id, and a new one gets its id and its source's hash
+        review.write_json(file, body)  # written beside it and swapped in: a reader never sees half a file, a second saver never steals its temp
     return body
 
 
@@ -3880,6 +3889,7 @@ def slate_room(plan: dict, lora: bool) -> dict:
     return memory_of(plan, sized, int(plan["frames"]), lora, {"pictures": plan["references"], "videos": []} if plan.get("references") else None)
 
 
+app.include_router(review.attach(HOME, inside, media_seconds))
 app.include_router(slate.attach(HOME, DURATIONS, compose, compose_references, REFERENCE_LIMIT,
                                 lambda: {"ref2va": ref2va_ready(), "ref2va_turbo": ref2va_turbo_ready()}, slate_room, within=inside))
 import director  # noqa: E402  (the Director: a logline to a checked, cut film, beside this file)
