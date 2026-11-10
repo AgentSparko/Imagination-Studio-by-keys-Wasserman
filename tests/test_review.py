@@ -428,3 +428,13 @@ def test_replacing_is_refused_for_a_bad_path_an_unknown_placement_or_a_changed_s
     assert client.post(f"/api/projects/{project['id']}/timeline/{clip}/replace", json={"path": "renders/missing.mp4"}).status_code == 400
     assert client.post(f"/api/projects/{project['id']}/timeline/clip-none/replace", json={"path": "renders/new.mp4"}).status_code == 404
     assert client.post(f"/api/projects/{project['id']}/timeline/{clip}/replace", json={"path": "renders/new.mp4", "expectedSourceHash": "other"}).status_code == 409
+
+
+def test_undo_puts_the_old_clip_back_under_the_same_placement_and_keeps_its_history(project):
+    (HOME / "renders/new.mp4").write_bytes(b"new version" * 100)
+    clip = project["timeline"][0]["id"]
+    client.post(f"/api/projects/{project['id']}/timeline/{clip}/replace", json={"path": "renders/new.mp4"})
+    current = client.get(f"/api/projects/{project['id']}").json()
+    undone = {**current, "timeline": [{**project["timeline"][0]}, *current["timeline"][1:]]}  # what the Editor's Undo sends back
+    saved = client.put(f"/api/projects/{project['id']}", json=undone).json()["timeline"][0]
+    assert saved["id"] == clip and saved["path"] == "renders/a.mp4" and saved["sourceRevision"] == 3 and saved["versions"][0]["path"] == "renders/a.mp4"

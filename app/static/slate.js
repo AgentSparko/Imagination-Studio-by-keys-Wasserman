@@ -288,15 +288,24 @@ const slBest = shot => { const t = shot.takes.filter(t => t.mediaPath && SL.have
 // to answer them (the old prompt goes to History); without notes it is the same prompt at the next seed.
 // The app labels a regenerated take in take.origin, not its notes; a take saved before that may still have the label as its notes
 const SL_OWN_NOTE = /^Regenerated at seed \d+$/;
-async function slRegenerate(scene, shot, take) { const tf = slTf(shot), notes = (take.notes || "").trim(), feedback = SL_OWN_NOTE.test(notes) ? "" : notes;
-  if (feedback) { if (!shot.prompt.trim()) return toast("This shot has no sectioned prompt for the brain to revise: write one, or clear the notes to regenerate at a new seed");
-    const r = await slBrain("Regenerate from feedback", `${slContext(scene)}\n\nSHOT "${shot.name}" [${slSpec(shot)}] WAS RENDERED FROM THIS PROMPT:\n${shot.prompt}${slLocks(shot)}\n\nTHE DIRECTOR WATCHED THE TAKE AND GAVE THIS FEEDBACK:\n${feedback}\n\nRevise the prompt so the next render fixes exactly what the feedback names. Change only what it asks for; keep everything that was not criticised, word for word where you can. If the feedback is about something the prompt already states, state it earlier and more concretely. Never write what must not be seen ("no X", "not yet X", "never X"): the video model has no negative prompt, and a thing the prompt names tends to appear. Say what is there instead ("plain dark walls" for "no photographs"). Return ONLY the full revised prompt in the sectioned format inside a fenced code block (\`\`\`prompt ... \`\`\`). Never lose locked lines.`);
-    const block = r && slFence(r.text); if (!block) return toast(r ? "The brain gave no revised prompt: nothing was queued" : "The brain did not answer: nothing was queued");
-    slSetPrompt(shot, block, "before feedback: " + feedback.slice(0, 40)); tf.h3Auto = true; delete SL.plan[shot.id]; }
+// The prompt revision is on the server (slate.py): the review notes' agent uses the same one.
+async function slRevise(shot, feedback) { if (SL.busy) { toast("The brain is still on: " + SL.busy); return null; } SL.busy = "Regenerate from feedback"; render(); let r = null;
+  try { r = await api("/api/slate/revise", { project: SL.p, shotId: shot.id, feedback }); } catch (e) { r = { ok: false, error: e.message }; }
+  SL.busy = ""; if (!r.ok) { toast("Brain: " + (r.error || "no answer")); render(); return null; } return r; }
+// given: { feedback, origin } from review notes, instead of the take's own notes. Returns the new take { path, job }, or null when nothing was queued.
+async function slRegenerate(scene, shot, take, given = {}) { const tf = slTf(shot), notes = (given.feedback != null ? given.feedback : take.notes || "").trim(), feedback = SL_OWN_NOTE.test(notes) ? "" : notes;
+  if (feedback) { if (!shot.prompt.trim()) { toast("This shot has no sectioned prompt for the brain to revise: write one, or clear the notes to regenerate at a new seed"); return null; }
+    const r = await slRevise(shot, feedback); if (!r) return null;
+    slSetPrompt(shot, r.prompt, "before feedback: " + feedback.slice(0, 40)); tf.h3Auto = true; delete SL.plan[shot.id]; }
   tf.seed = Number(take.seed ?? tf.seed ?? 1) + 1; while (shot.takes.some(t => t.seed === tf.seed)) tf.seed++;
   try { const index = scene.shots.indexOf(shot), before = tf.start === "previous" && index > 0 ? slBest(scene.shots[index - 1]) : null;
-    await slRender(scene, shot, before); shot.takes[0].origin = feedback ? "Regenerated after feedback: " + feedback : "Regenerated at seed " + tf.seed;
-    await poll(); slDraw(); toast("Queued a new take of " + shot.name + (feedback ? ", with the prompt revised from your feedback" : " at seed " + tf.seed)); } catch (e) { toast(e.message); } }
+    await slRender(scene, shot, before); shot.takes[0].origin = given.origin || (feedback ? "Regenerated after feedback: " + feedback : "Regenerated at seed " + tf.seed);
+    await poll(); slDraw(); toast("Queued a new take of " + shot.name + (feedback ? ", with the prompt revised from your feedback" : " at seed " + tf.seed)); return { path: shot.takes[0].mediaPath, job: shot.takes[0].jobId }; } catch (e) { toast(e.message); return null; } }
+// A new take from review notes in the Editor (review.js): the same regeneration, on the film the placement came from, whichever film Slate has open
+async function slRegenerateFromReview(origin, feedback, snapshot) { slFlush(); const was = SL.p, film = was && was.id === origin.filmId ? was : await api("/api/slate/projects/" + encodeURIComponent(origin.filmId));
+  const scene = (film.scenes || []).find(s => s.id === origin.sceneId), shot = scene && scene.shots.find(s => s.id === origin.shotId), take = shot && shot.takes.find(t => t.id === origin.takeId);
+  if (!take) { toast("That take is no longer in its film"); return null; }
+  SL.p = film; try { const made = await slRegenerate(scene, shot, take, { feedback, origin: "Regenerated after review " + snapshot + ": " + feedback }); if (made) await slPut(film); return made; } finally { if (was && was !== film) SL.p = was; } }
 async function slRenderScene(scene, all) { if (SL.rendering) return; SL.rendering = true; render();   // a long chain of POSTs: a second click must not start the scene again
   let chain = null, n = 0;
   try { for (const shot of scene.shots) { if (!shot.prompt.trim()) { chain = null; continue; } if (!all && shot.takes.some(t => t.mediaPath && (SL.have[t.mediaPath] || jobs.some(j => j.id === t.jobId && ["queued", "running"].includes(j.status))))) { chain = null; continue; }

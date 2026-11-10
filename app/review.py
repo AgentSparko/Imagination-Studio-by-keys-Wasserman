@@ -36,6 +36,7 @@ MAX_SHAPES = 50
 MAX_POINTS = 400
 MAX_TEXT = 4000
 MAX_CHANGE = 500
+MAX_CONTEXT = 18000  # the Agent room takes a message of 20,000 characters; a line of the filmmaker's may be added to this
 MAX_SELECTED = 19  # the Agent room takes 20 attachments a message: the snapshot and one marked still a note
 MAX_FRAME = 8 << 20
 MAX_ATTEMPTS = 20
@@ -679,6 +680,8 @@ def make_snapshot(project_id: str, body: dict) -> dict:
         snapshot = {"version": VERSION, "mediaType": SNAPSHOT_KIND, "id": snapshot_id, "reviewId": draft["id"], "projectId": project_id, "projectName": project.get("name"),
                     "createdAt": now(), "reviewRevision": draft["revision"], "timelineRevision": timeline_revision(project), "placements": placed, "comments": copies}
         snapshot["context"] = context_text(snapshot)
+        if len(snapshot["context"]) > MAX_CONTEXT:
+            raise ReviewError("these notes are too long to send at once: send fewer", 400)
         write_json(target, snapshot)
         target.chmod(0o444)
         relative = target.relative_to(HOME).as_posix()

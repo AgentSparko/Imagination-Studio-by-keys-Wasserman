@@ -156,10 +156,11 @@ STUDIO_TOOLS = ("studio_state (call first), list_library, search_library, queue_
                 "restyle_clip, extend_clip, fix_clip (work on a Library clip), swap_character (a character from a picture in place of the person in a clip), queue_voice, queue_song, queue_sound (sfx, foley), queue_soundtrack, "
                 "music_beats, rough_cut (a film or clips cut to a song on the beat, for Resolve), rough_cut_status, check_clip (the QA gate), motion_previs, "
                 "job_status, wait_for_jobs, cancel_job, list_jobs, list_projects, add_to_timeline, export_timeline, upload_file, "
+                "review_open and review_resolve (the filmmaker's timecoded notes from the Editor: read them, and mark a note done, one at a time, only after doing it, saying what changed), replace_timeline_clip (a new version in one placement of a timeline), "
                 "finish_cut (the final cut and mix through Tesseract), export_cut (Premiere or After Effects), "
                 "make_graphics (titles, lower thirds, captions, slideshows, music videos), "
                 "train_lora and training_status (a LoRA trained on a DGX Spark from Library clips, for hours), night_shift (a batch of Slate shots rendered overnight), "
-                "and Slate's slate_films, slate_film, slate_new_film, slate_add_scene, slate_add_shot, slate_render_shot, suite_imports and suite_attach (what the filmmaker suite brought in, sent into a film), and the Director's direct_film and director_status")
+                "and Slate's slate_films, slate_film, slate_new_film, slate_add_scene, slate_add_shot, slate_render_shot, slate_regenerate_shot, suite_imports and suite_attach (what the filmmaker suite brought in, sent into a film), and the Director's direct_film and director_status")
 
 
 def studio_tools() -> str:
@@ -2507,7 +2508,7 @@ def answer_of(base: str, body: dict, stopped) -> dict | None:
 # the system prompt (no gain), and Bolt's reasoning, `think` (as exact, three times slower; kept as a part to turn on).
 
 MAKERS = ("search_library", "queue_still", "queue_clip", "queue_voice", "queue_song", "queue_edit", "queue_long", "queue_sound", "queue_soundtrack", "rough_cut",
-          "check_clip", "motion_previs", "slate_new_film", "slate_add_scene", "slate_add_shot", "slate_render_shot", "night_shift", "direct_film",
+          "check_clip", "motion_previs", "slate_new_film", "slate_add_scene", "slate_add_shot", "slate_render_shot", "slate_regenerate_shot", "replace_timeline_clip", "night_shift", "direct_film",
           "suite_attach", "add_to_timeline", "export_timeline", "upload_file", "restyle_clip", "extend_clip", "fix_clip", "swap_character", "train_lora", "finish_cut", "export_cut", "make_graphics")
 LOCAL_RULES = (" Do only what the filmmaker asked, exactly: one call for each thing asked for, the number of pictures, takes or "
                "shots they asked for (one picture is count 1), the names and lengths they gave, word for word. Never add a picture, "
@@ -2609,6 +2610,8 @@ class Ledger:
                     self.made.append(f"Slate shot {one.get('name')} ({one.get('shot')}), {one.get('seconds')} s, not rendered")
                 elif tool == "add_to_timeline":
                     self.made.append(f"Editor timeline {one.get('name') or one.get('project')}: {one.get('clips')} clip(s)")
+                elif tool == "replace_timeline_clip":
+                    self.made.append(f"Editor timeline {one.get('name') or one.get('project')}: placement {one.get('clip_id')} now uses {one.get('path')}")
 
     def paths(self) -> list[str]:
         return [str(o) for job in self.jobs.values() for o in job.get("outputs") or []]

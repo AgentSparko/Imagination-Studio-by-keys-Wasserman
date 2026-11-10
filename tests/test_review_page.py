@@ -1,0 +1,88 @@
+"""The Editor's review notes (app/static/review.js) in node, with the shell's stand-ins (tests/test_shell_page.py's harness):
+coordinates on the picture, the drawing tools, and which clip and time a note goes to. python3 -m pytest tests/test_review_page.py"""
+import json
+import re
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+import pytest
+
+from test_shell_page import HARNESS, ROOT, need_node, run as shell_run
+
+STAND_INS = """globalThis.saveProject = async () => ({}); globalThis.go = t => { globalThis.wentTo = t; };
+const review = {"id": "rev-p1", "revision": 3, "timelineRevision": "t1", "comments": []};
+"""
+
+
+def run(code: str) -> dict:
+    need_node()
+    with tempfile.TemporaryDirectory() as scratch:
+        (Path(scratch) / "harness.js").write_text(HARNESS)
+        (Path(scratch) / "test.js").write_text(STAND_INS + code)
+        done = subprocess.run(["node", str(Path(scratch) / "harness.js"), str(Path(scratch) / "test.js"), str(ROOT / "app/static/review.js")], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr[-2000:]
+    return json.loads(done.stdout.strip().splitlines()[-1])
+
+
+def test_black_bars_are_not_the_picture():
+    out = run("""
+      out.wide = rvFit(900, 400, 1280, 720);    // bars left and right
+      out.tall = rvFit(400, 900, 1280, 720);    // bars above and below
+      out.exact = rvFit(640, 360, 1280, 720);""")
+    assert round(out["wide"]["x"], 3) == round((900 - 400 * 16 / 9) / 2, 3) and out["wide"]["y"] == 0 and round(out["wide"]["h"], 3) == 400
+    assert out["tall"]["x"] == 0 and round(out["tall"]["w"], 3) == 400 and out["tall"]["y"] > 0
+    assert out["exact"] == {"x": 0, "y": 0, "w": 640, "h": 360}
+
+
+def test_pin_coordinates_are_fractions_of_the_picture():
+    out = run("""const rect = { left: 100, top: 50, width: 800, height: 400 }, d = rvBlank();
+      rvStart(d, "pin", "cyan", rvNormal(100 + 800 * 0.61, 50 + 400 * 0.48, rect)); out.pin = d.anchor; out.corner = rvNormal(50, 20, rect); out.outside = rvNormal(2000, 2000, rect);""")
+    assert round(out["pin"]["x"], 5) == 0.61 and round(out["pin"]["y"], 5) == 0.48
+    assert out["corner"] == {"x": 0, "y": 0} and out["outside"] == {"x": 1, "y": 1}
+
+
+def test_a_box_works_dragged_in_every_direction():
+    out = run("""out.boxes = [[0.2,0.3,0.6,0.7],[0.6,0.7,0.2,0.3],[0.6,0.3,0.2,0.7],[0.2,0.7,0.6,0.3]].map(([a,b,c,d]) => { const dr = rvBlank(); rvStart(dr, "rect", "magenta", {x:a,y:b}); rvMove(dr, {x:(a+c)/2,y:(b+d)/2}); rvEnd(dr, {x:c,y:d}); return dr.shapes[0]; });
+      const tiny = rvBlank(); rvStart(tiny, "rect", "cyan", {x:0.5,y:0.5}); rvEnd(tiny, {x:0.5001,y:0.5001}); out.tiny = tiny.shapes.length;""")
+    for box in out["boxes"]:
+        assert (round(box["x"], 5), round(box["y"], 5), round(box["width"], 5), round(box["height"], 5)) == (0.2, 0.3, 0.4, 0.4)
+    assert out["tiny"] == 0  # a click with the box tool draws nothing
+
+
+def test_freehand_keeps_at_least_two_points_and_at_most_the_limit():
+    out = run("""const d = rvBlank(); rvStart(d, "freehand", "amber", {x:0.1,y:0.1}); for (let i = 0; i < 2000; i++) rvMove(d, {x: 0.1 + i / 2200, y: 0.1 + (i % 7) / 300}); rvEnd(d, {x:0.95,y:0.5}); out.n = d.shapes[0].points.length; out.first = d.shapes[0].points[0]; out.last = d.shapes[0].points[d.shapes[0].points.length-1];
+      const s = rvBlank(); rvStart(s, "freehand", "cyan", {x:0.5,y:0.5}); rvEnd(s, {x:0.6,y:0.6}); out.short = s.shapes[0].points.length;""")
+    assert 2 <= out["n"] <= 400 and out["first"] == {"x": 0.1, "y": 0.1} and out["last"] == {"x": 0.95, "y": 0.5} and out["short"] == 2
+
+
+def test_undo_takes_back_the_latest_mark_and_clear_takes_all():
+    out = run("""const d = rvBlank(); rvStart(d, "pin", "cyan", {x:0.5,y:0.5}); rvStart(d, "rect", "cyan", {x:0.1,y:0.1}); rvEnd(d, {x:0.3,y:0.3}); rvStart(d, "freehand", "cyan", {x:0.5,y:0.5}); rvMove(d, {x:0.6,y:0.6}); rvEnd(d, {x:0.7,y:0.7});
+      rvUndo(d); out.afterOne = [d.shapes.length, !!d.anchor]; rvUndo(d); out.afterTwo = [d.shapes.length, !!d.anchor]; rvUndo(d); out.afterThree = [d.shapes.length, !!d.anchor];
+      rvStart(d, "rect", "cyan", {x:0.1,y:0.1}); rvEnd(d, {x:0.3,y:0.3}); rvClear(d); out.cleared = [d.shapes.length, !!d.anchor, d.order.length];""")
+    assert out["afterOne"] == [1, True] and out["afterTwo"] == [0, True] and out["afterThree"] == [0, False] and out["cleared"] == [0, False, 0]
+
+
+def test_the_sequence_time_follows_trims():
+    out = run("""const tl = [{in:0,out:0,duration:8},{in:1,out:5,duration:8},{in:2,out:4,duration:8}]; out.t = rvSequence(tl, 1, 3.2); out.third = rvSequence(tl, 2, 3); out.len = rvLength(tl[1]); out.clock = rvClock(10200000);""")
+    assert abs(out["t"] - 10.2) < 1e-6 and abs(out["third"] - 13) < 1e-6 and out["len"] == 4 and out["clock"] == "00:10.20"
+
+
+def test_clicking_a_note_loads_its_placement_and_its_time():
+    out = run("""const player = { currentTime: 0, readyState: 4, seeking: false, pause() { globalThis.paused = true; }, addEventListener() {}, removeEventListener() {}, currentSrc: "a" };
+      RV.review = { comments: [{ id: "n1", clipId: "clip-b", sourceStartUs: 3200000, sourceEndUs: 4800000, scope: "range", shapes: [], anchor: null, live: {} }] };
+      let at = 0; const loads = []; RV.mount = { player, tl: [{ id: "clip-a", in: 0 }, { id: "clip-b", in: 1 }], at: () => at, load: (i, play) => { loads.push(i); at = i; }, svg: null };
+      document.querySelector = () => null;
+      rvSeekNote(RV.review.comments[0]); await new Promise(r => setTimeout(r, 20)); out.loads = loads; out.t = player.currentTime; out.showing = RV.showing; out.paused = globalThis.paused;
+      out.range = rvTimeOf({ scope: "range", sequenceStartUs: 14200000, sequenceEndUs: 15800000, live: {} });
+      rvSeekNote({ id: "x", clipId: "clip-gone" }); out.toast = toasts[toasts.length - 1];""")
+    assert out["loads"] == [1] and out["t"] == 3.2 and out["showing"] == "n1" and out["paused"]
+    assert out["range"] == "00:14.20 to 00:15.80" and "not on the timeline" in out["toast"]
+
+
+def test_saving_a_note_is_sent_with_its_place_and_retried_after_a_conflict():
+    out = run("""RV.project = "p1"; RV.review = review;
+      let puts = 0; api = async (path, body, method) => { calls.push([path, body, method]); if (method === "PUT") { puts++; if (puts === 1) throw new Error("the notes changed since this page read them: reload them and try again"); return { ...review, comments: body.comments }; } return review; };
+      const saved = await rvCommit(list => [...list, { id: "n1", text: "x" }]); out.comments = saved.comments; out.puts = puts; out.expected = calls.filter(c => c[2] === "PUT").map(c => c[1].expectedRevision);""")
+    assert out["puts"] == 2 and out["comments"][0]["id"] == "n1" and out["expected"] == [3, 3]

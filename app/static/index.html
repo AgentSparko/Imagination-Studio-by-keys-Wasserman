@@ -14,6 +14,7 @@
 <link rel="stylesheet" href="studio.css">
 <link rel="stylesheet" href="nodes.css">
 <script src="language.js"></script>
+<link rel="stylesheet" href="review.css">
 <script>
 // Settings → Appearance, kept in this browser by settings.js: applied before the first paint
 try { const a = JSON.parse(localStorage.getItem("studio-look") || "null"), c = document.documentElement.classList;
@@ -80,6 +81,7 @@ try { const a = JSON.parse(localStorage.getItem("studio-look") || "null"), c = d
 <script src="voice.js"></script>
 <script src="music.js"></script>
 <script src="roughcut.js"></script>
+<script src="review.js"></script>
 <script src="sound.js"></script>
 <script src="graphics.js"></script>
 <script src="updates.js"></script>
@@ -889,7 +891,8 @@ function viewCreate() {
 
 /* ---------- Production ---------- */
 async function ensureProject() { if (project) return project; const list = await api("/api/projects"); project = list.length ? await api("/api/projects/" + list[0].id) : await api("/api/projects", { name: "Project 1" }); return project; }
-const saveProject = () => api("/api/projects/" + project.id, project, "PUT").catch(e => toast(e.message));
+// a clip sent here without an id comes back with one (review.py): the page keeps it, or a note could not be tied to that placement
+const saveProject = () => api("/api/projects/" + project.id, project, "PUT").then(saved => { if (saved && project && saved.id === project.id) (saved.timeline || []).forEach((c, i) => { const here = project.timeline[i]; if (here && !here.id && here.path === c.path) Object.assign(here, c); }); return saved; }).catch(e => toast(e.message));
 const segJob = seg => seg.job && jobs.find(j => j.id === seg.job);
 async function composeSeg(seg, index) { const first = seg.start !== "text"; const r = await api("/api/compose", { fields: { scene: seg.scene, action: seg.action, camera: seg.camera, soundscape: seg.soundscape, music: "N/A",
   dialogue: seg.line ? [{ voice: seg.voice, text: seg.line, language: "English" }] : [] }, first_frame: first }); seg.prompt = r.prompt; }
@@ -975,7 +978,7 @@ function viewEditor() {
   const box = el("section", { class: "card" }, el("h2", {}, "Clip editor"));
   ensureProject().then(async () => {
     const lib = (await api("/api/library")).filter(m => m.kind === "video"); const tl = project.timeline; let at = 0;
-    const player = el("video", { class: "main", controls: true }); const info = el("div", { class: "note" });
+    const player = el("video", { class: "main", controls: true }), stage = el("div", { class: "rv-stage" }, player); const info = el("div", { class: "note" });
     const span = c => [Number(c.in) || 0, Number(c.out) > Number(c.in) ? Number(c.out) : c.duration];
     const load = (i, play) => { at = i; if (!tl[i]) return; const [a] = span(tl[i]); player.src = file(tl[i].path) + "#t=" + a; player.currentTime = a; if (play) player.play().catch(() => {}); mark(); };
     // Shift and the mouse wheel scrolls the strip sideways when it is wider than the card. The wheel alone scrolls
@@ -1007,18 +1010,19 @@ function viewEditor() {
     const size = el("select", { onchange: () => { project.exportSize = size.value; saveProject(); } }, [["1920x1080", "1920×1080"], ["2560x1440", "2560×1440"], ["2048x1152", "2048×1152"], ["1344x768", "1344×768"]].map(([v, t]) => el("option", { value: v }, t)));
     if (project.exportSize) size.value = project.exportSize;  // kept on the project: the select is rebuilt on every redraw
     const exp = project.exportJob && jobs.find(j => j.id === project.exportJob);
-    put(box, el("h3", {}, "Preview"), player, el("div", { class: "row", style: "margin:8px 0" }, el("button", { class: "fit", disabled: !tl.length, onclick: () => load(0, true) }, "▶ Play the sequence"),
+    const notes = typeof reviewEditor === "function" ? reviewEditor({ project, tl, player, stage, load, at: () => at }) : null;
+    put(box, el("h3", {}, "Preview"), stage, el("div", { class: "row", style: "margin:8px 0" }, el("button", { class: "fit", disabled: !tl.length, onclick: () => load(0, true) }, "▶ Play the sequence"),
         el("div", { class: "fit", style: "width:150px" }, size), el("button", { class: "primary fit", disabled: !tl.length, onclick: async () => { try { const [w, h] = size.value.split("x").map(Number);
           const j = await api("/api/jobs", { kind: "export", title: "Export " + project.name, params: { clips: tl, width: w, height: h, ...(project.soundtrack ? { soundtrack: project.soundtrack } : {}) } }); project.exportJob = j.id; await saveProject(); await poll(); render(); } catch (e) { toast(e.message); } } }, "Export"), el("span")),
       el("div", { class: "row", style: "margin:0 0 8px" }, el("a", { class: "fit tag2 t", href: timelineZip(project.id), title: "This timeline and its clips for DaVinci Resolve: unzip, then File › Import › Timeline (the folder is set under Write › Bring in)" }, "Send to Resolve · with media"),
         el("a", { class: "fit tag2", href: "/api/export/timeline/" + project.id + ".fcpxml", title: "A Final Cut XML of this timeline, naming the clips where they are on this machine" }, "FCPXML"),
         el("a", { class: "fit tag2", href: "/api/export/timeline/" + project.id + ".edl", title: "A CMX 3600 cut list of this timeline" }, "Cut list · EDL"), el("span")),
-      muExportPick(project), info, el("div", { class: "row", style: "align-items:center" }, el("h3", { style: "margin:0" }, "Timeline"), undoBar("editor:" + project.id, () => ({ timeline: project.timeline, soundtrack: project.soundtrack, exportSize: project.exportSize }),
+      muExportPick(project), notes ? notes.panel : null, info, el("div", { class: "row", style: "align-items:center" }, el("h3", { style: "margin:0" }, "Timeline"), undoBar("editor:" + project.id, () => ({ timeline: project.timeline, soundtrack: project.soundtrack, exportSize: project.exportSize }),
         v => { project.timeline = v.timeline; project.soundtrack = v.soundtrack; project.exportSize = v.exportSize; saveProject(); render(); })), strip,
       exp ? el("div", { style: "margin-top:10px" }, jobCard(exp), exp.status === "done" ? el("div", {}, el("video", { class: "main", src: file(exp.outputs[0]), controls: true }), el("a", { href: file(exp.outputs[0]), download: "" }, "Download the export")) : null) : null,
       el("h3", {}, "Media bin"), el("div", { class: "row" }, pickButton("Add from everything", { need: "video", many: true, title: "Add clips to the timeline", then: p => addToTimeline(p) }), el("span")), el("div", { class: "grid" }, lib.slice(0, 60).map(m => el("div", { class: "tile" }, media(m.path, { controls: false, muted: true, onmouseenter: e => e.target.play().catch(() => {}), onmouseleave: e => e.target.pause() }),
         el("div", { class: "cap" }, m.path.split("/").pop().slice(0, 20), el("button", { class: "small", onclick: () => addToTimeline(m.path) }, "+ timeline"))))));
-    if (tl.length) load(0, false);
+    if (tl.length) { if (notes) notes.resume(); else load(0, false); }
   }).catch(e => put(box, el("div", { class: "note" }, e.message)));
   // the Finish engine (finish.js): the final cut and mix of this timeline, to Resolve, Premiere or After Effects
   return typeof finishPanel === "function" ? el("div", {}, box, finishPanel(project)) : box;
@@ -1338,6 +1342,7 @@ function lessons() {
       { t: "Lay it under a video", d: ["Under a song in “Songs”: “Download WAV”, and for a YuE2 song “Download score” (its melody and chords). “Use as soundtrack” opens a row: choose a video (a long video, the Timeline's export or any Library clip), set the Music level in dB, and press “Lay it under”. The song is lowered while someone speaks, and no peak goes over -1 dBFS. The result is a new file in exports.", "“Again, next seed” puts the lyrics and style back for another take."], tip: "The tab, and any page that plays a song, must say “MiniMax-Music3”: its licence asks for that in a commercial product.", go: on("Music", "Songs") } ] },
     { id: "editor", track: "Editor", title: "Cut and export", sub: "timeline, trims and the final file", steps: [
       { t: "Put clips on the timeline", d: ["The media bin at the bottom shows your videos; hover one to play it. “+ timeline” adds it to the end of the timeline. Clips also arrive from Create (“Add to the editor timeline”), the Library and Production."], tip: "The timeline belongs to the project selected in Story → Film.", go: on("Editor", "Media bin") },
+      { t: "Leave notes on a moment", d: ["Pause the player and press “Add note” in Review notes. Say what should change at this moment, or set a start and an end for a range, and mark the thing you mean with a pin, a box or a freehand circle. Press a note to go back to that moment with its marks on the picture.", "Tick notes and press “Send selected to Agent” to send them and their marked frames to a conversation, or “Regenerate affected clips” for a new take of each Slate shot they name. Earlier versions and takes are kept. A note is done only when you or the agent says what changed, and a note on a clip that has changed since is held back until you have looked at it again."], go: on("Editor", "Add note") },
       { t: "Order the clips", d: ["On each timeline clip, ← and → move it and ✕ removes it from the timeline. The file itself stays in the Library. Click a clip to show it in the preview."], go: on("Editor", "Timeline") },
       { t: "Trim with In and Out", d: ["In and Out are seconds within the clip. In 0.5 skips the first half second; Out 4 stops at four seconds. Out left at 0 plays the clip to its end."], eg: "A 5 s clip with In 0.5 and Out 4.2 contributes 3.7 s.", tip: "Trim the first few frames of clips that open on the last frame of another, so the join does not stutter.", go: on("Editor", "Timeline") },
       { t: "Play the sequence", d: ["“▶ Play the sequence” plays the timeline from the first clip with your trims applied. The line under it shows the total length."], go: on("Editor", "▶ Play the sequence") },
@@ -1473,7 +1478,7 @@ let lastSig = "";
 // A pointer held down (a click or a tap under way): the page is not rebuilt under it, or the click is lost (#54)
 let HELD = false;
 for (const [on, held] of [["pointerdown", true], ["pointerup", false], ["pointercancel", false]]) document.addEventListener(on, () => { HELD = held; }, true);
-const busyHere = () => HELD || document.activeElement.matches("input,textarea,select");
+const busyHere = () => HELD || document.activeElement.matches("input,textarea,select") || (typeof reviewBusy === "function" && reviewBusy());
 // The queue keeps each job's card while the job is unchanged, so a tick, an open log or a click on it survives the poll;
 // a running job's card is redrawn every poll for its clock
 const CARDS = new Map();

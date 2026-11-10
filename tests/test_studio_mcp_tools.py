@@ -161,3 +161,73 @@ def test_upload_file_publishes_only_a_file_of_the_studio_folder(tmp_path, monkey
     assert "not a file of the studio folder" in refused("upload_file", path=str(private))
     assert "hidden" in refused("upload_file", path=str(home / ".secrets" / "id_ed25519"))
     assert "not a file of the studio folder" in refused("upload_file", path=str(sneaky))
+
+
+# ---------- review notes ----------
+
+
+@pytest.fixture
+def reviewing(monkeypatch):
+    sent = []
+    film = {"id": "film-1", "name": "F", "updatedAt": "t", "scenes": [{"id": "sc", "name": "Sc", "shots": [{"id": "sh", "name": "Sh", "prompt": "# Subject\\nA cup", "history": [], "tf": {}, "takes": [{"id": "tk", "seed": 7, "mediaPath": "slate/film-1/takes/a.mp4"}]}]}]}
+    open_review = {"open": [{"id": "n1", "sourceHash": "aa", "sourceNow": "aa"}, {"id": "n2", "sourceHash": "aa", "sourceNow": "bb"}], "settled": []}
+
+    def call(method, path, body=None, raw=None, kind="application/json"):
+        sent.append((method, path, body))
+        if path == "/api/slate/projects":
+            return [{"id": "film-1", "name": "F"}]
+        if path == "/api/slate/projects/film-1":
+            return json.loads(json.dumps(film)) if method == "GET" else film.update(body) or {"updatedAt": "u"}
+        if path == "/api/slate/revise":
+            return {"ok": True, "prompt": "# Subject\\nA red cup"} if body["shotId"] == "sh" else {"ok": False, "error": "no"}
+        if path == "/api/slate/compile":
+            return {"prompt": "A red cup", "plan": {"seed": 8}, "warnings": [], "mode": "text"}
+        if path == "/api/jobs":
+            return {"id": "j9", "kind": "video", "status": "queued", "outputs": [], "params": body["params"]}
+        if path == "/api/reviews/snap-1":
+            return open_review
+        if path.endswith("/attempt"):
+            return {"recorded": len(body["commentIds"])}
+        if path.endswith("/resolve"):
+            return {"changed": True, "comment": {"id": body["commentId"], "status": "resolved", "resolution": body["change"]}}
+        if path.endswith("/replace"):
+            return {"project": "p1", "clip": {"id": "clip-a", "path": body["path"]}, "clips": 3}
+        raise AssertionError(path)
+    monkeypatch.setattr(mcp, "call", call)
+    return sent, film
+
+
+def test_the_review_tools_are_listed():
+    names = {t["name"] for t in mcp.TOOLS}
+    assert {"review_open", "review_resolve", "replace_timeline_clip", "slate_regenerate_shot"} <= names
+
+
+def test_resolving_names_one_note_and_says_what_changed(reviewing):
+    sent, _ = reviewing
+    out = tool("review_resolve", review_id="snap-1", comment_id="n1", change="Made the cup red")
+    assert out["status"] == "resolved" and sent[-1] == ("POST", "/api/reviews/snap-1/resolve", {"commentId": "n1", "change": "Made the cup red", "by": "agent"})
+
+
+def test_replacing_a_clip_names_the_placement(reviewing):
+    sent, _ = reviewing
+    out = tool("replace_timeline_clip", project="p1", clip_id="clip-a", path="renders/new.mp4", keep_trim=False, expected_source_hash="aa")
+    assert out["clip_id"] == "clip-a" and sent[-1][1] == "/api/projects/p1/timeline/clip-a/replace" and sent[-1][2] == {"path": "renders/new.mp4", "keep_trim": False, "expectedSourceHash": "aa"}
+
+
+def test_regenerating_keeps_the_old_take_and_prompt_and_leaves_the_notes_open(reviewing):
+    sent, film = reviewing
+    out = tool("slate_regenerate_shot", film="film-1", shot="sh", take="tk", feedback="At 3.2s: make it red", review="snap-1", comment_ids=["n1"])
+    shot = film["scenes"][0]["shots"][0]
+    assert out["take"].startswith("slate/film-1/takes/sh-") and out["notes_stay_open"]
+    assert [t["id"] for t in shot["takes"]][1:] == ["tk"] and shot["takes"][0]["origin"].startswith("Regenerated after review snap-1:")
+    assert shot["prompt"] == "# Subject\\nA red cup" and shot["history"][0]["prompt"] == "# Subject\\nA cup" and shot["tf"]["seed"] == 8
+    assert not any(t.get("rating") == "circled" for t in shot["takes"])
+    assert any(p.endswith("/attempt") and b["commentIds"] == ["n1"] and b["path"] == out["take"] for _, p, b in sent)
+    assert not any(p.endswith("/resolve") for _, p, _b in sent)
+
+
+def test_a_stale_note_stops_a_regeneration(reviewing):
+    sent, _ = reviewing
+    reply = mcp.answer({"method": "tools/call", "params": {"name": "slate_regenerate_shot", "arguments": {"film": "film-1", "shot": "sh", "feedback": "x", "review": "snap-1", "comment_ids": ["n2"]}}})
+    assert reply.get("isError") and "another version" in reply["content"][0]["text"]
+    assert not any(p == "/api/slate/revise" for _, p, _b in sent)
