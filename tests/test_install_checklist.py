@@ -12,7 +12,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 LIB = ROOT / "scripts" / "install-checklist.sh"
 BASH = "/bin/bash" if Path("/bin/bash").exists() else "bash"  # macOS's is bash 3.2: the list must run on it
-SPARK_OPTIONAL = "--motion --voice --music --sound --bolt --train --ref2va --h3-base --image-edit --flux3 --moss --yue2 --swap --remake"
+SPARK_OPTIONAL = "--motion --voice --music --sound --bolt --train --ref2va --h3-base --image-edit --flux3 --moss --yue2 --swap --remake --layers"
 
 
 def env(**extra):
@@ -44,7 +44,7 @@ def test_enter_installs_everything_ticked():
 
 def test_unticking_two_rows_and_a_range():
     assert run_list(["7 8", ""])[1] == SPARK_OPTIONAL.replace("--music --sound ", "")
-    assert run_list(["13-15", ""])[1] == "--motion --voice --music --sound --bolt --train --ref2va --h3-base --yue2 --swap --remake"
+    assert run_list(["13-15", ""])[1] == "--motion --voice --music --sound --bolt --train --ref2va --h3-base --yue2 --swap --remake --layers"
     assert run_list(["2 3", ""])[1] == "--no-graphics --no-finish " + SPARK_OPTIONAL
 
 
@@ -67,7 +67,7 @@ def test_a_bad_answer_says_why_and_changes_nothing():
 def test_the_core_stays_and_a_needed_row_follows():
     code, flags, drawn = run_list(["1", ""])
     assert flags == SPARK_OPTIONAL and "is always installed" in drawn
-    assert run_list(["12", ""])[1] == "--motion --voice --music --sound --bolt --ref2va --image-edit --flux3 --moss --yue2 --swap --remake"  # training goes with H3 base
+    assert run_list(["12", ""])[1] == "--motion --voice --music --sound --bolt --ref2va --image-edit --flux3 --moss --yue2 --swap --remake --layers"  # training goes with H3 base
     assert run_list(["n", "10", ""])[1] == "--train --h3-base"
 
 
@@ -395,6 +395,15 @@ def test_voice_and_music_setup_need_96_gb_on_a_mac(tmp_path, script, name):
     assert f"this Mac has 64 GB: {name} needs 96 GB or more now" in said and "a Mac with 96 GB or more" not in said
     code, said = run(96, "--verify")
     assert "96 GB" not in said
+
+
+def test_layers_is_its_own_optional_row_and_counts_its_disk():
+    rows = subprocess.run([BASH, "-c", f'. "{LIB}"; checklist_rows_cuda aarch64'], capture_output=True, text=True, timeout=20).stdout
+    layers = next(line.split("|") for line in LIB.read_text().splitlines() if line.strip().startswith('"layers|'))
+    assert layers[5] == "--layers" and layers[4] == "3200" and "layers|" in rows
+    cuda = (ROOT / "oneshot-setup-cuda.sh").read_text()
+    assert "--layers) LAYERS=1;;" in cuda and "NEED=$((NEED + 4))" in cuda and "LAYERS=1;" in cuda and "spark/setup-layers.sh" in cuda
+    assert "geometry_estimation: |" in cuda
 
 
 def test_remake_is_its_own_optional_row_and_counts_its_disk():

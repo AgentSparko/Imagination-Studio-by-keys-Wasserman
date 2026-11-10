@@ -221,6 +221,36 @@ checked against its SHA-256, and `spark/studio_remake` loads Viggle's node from 
 - Viggle's model card asks that the model be used only on footage the user has the rights to change and on people who
   have agreed, and that what is made be labelled as AI-generated; the panel says so.
 
+# Third-party notices: Layers
+
+"Layers" (`app/layers.py`, `app/static/layers.js`, `spark/spark_layers.py`, `spark/layers_core.py`,
+`spark/studio_layers/`, `spark/setup-layers.sh`) splits a clip into layers by words. Its code is this pack's own and runs
+on ComfyUI's own SAM 3 and Depth Anything 3 nodes' models through ComfyUI's HTTP API; no node pack is installed for it
+and no code of anyone below is copied into this repository.
+
+## Depth Anything 3, by ByteDance Seed
+
+- **Depth Anything 3** (ByteDance Seed), <https://github.com/ByteDance-Seed/Depth-Anything-3>. The single-file build
+  `geometry_estimation/depth_anything_3_mono_large.safetensors` (SHA-256
+  `9b44eda5bedba5b4e125686fdb79d1db309c1b9785277576eb930f885b008f96`) of `Comfy-Org/Depth-Anything-3` on Hugging Face,
+  revision `8265be070134dc7459217308cdc03109bde199b0`, from `depth-anything/DA3MONO-LARGE`:
+  Apache License 2.0. Run by ComfyUI's own Depth Anything 3 model code.
+
+## SAM 3.1 (Meta)
+
+- The same build as under the Library's actions above (`Comfy-Org/sam3.1` at revision
+  `7bb8374780a725b4353ed31f3a9395c9742b5621`), SAM License, run by ComfyUI's own SAM 3 model code.
+
+## The remover
+
+- Drawing the background again under a hidden layer is the Library's Remove a person (Akatz Labs' H3 Relay and
+  Person Remover LoRA on MiniMax H3 Ref2VA), listed above, given the layers' matte.
+
+## Higgsfield Miracle
+
+- The idea of splitting a generated video into editable layers comes from Higgsfield's Miracle. Nothing of
+  Higgsfield's is used: the studio's version is built from the open models above.
+
 # Third-party notices: the Music tab
 
 The Music tab (app/music.py, app/static/music.js) makes songs with MiniMax-Music3. Nothing of the model is in this

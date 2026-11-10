@@ -31,6 +31,9 @@ const apActReady = kind => { if (typeof ACT === "undefined" || !ACT.state) retur
 const apSwapReady = () => { if (typeof SWAP === "undefined") return "Character Swap is not in this build";
   if (!SWAP.state) { SWAP.state = { ready: false, why: "" }; swapLoad().then(() => { if (tab === "Apps") render(); }); return ""; }
   return SWAP.state.ready || !SWAP.state.why ? "" : SWAP.state.why; };
+const apLayersReady = () => { if (typeof LAYERS === "undefined") return "Layers is not in this build";
+  if (!LAYERS.state) { LAYERS.state = { ready: false, why: "" }; layersLoad().then(() => { if (tab === "Apps") render(); }); return ""; }
+  return LAYERS.state.ready || !LAYERS.state.why ? "" : LAYERS.state.why; };
 const apRemakeReady = () => { if (typeof REMAKE === "undefined") return "Remake is not in this build";
   if (!REMAKE.state) { REMAKE.state = { ready: false, why: "" }; remakeLoad().then(() => { if (tab === "Apps") render(); }); return ""; }
   return REMAKE.state.ready || !REMAKE.state.why ? "" : REMAKE.state.why; };
@@ -60,8 +63,8 @@ const APPS = () => [
     off: apSwapReady, run: () => apPick("video", "Character Swap", path => actOpen("swap", path)) },
   { id: "remake", cat: "people", title: "Remake", one: "Re-shoot a clip: recast the people or change things in it, camera, motion and sound kept", art: apArt("app-remake", "look-character-swap"), sign: "cast",
     words: "viggle recast replace edit weather remove object", off: apRemakeReady, run: () => apPick("video", "Remake", path => actOpen("remake", path)) },
-  { id: "layerlab", cat: "vfx", title: "Layer Lab", one: "Name a thing in a finished shot, make it a layer, then delete it or drag it somewhere else", art: apArt("app-layerlab", "look-character-swap"), sign: "cast",
-    words: "layers object remove delete move drag cut out shot mask track sam", off: apLayerLabReady, run: () => apPick("video", "Layer Lab", path => actOpen("layerlab", path)) },
+  { id: "layerlab", cat: "vfx", title: "Layer Lab", one: "Recolour, hide or write on what's in a finished shot, add depth looks and signs, or delete or move a thing", art: apArt("app-layerlab", "look-character-swap"), sign: "cast",
+    words: "layers object remove delete move drag cut out shot mask track sam recolor recolour colour color hue hide text depth fog defocus sign resolve prores alpha", off: apLayerLabReady, run: () => apPick("video", "Layer Lab", path => actOpen("layerlab", path)) },
   { id: "speech", cat: "people", title: "Talking faces", one: "Natural face muscles and clear speech for a person on camera", art: "look-natural-face-speech", sign: "cast", lora: "natural-face-speech" },
   { id: "realism", cat: "people", title: "Realistic people", one: "Faces that hold up in close-up, with real skin texture", src: "art/looks/realism-people.webp", sign: "cast", lora: "realism-people" },
   { id: "turnaround", cat: "people", title: "Turnaround sheet", one: "Five views of a character from one picture", art: "look-turnaround", sign: "image",

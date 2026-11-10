@@ -81,6 +81,12 @@ case "${1:-start}" in
       mkdir -p "$NODE"
       cp "$HERE/studio_remake/__init__.py" "$NODE/__init__.py.$$" && mv -f "$NODE/__init__.py.$$" "$NODE/__init__.py"
     fi
+    # the Studio's Layers nodes (find and follow by words with SAM 3.1, depth with Depth Anything 3): ComfyUI's own models
+    NODE="$PREFIX/ComfyUI/custom_nodes/studio_layers"
+    if [ -f "$HERE/studio_layers/__init__.py" ]; then
+      mkdir -p "$NODE"
+      cp "$HERE/studio_layers/__init__.py" "$NODE/__init__.py.$$" && mv -f "$NODE/__init__.py.$$" "$NODE/__init__.py"
+    fi
     cd "$PREFIX/ComfyUI"
     COMMAND=("$PREFIX/venv/bin/python" main.py --listen 127.0.0.1 --port "$PORT")
     if [ "${STUDIO_AUDIO3_CALIBRATION:-0}" = 1 ]; then

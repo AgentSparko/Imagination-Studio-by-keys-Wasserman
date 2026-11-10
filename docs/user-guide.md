@@ -621,8 +621,10 @@ have the rights to change and on people who have agreed, and that what you publi
 
 ### Layer Lab
 
-Layer Lab changes one thing in a finished shot and leaves the rest as it was. Under a clip in the Library press **Layer
-Lab** (or open it from Apps). It uses the first 14.3 seconds of the clip.
+Layer Lab edits what is in a finished shot. Under a clip in the Library press **Layer Lab** (or open it from Apps). It
+has two sides: **Live edits** (colour, hide, text, depth looks and signs, seen at once; below) and **Move & delete**
+(take one thing out or put it somewhere else, rendered, with the rest of the shot left as it was). Move & delete uses the
+first 14.3 seconds of the clip.
 
 1. **Find.** Type what to find, for example "mug" or "the man in white". The parts it finds are highlighted on the first
    frame. Click every highlight that belongs together, name the layer, and press **Make layer**. The name goes into the
@@ -640,6 +642,46 @@ renders the shot through them, and keeps the original pixels outside the area th
 The edit's prompt is written by Claude Code when it is installed and signed in on this machine; the job sends it three
 stills of the shot and the painted frames. Without it the studio writes a plainer prompt itself. It needs SAM 3.1
 (`--swap`), Remake (`--remake`) and the picture model (`--image-edit`).
+#### Live edits in Layer Lab
+
+The **Live edits** side of Layer Lab splits a clip into the things you name, each a layer you edit live: recolour it,
+hide it, or write on it, add fog, defocus or a warm key from the clip's depth, and replace a sign. Nothing is drawn by a
+video model, so every change shows on the next frame.
+
+1. Press **Layer Lab** under a clip, choose **Live edits** and name what to separate, a few words each (*yellow raincoat*, *umbrella*, *Santa
+   Claus*, *the star*). **How many** finds several of one thing (four umbrellas); **and newcomers** keeps looking for
+   new ones as they walk in (a crowd), in a pass of its own. A layer takes what matches on the first frame: say exactly
+   what you mean when something similar is already in the picture (a parked bicycle before a cyclist rides in). Choose the depth and press **Find the layers**.
+2. **The editor opens by itself.** The clip plays with every layer and the depth; each change is drawn on the next
+   frame. The clip opens again as you left it.
+   - **hue** and **sat** recolour a layer; **only its main colour** changes just the layer's own colour (the coat, not
+     the face or the buttons).
+   - **show** hides a layer. A hidden layer shows a quick fill from the clip's other frames, a rough preview that smears
+     where the camera moves. For a clean removal, use **Delete from shot** under **Move & delete**.
+   - **Text** on a layer moves, turns and scales with it and takes its light and folds; **Place** puts it where you
+     click.
+   - **Depth:** **fog** (far things into haze), **defocus** (a lens blur away from the **focus** distance; a sharp
+     subject does not smear onto the background), **key warm** (a warm light on what is near), and **show depth pass**.
+   - **Add a sign:** click a flat surface's four corners; they are followed through the clip and the sign shows your
+     words on it.
+3. **Render the final** draws the same edits at the clip's own size with its sound. Tick **a folder for DaVinci
+   Resolve** for each layer as ProRes 4444 with its matte as alpha, the clean plate, the text and signs on their own,
+   the depth pass and the final, zipped, with the order to stack them.
+
+How long it takes on a DGX Spark with the GPU to itself, measured on a clip of 121 frames (5 s) with four layers, one of
+them a crowd (the first job after a start also loads the models):
+
+| Step | Time |
+|---|---|
+| Find the layers (832x464 or 1376x768: the finder always works at the same size) | about 1¾ min |
+| Render the final (1376x768) | about 8 s |
+| The folder for DaVinci Resolve (1376x768) | about 40 s more |
+
+Everything you do in the editor is live; only these steps are jobs.
+
+Needs: a DGX Spark (or another Linux machine with an NVIDIA GPU) and `bash oneshot-setup-spark.sh --layers` (SAM 3.1,
+Depth Anything 3 Mono-Large, about 3 GB, and OpenCV in the studio's environment). Not on a Mac yet. SAM 3.1 is under
+Meta's SAM License, Depth Anything 3 under Apache-2.0.
 
 ### Clearing prompts and deleting clips
 

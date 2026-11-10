@@ -15,6 +15,8 @@ mask        the person found by a few words and tracked through the clip (SAM 3.
 remove      the person taken out and the background made again: Akatz Labs' Person Remover LoRA through their H3
             Relay node, in overlapping windows of 22 frames. --clean-frame is a first frame without the person; with
             none given, the plate is built as `mask` builds it and made sharp by one window of the remover itself.
+            --matte takes a matte video (white where something goes, the clip's own size and frames) in place of
+            --person: Layers (spark/spark_layers.py) removes any layer it found this way, a thing as well as a person.
 
 All three render with MiniMax H3 Ref2VA in bf16: the LoRAs are merged at run time, which spoils the 8-bit file.
 """
@@ -363,6 +365,26 @@ def prepared_source(path: str, folder: Path) -> tuple[Path, dict]:
     return target, {"width": w32, "height": h32, "frames": frames, "sound": bool(probe["audio"])}
 
 
+def prepared_matte(path: str, video: str, size: dict, folder: Path) -> Path:
+    """A matte video brought to the prepared clip: the same 24 frames a second, the same scale and centre crop, the
+    same frames played back at the end (prepared_source). Encoded without loss (x264 at quality 0)."""
+
+    probe = sg.probe_media(video)
+    width, height = probe["video"]
+    w32, h32 = size["width"], size["height"]
+    chain = (f"fps={sg.FPS},scale={w32}:{h32}:force_original_aspect_ratio=increase:flags=bilinear,crop={w32}:{h32},setsar=1,"
+             f"format=gray,trim=end_frame={size['frames']}")
+    frames = size["frames"]
+    back = (f"[0:v]{chain},split[a][b];[b]trim=start_frame={frames - 1 - TAIL}:end_frame={frames - 1},setpts=PTS-STARTPTS,reverse[r];"
+            f"[a][r]concat=n=2:v=1,format=yuv444p[v]")
+    target = folder / "matte_in.mp4"
+    done = subprocess.run([sg._tool("ffmpeg"), "-v", "error", "-y", "-i", path, "-filter_complex", back, "-map", "[v]", "-an",
+                           "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv444p", str(target)], capture_output=True, text=True)
+    if done.returncode:
+        sys.exit(f"the matte could not be prepared: {done.stderr.strip()[-300:]}")
+    return target
+
+
 def green_of(frames):
     """Where each frame still shows the mask's green, and which frames do (more than one point in 500)."""
 
@@ -565,9 +587,20 @@ def cut(source: Path, target: Path, frames: int, sound: str | None = None) -> bo
     return subprocess.run(command, capture_output=True, text=True).returncode == 0 and target.is_file() and target.stat().st_size > 0
 
 
-def mask_nodes(w: dict, source: str, person: str, expand: int) -> None:
-    """SAM 3.1 finds `person` in the first frame and follows it; the relay's node paints it green (nodes 20 to 27)."""
+def mask_nodes(w: dict, source: str, person: str, expand: int, matte: str = "") -> None:
+    """SAM 3.1 finds `person` in the first frame and follows it; the relay's node paints it green (nodes 20 to 27).
+    With `matte` (an uploaded matte video, white where something goes) the matte is the mask and nothing is searched."""
 
+    if matte:
+        w.update({
+            "20": {"class_type": "LoadVideo", "inputs": {"file": source}},
+            "21": {"class_type": "GetVideoComponents", "inputs": {"video": ["20", 0]}},
+            "25": {"class_type": "LoadVideo", "inputs": {"file": matte}},
+            "26": {"class_type": "GetVideoComponents", "inputs": {"video": ["25", 0]}},
+            "27": {"class_type": "ImageToMask", "inputs": {"image": ["26", 0], "channel": "red"}},
+            "28": {"class_type": "H3RelayGreenMask", "inputs": {"images": ["21", 0], "mask": ["27", 0], "expand_pixels": expand}},
+        })
+        return
     w.update({
         "20": {"class_type": "LoadVideo", "inputs": {"file": source}},
         "21": {"class_type": "GetVideoComponents", "inputs": {"video": ["20", 0]}},
@@ -665,8 +698,10 @@ def find_person(args, scratch: Path) -> tuple[str, dict, Path, Path]:
 
     source, size = prepared_source(args.video, scratch)
     name = sg.upload(str(source))
+    matte = sg.upload(str(prepared_matte(args.matte, args.video, size, scratch))) if getattr(args, "matte", "") else ""
+    args.matte_name = matte
     w = {}
-    mask_nodes(w, name, args.person, args.expand)
+    mask_nodes(w, name, args.person, args.expand, matte)
     prefix = f"studio/mask_{uuid.uuid4().hex[:8]}"
     w.update({
         "40": {"class_type": "CreateVideo", "inputs": {"images": ["28", 0], "fps": ["21", 2]}},
@@ -675,7 +710,8 @@ def find_person(args, scratch: Path) -> tuple[str, dict, Path, Path]:
         "43": {"class_type": "CreateVideo", "inputs": {"images": ["42", 0], "fps": ["21", 2]}},
         "44": {"class_type": "SaveVideo", "inputs": {"video": ["43", 0], "filename_prefix": prefix + "_matte", "format": "auto", "codec": "auto"}},
     })
-    say(f"engine: {sg.ENGINE} (ComfyUI, SAM 3.1), finding \"{args.person}\" in {size['frames']} frames of {size['width']}x{size['height']}")
+    say(f"engine: {sg.ENGINE} (ComfyUI" + (", the matte given" if matte else f", SAM 3.1), finding \"{args.person}\"") +
+        f" in {size['frames']} frames of {size['width']}x{size['height']}" + (")" if matte else ""))
     saved, seconds = execute(w, "26")
     if not saved.get("41") or not saved.get("44"):
         sys.exit("ComfyUI finished without the mask")
@@ -690,7 +726,9 @@ def find_person(args, scratch: Path) -> tuple[str, dict, Path, Path]:
     share = covered.reshape(len(covered), -1).mean(1)
     size.update(mask_s=round(seconds, 1), mask_first=round(float(share[0]), 4), mask_mean=round(float(share.mean()), 4),
                 mask_frames=int((share > 0).sum()))
-    if share[0] == 0:
+    if matte and not share.any():
+        sys.exit("the matte is empty: nothing to remove")
+    if share[0] == 0 and not matte:
         sys.exit(f"nobody matching \"{args.person}\" was found in the first frame: describe the person differently "
                  "(clothes, position), or start the clip where the person is in the picture")
     say(f"mask: {share[0] * 100:.1f}% of the first frame, on {size['mask_frames']} of {len(share)} frames, {seconds:.0f} s")
@@ -761,7 +799,7 @@ def remove(args) -> None:
                 # one window of the remover with that plate as its first frame: the model draws the place again, and
                 # its first frame is the clean frame the whole run then starts from
                 w = {}
-                mask_nodes(w, name, args.person, args.expand)
+                mask_nodes(w, name, args.person, args.expand, args.matte_name)
                 w["34"] = {"class_type": "ImageFromBatch", "inputs": {"image": ["28", 0], "batch_index": 0, "length": 22}}
                 remover_nodes(w, lora, sg.upload(str(rough)), ["34", 0], args, 22, args.seed + 1)
                 w["35"] = {"class_type": "ImageFromBatch", "inputs": {"image": ["31", 0], "batch_index": 0, "length": 1}}
@@ -777,7 +815,7 @@ def remove(args) -> None:
             while starts[-1] + window < long:
                 starts.append(max(window - 1, min(starts[-1] + window - 1, long - window)))
             w = {}
-            mask_nodes(w, name, args.person, args.expand)
+            mask_nodes(w, name, args.person, args.expand, args.matte_name)
             remover_nodes(w, lora, sg.upload(str(clean)), ["28", 0], args, window, args.seed)
             w["37"] = {"class_type": "CreateVideo", "inputs": {"images": ["31", 0], "fps": ["21", 2]}}
             w["38"] = {"class_type": "SaveVideo", "inputs": {"video": ["37", 0], "filename_prefix": f"studio/clean_{uuid.uuid4().hex[:8]}",
@@ -843,7 +881,8 @@ def main() -> None:
     u.add_argument("--prompt", default=UPSCALE_PROMPT)
     for name in ("mask", "remove"):
         m = sub.add_parser(name)
-        m.add_argument("--video", required=True); m.add_argument("--person", required=True, help="a few words: man in a gray shirt")
+        m.add_argument("--video", required=True); m.add_argument("--person", default="", help="a few words: man in a gray shirt")
+        m.add_argument("--matte", default="", help="a matte video (white where it goes) in place of --person")
         m.add_argument("-o", "--output", required=True)
         m.add_argument("--expand", type=int, default=5, help="points the mask grows by (the author's 5)")
         if name == "remove":
@@ -854,6 +893,8 @@ def main() -> None:
             m.add_argument("--again", type=int, default=3, help="stretches of 22 frames to run a second time where green was left (0: none)")
             m.add_argument("--keep", default="", help="folder/name: keep the green clip and the clean frame beside the result")
     args = parser.parse_args()
+    if args.action in ("mask", "remove") and not (args.person.strip() or args.matte):
+        parser.error("give --person (a few words) or --matte")
     try:
         {"turnaround": turnaround, "upscale": upscale, "mask": mask, "remove": remove}[args.action](args)
     finally:

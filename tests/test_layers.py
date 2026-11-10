@@ -1,0 +1,367 @@
+"""Layers (app/layers.py, spark/spark_layers.py, spark/layers_core.py, spark/studio_layers, spark/setup-layers.sh,
+app/static/layers.js): the jobs a layers edit takes and refuses, the arithmetic the final shares with the browser's
+shader, planar tracking and following a layer, and the installer. Nothing is found or rendered by a model: ComfyUI and
+the studio around the action are stood in for. Tests that need OpenCV or PyTorch run where they are installed (a Spark).
+Run: python3 -m pytest tests/test_layers.py."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+from fastapi import HTTPException
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "app"))
+sys.path.insert(0, str(ROOT / "spark"))
+import layers  # noqa: E402
+import layers_core as core  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def keep_environment():
+    saved = {k: os.environ.get(k) for k in ("SPARK_MODELS", "PREFIX")}
+    yield
+    for k, v in saved.items():
+        if v is None:
+            os.environ.pop(k, None)
+        else:
+            os.environ[k] = v
+
+
+def stand_in(tmp_path, spark=True, installed=True, relay=True, lora=True):
+    home = tmp_path / "home"
+    for name in ("renders", "uploads"):
+        (home / name).mkdir(parents=True, exist_ok=True)
+    (home / "uploads/clip.mp4").write_bytes(b"clip")
+    models, prefix = tmp_path / "models", tmp_path / "prefix"
+    (prefix / "venv/bin").mkdir(parents=True)
+    (prefix / "venv/bin/python").write_text("")
+    (prefix / "ComfyUI").mkdir(parents=True)
+    (prefix / "ComfyUI/main.py").write_text("")
+    if installed:
+        for one in [layers.SAM, *layers.DA3.values()]:
+            (models / one).parent.mkdir(parents=True, exist_ok=True)
+            (models / one).write_bytes(b"x")
+    if relay:
+        (prefix / "ComfyUI/custom_nodes/h3-relay").mkdir(parents=True)
+    os.environ["SPARK_MODELS"], os.environ["PREFIX"] = str(models), str(prefix)
+    remover = tmp_path / "person-remover.safetensors"
+    remover.write_bytes(b"x")
+
+    def inside(path):
+        found = (home / str(path)).resolve()
+        if not str(found).startswith(str(home.resolve())):
+            raise HTTPException(400, "outside the studio folder")
+        return found
+
+    def relative(path):
+        return str(Path(path).resolve().relative_to(home.resolve()))
+
+    router, build, title, source, guess = layers.attach(home, ROOT, spark, inside, relative, lambda path: (5.0, True),
+                                                        (lambda lora_id, comfy=False: remover) if lora else (lambda lora_id, comfy=False: None))
+    routes = {r.path: r.endpoint for r in router.routes}
+    return SimpleNamespace(home=home, router=router, build=build, title=title, source=source, guess=guess, routes=routes,
+                           models=models, prefix=prefix, remover=remover)
+
+
+def bundle(home: Path, layers_count=2, frames=10, size=(64, 36)) -> Path:
+    folder = home / "renders" / "job1-layers"
+    folder.mkdir(parents=True)
+    info = {"version": 1, "size": list(size), "frames": frames, "fps": 24, "plate": "quick", "plates": {"quick": "plate_quick.mkv"},
+            "atlas": {"file": "atlas.mp4", "tile": list(size), "cols": 3, "rows": 2}, "focus": 0.7, "depth": "mono",
+            "video": str(home / "uploads/clip.mp4"),
+            "layers": [{"word": f"thing {i}", "hue": 50.0, "hue_share": 0.8, "follow": [[1, 0, 0, 0]] * frames, "light": [0.5] * frames,
+                        "place": {"x": 30, "y": 18, "w": 30, "h": 7.5}, "start": 0, "objects": 1, "frames_seen": frames} for i in range(layers_count)]}
+    (folder / "layers.json").write_text(json.dumps(info))
+    return folder
+
+
+def arg(command, flag):
+    return command[command.index(flag) + 1]
+
+
+# ------------------------------------------------------------------------------------------------------- the jobs
+def test_finding_layers_runs_the_find_step_with_the_words_and_writes_a_folder(tmp_path):
+    s = stand_in(tmp_path)
+    command, env, outputs = s.build("layers", {"video": "uploads/clip.mp4", "words": ["yellow raincoat", {"word": " umbrella ", "most": 4, "new": True}]}, "job7")
+    assert command[1].endswith("spark/spark_layers.py") and command[2] == "find"
+    assert json.loads(arg(command, "--words")) == [{"word": "yellow raincoat", "most": 1, "new": False}, {"word": "umbrella", "most": 4, "new": True}]
+    assert arg(command, "--depth") == "mono" and arg(command, "-o") == str(s.home / "layerlab/live/job7")
+    assert outputs == [str(s.home / "layerlab/live/job7/layers.json"), str(s.home / "layerlab/live/job7/atlas.mp4")]
+    assert env["SPARK_MODELS"] == str(s.models) and env["PREFIX"] == str(s.prefix)
+
+
+@pytest.mark.parametrize("words, why", [([], "at least one"), ([""], "a few words"), ([{"word": "a", "most": 0}], "1 to 16"),
+                                        ([{"word": "a", "most": True}], "1 to 16"), (["x"] * 9, "at most 8"), ("raincoat", "at least one")])
+def test_finding_refuses_words_it_cannot_use(tmp_path, words, why):
+    s = stand_in(tmp_path)
+    with pytest.raises(HTTPException) as error:
+        s.build("layers", {"video": "uploads/clip.mp4", "words": words}, "j")
+    assert why in error.value.detail
+
+
+def test_finding_refuses_a_clip_outside_the_studio_or_a_bad_depth(tmp_path):
+    s = stand_in(tmp_path)
+    with pytest.raises(HTTPException):
+        s.build("layers", {"video": "../outside.mp4", "words": ["a"]}, "j")
+    with pytest.raises(HTTPException) as error:
+        s.build("layers", {"video": "uploads/clip.mp4", "words": ["a"], "depth": "lidar"}, "j")
+    assert "mono or off" in error.value.detail
+
+
+def test_without_its_models_or_on_a_mac_it_says_what_to_install(tmp_path):
+    s = stand_in(tmp_path, installed=False)
+    state = s.routes["/api/layers"]()
+    assert not state["ready"] and "--layers" in state["why"]
+    mac = stand_in(tmp_path / "mac", spark=False)
+    assert "not on a Mac" in mac.routes["/api/layers"]()["why"]
+    with pytest.raises(HTTPException):
+        mac.build("layers", {"video": "uploads/clip.mp4", "words": ["a"]}, "j")
+
+
+def test_drawing_the_background_again_needs_the_remover_and_takes_the_hidden_layers(tmp_path):
+    s = stand_in(tmp_path)
+    folder = bundle(s.home)
+    command, _, outputs = s.build("layers-clean", {"bundle": "renders/job1-layers/atlas.mp4", "layers": [1, 0, 1]}, "c1")
+    assert command[2] == "clean" and arg(command, "--layers") == "0,1" and arg(command, "--lora") == str(s.remover)
+    assert arg(command, "--bundle") == str(folder) and outputs[1].endswith("layers.json")
+    for bad in ([], [2], [True], "0"):
+        with pytest.raises(HTTPException):
+            s.build("layers-clean", {"bundle": "renders/job1-layers", "layers": bad}, "c")
+    no = stand_in(tmp_path / "no", lora=False)
+    bundle(no.home)
+    with pytest.raises(HTTPException) as error:
+        no.build("layers-clean", {"bundle": "renders/job1-layers", "layers": [0]}, "c")
+    assert "Person Remover" in error.value.detail
+    assert "Person Remover" in no.routes["/api/layers"]()["clean_why"]
+
+
+def test_the_final_keeps_its_edits_beside_the_layers_and_the_resolve_folder_is_asked_for(tmp_path):
+    s = stand_in(tmp_path)
+    folder = bundle(s.home)
+    edits = {"layers": [{"show": False}, {"hue": 30}], "depth": {"fog": 40}}
+    command, _, outputs = s.build("layers-render", {"bundle": "renders/job1-layers", "edits": edits, "resolve": True}, "r9")
+    assert command[2] == "render" and json.loads(Path(arg(command, "--edits")).read_text()) == edits
+    assert Path(arg(command, "--edits")).parent == folder
+    assert outputs == [str(s.home / "renders/r9.mp4"), str(s.home / "renders/r9-resolve.zip")] and arg(command, "--resolve") == outputs[1]
+    command, _, outputs = s.build("layers-render", {"bundle": "renders/job1-layers", "edits": edits}, "r10")
+    assert "--resolve" not in command and len(outputs) == 1
+    with pytest.raises(HTTPException):
+        s.build("layers-render", {"bundle": "renders/job1-layers", "edits": "fog"}, "r")
+    with pytest.raises(HTTPException) as error:
+        s.build("layers-render", {"bundle": "uploads", "edits": {}}, "r")
+    assert "not a layers folder" in error.value.detail
+
+
+def test_the_bundle_opens_with_its_atlas_and_saved_edits(tmp_path):
+    s = stand_in(tmp_path)
+    folder = bundle(s.home)
+    info = s.routes["/api/layers/bundle"]("renders/job1-layers/layers.json")
+    assert info["folder"] == "renders/job1-layers" and info["atlas"]["path"] == "renders/job1-layers/atlas.mp4" and info["edits"] is None
+    s.routes["/api/layers/edits"]({"bundle": "renders/job1-layers", "edits": {"layers": [{"hue": 12}]}})
+    assert json.loads((folder / "edits.json").read_text()) == {"layers": [{"hue": 12}]}
+    assert s.routes["/api/layers/bundle"]("renders/job1-layers")["edits"] == {"layers": [{"hue": 12}]}
+
+
+def test_titles_sources_and_estimates(tmp_path):
+    s = stand_in(tmp_path)
+    bundle(s.home)
+    assert s.title("layers", {"video": "uploads/clip.mp4", "words": ["raincoat", {"word": "umbrella"}]}) == "Layer Lab: raincoat, umbrella in clip.mp4"
+    assert s.title("layers-render", {}) == "Layer Lab: final"
+    assert s.source("layers", {"video": "uploads/clip.mp4"}) == "uploads/clip.mp4"
+    assert s.source("layers-render", {"bundle": "renders/job1-layers"}) == "uploads/clip.mp4"
+    assert s.guess("layers-render", {"bundle": "renders/job1-layers"}) == layers.RENDER_S[480]
+    assert s.guess("layers-clean", {"bundle": "renders/nothing"}) is None
+
+
+def test_pin_refuses_a_bad_frame_or_corners(tmp_path):
+    s = stand_in(tmp_path)
+    bundle(s.home)
+    pin = s.routes["/api/layers/pin"]
+    for body in ({"frame": 99, "corners": [[0, 0]] * 4}, {"frame": 1, "corners": [[0, 0]] * 3}, {"frame": True, "corners": [[0, 0]] * 4},
+                 {"frame": 1, "corners": [[0, "a"]] * 4}):
+        with pytest.raises(HTTPException):
+            pin({"bundle": "renders/job1-layers", **body})
+
+
+# ------------------------------------------------------------------------------------------------ the arithmetic
+def test_the_hue_formula_is_the_shaders():
+    rgb = np.array([[[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0], [128, 128, 128], [255, 128, 0]]], np.uint8)
+    h, s, v = core.hue_of(rgb)
+    assert np.allclose(h[0], [0, 120, 240, 60, 0, 30.1176], atol=0.01) and s[0][4] == 0 and np.isclose(v[0][0], 1)
+
+
+def test_a_layer_main_colour_is_its_most_common_saturated_hue():
+    frames = np.zeros((8, 20, 20, 3), np.uint8)
+    frames[:, :, :12] = (230, 200, 20)        # yellow, most of the layer
+    frames[:, :, 12:] = (40, 60, 200)         # blue, the rest
+    matte = np.full((8, 20, 20), 255, np.uint8)
+    hue, share = core.main_hue(frames, matte, step=1)
+    assert 50 <= hue <= 56 and 0.55 < share < 0.65
+    assert core.main_hue(np.full((4, 10, 10, 3), 120, np.uint8), np.full((4, 10, 10), 255, np.uint8)) == (0.0, 0.0)
+
+
+def test_the_atlas_keeps_four_tiles_a_row_inside_3840():
+    lay = core.atlas_layout(3 + 6, 1376, 768)
+    assert lay["tile"] == [960, 536] and lay["cols"] == 4 and lay["rows"] == 3 and lay["size"] == [3840, 1608]
+    assert core.atlas_layout(4, 832, 480) == {"tile": [832, 480], "cols": 4, "rows": 1, "size": [3328, 480]}
+
+
+def test_text_and_signs_and_the_shader_constants_match_the_browser():
+    js = (ROOT / "app/static/layers.js").read_text()
+    for x, y in core.TAPS:
+        assert f"[{x:.6f}, {y:.6f}]".replace("0.", "0.") in js or f"[{x}, {y}]" in js
+    assert f"LY_TOL = {core.HUE_TOLERANCE:g}" in js and f"LY_MOST = {core.DEFOCUS_MOST:g}" in js
+    assert "LY_WARM = [" + ", ".join(f"{w:g}" for w in core.WARM) + "]" in js
+
+
+def test_the_browsers_homography_is_opencvs():
+    cv2 = pytest.importorskip("cv2")
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    quad = [[102.5, 40.0], [300.0, 61.0], [290.0, 210.0], [95.0, 190.5]]
+    js = (ROOT / "app/static/layers.js").read_text()
+    start = js.index("function layersHomography")
+    body = js[start:js.index("\n\n", start)] if "\n\n" in js[start:] else js[start:]
+    body = body.split("\nconst LY_VERT")[0]
+    out = subprocess.run([node, "-e", body + f"\nconsole.log(JSON.stringify(layersHomography({json.dumps(quad)})))"],
+                         capture_output=True, text=True, check=True).stdout
+    mine = np.array(json.loads(out)).reshape(3, 3)
+    theirs = core.homography_to_unit(quad)
+    assert np.allclose(mine / mine[2, 2], theirs / theirs[2, 2], atol=1e-6)
+
+
+def test_a_layer_is_followed_as_it_moves():
+    pytest.importorskip("cv2")
+    rng = np.random.default_rng(1)
+    texture = (rng.random((40, 40, 3)) * 255).astype(np.uint8)
+    frames = np.full((6, 120, 160, 3), 30, np.uint8)
+    mattes = np.zeros((6, 120, 160), np.uint8)
+    for t in range(6):
+        x, y = 30 + 4 * t, 40 + 2 * t
+        frames[t, y:y + 40, x:x + 40] = texture
+        mattes[t, y:y + 40, x:x + 40] = 255
+    moves = core.follow(frames, mattes, 0)
+    a, b, tx, ty = moves[5]
+    assert abs(a - 1) < 0.03 and abs(b) < 0.03 and abs(tx - 20) < 1.5 and abs(ty - 10) < 1.5
+    assert core.first_seen(mattes) == 0 and core.placement(mattes, 0)["x"] == pytest.approx(49.5, abs=0.6)
+
+
+def test_four_corners_on_a_flat_surface_are_followed():
+    pytest.importorskip("cv2")
+    rng = np.random.default_rng(2)
+    texture = (rng.random((60, 80, 3)) * 255).astype(np.uint8)
+    frames = np.full((5, 160, 200, 3), 40, np.uint8)
+    for t in range(5):
+        frames[t, 50:110, 30 + 5 * t:110 + 5 * t] = texture
+    quad = [[35, 55], [105, 55], [105, 105], [35, 105]]
+    tracked = core.track_plane(frames, 0, quad)
+    assert np.allclose(np.array(tracked[4]), np.array(quad) + [20, 0], atol=1.5)
+
+
+def test_the_quick_plate_takes_a_hidden_point_from_another_frame_when_the_camera_holds_still():
+    pytest.importorskip("cv2")
+    frames = np.full((6, 40, 60, 3), 90, np.uint8)
+    frames[:, 10:20, 10:20] = (200, 30, 30)       # the background has a red square ...
+    union = np.zeros((6, 40, 60), np.uint8)
+    for t in range(6):
+        frames[t, 8:24, 8 + 5 * t:24 + 5 * t] = (20, 200, 20)   # ... a green thing walks over it
+        union[t, 8:24, 8 + 5 * t:24 + 5 * t] = 255
+    plate = core.quick_plate(frames, union)
+    assert (plate[0, 12:18, 12:18] == (200, 30, 30)).all()       # seen again once the thing walked on
+
+
+def test_the_final_does_the_shaders_arithmetic():
+    torch = pytest.importorskip("torch")
+    info = {"size": [8, 4], "frames": 1, "hues": [0.0], "focus": 0.5,
+            "layers": [{"follow": [[1, 0, 0, 0]], "light": [0.5]}]}
+    red = torch.zeros(3, 4, 8); red[0] = 0.8; red[1] = 0.1; red[2] = 0.1
+    matte = torch.zeros(1, 4, 8); matte[0, :, :4] = 1
+    near = torch.full((4, 8), 0.5)
+    r = core.Renderer(info, {"layers": [{"show": True, "hue": 120, "sat": 1, "main_only": True}]}, "cpu")
+    out = r.frame(0, red, red, matte, near)
+    assert torch.allclose(out[:, 0, 0], torch.tensor([0.1, 0.8, 0.1]), atol=1e-4)      # red turned green inside the layer
+    assert torch.allclose(out[:, 0, 7], torch.tensor([0.8, 0.1, 0.1]), atol=1e-4)      # outside it stays
+    plate = torch.ones(3, 4, 8)
+    hidden = core.Renderer(info, {"layers": [{"show": False}]}, "cpu").frame(0, red, plate, matte, near)
+    assert torch.allclose(hidden[:, 0, 0], torch.ones(3)) and torch.allclose(hidden[:, 0, 7], red[:, 0, 7])
+    two = {**info, "hues": [0.0, 0.0], "layers": info["layers"] * 2}
+    front = torch.zeros(2, 4, 8); front[0, :, :4] = 1; front[1, :, 2:6] = 1      # a hidden crowd, a shown person in it
+    kept = core.Renderer(two, {"layers": [{"show": False}, {"show": True}]}, "cpu").frame(0, red, plate, front, near)
+    assert torch.allclose(kept[:, 0, 0], torch.ones(3)) and torch.allclose(kept[:, 0, 3], red[:, 0, 3])
+    fog = core.Renderer(info, {"depth": {"fog": 100}}, "cpu").frame(0, red, red, matte, torch.zeros(4, 8))
+    assert torch.allclose(fog[:, 0, 0], red[:, 0, 0] * 0.1 + torch.tensor([0.62, 0.66, 0.72]) * 0.9, atol=1e-4)
+    shown = core.Renderer(info, {"depth": {"show": True}}, "cpu").frame(0, red, red, matte, near)
+    assert torch.allclose(shown, torch.full((3, 4, 8), 0.5))
+
+
+# ------------------------------------------------------------------------------------------------- the rest
+def test_the_remover_takes_a_matte_in_place_of_words():
+    text = (ROOT / "spark/spark_workflows.py").read_text()
+    assert 'm.add_argument("--matte"' in text and '"ImageToMask"' in text and "give --person (a few words) or --matte" in text
+    assert "def prepared_matte" in text
+
+
+def test_the_setup_pins_its_models_and_comfy_starts_the_nodes():
+    setup = (ROOT / "spark/setup-layers.sh").read_text()
+    assert "Comfy-Org/Depth-Anything-3 $DA3" in setup and "8265be070134dc7459217308cdc03109bde199b0" in setup
+    assert "9b44eda5bedba5b4e125686fdb79d1db309c1b9785277576eb930f885b008f96" in setup
+    assert "9ba99c92703c2e8b4f47de2d34a539bb8e18923049e238b780d70dbe6368eb03" in setup
+    assert "studio_layers/__init__.py" in (ROOT / "spark/comfy.sh").read_text()
+    assert subprocess.run(["bash", "-n", str(ROOT / "spark/setup-layers.sh")]).returncode == 0
+
+
+def test_the_setup_verify_reports_what_is_missing(tmp_path):
+    prefix, models = tmp_path / "prefix", tmp_path / "models"
+    (prefix / "ComfyUI").mkdir(parents=True)
+    (prefix / "ComfyUI/main.py").write_text("")
+    (prefix / "venv/bin").mkdir(parents=True)
+    os.symlink(sys.executable, prefix / "venv/bin/python")
+    done = subprocess.run(["bash", str(ROOT / "spark/setup-layers.sh"), "--verify"], capture_output=True, text=True,
+                          env={**os.environ, "PREFIX": str(prefix), "SPARK_MODELS": str(models)})
+    assert done.returncode == 1 and "depth_anything_3_mono_large.safetensors" in done.stdout and "geometry_estimation" in done.stdout
+
+
+def test_the_panel_is_wired_into_the_library_and_apps():
+    # one way in: the Live edits side of Layer Lab's panel, no button or card of its own
+    assert "layersButtons" not in (ROOT / "app/static/actions.js").read_text() and 'id: "layers"' not in (ROOT / "app/static/apps.js").read_text()
+    assert "layersBody(o)" in (ROOT / "app/static/layerlab.js").read_text()
+    html = (ROOT / "app/static/index.html").read_text()
+    assert html.index('<script src="layers.js"></script>') < html.index('<script src="layerlab.js"></script>')
+    server = (ROOT / "app/server.py").read_text()
+    assert "layers.KINDS" in server and "layers_build(kind, params, job_id)" in server
+
+
+def _painted(value, paint, light=0.5):
+    torch = pytest.importorskip("torch")
+    info = {"size": [2, 2], "frames": 1, "fps": 24, "layers": [{"word": "cup", "hue": 0.0, "hue_share": 0.0, "follow": [[1, 0, 0, 0]], "light": [light], "place": None}]}
+    r = core.Renderer(info, {"layers": [{"show": True, "paint": paint, "hue": 0, "sat": 1, "main_only": True}], "depth": {}, "signs": []}, "cpu")
+    grey = torch.full((3, 2, 2), value)
+    return r.frame(0, grey, grey.clone(), torch.ones((1, 2, 2)), torch.zeros((2, 2)))[:, 0, 0].tolist()
+
+
+@pytest.mark.parametrize("value", [0.9, 0.5, 0.1])
+def test_paint_colours_a_white_grey_or_black_thing_that_hue_cannot(value):
+    r, g, b = _painted(value, "#2563eb", light=value)   # at the layer's own light: the colour itself
+    assert abs(r - 0x25 / 255) < 0.02 and abs(g - 0x63 / 255) < 0.02 and abs(b - 0xeb / 255) < 0.02
+
+
+def test_paint_keeps_the_layer_s_shade():
+    dark, bright = _painted(0.25, "#d92020"), _painted(0.5, "#d92020")
+    assert dark[0] < bright[0] * 0.6
+
+
+def test_a_paint_that_is_not_a_colour_changes_nothing():
+    assert _painted(0.5, "red") == pytest.approx([0.5, 0.5, 0.5], abs=1e-3)
+
+
+def test_paint_leaves_what_is_far_brighter_than_the_layer():
+    assert _painted(0.8, "#d92020", light=0.15) == pytest.approx([0.8, 0.8, 0.8], abs=1e-3)   # sky through a dark helicopter's rotors
+

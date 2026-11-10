@@ -1,0 +1,268 @@
+"""Layers: a Library action on a clip (spark/spark_layers.py, app/static/layers.js). A few words name the things in the
+clip; each becomes a layer you can recolour, hide (the background drawn again where it was), or write on, with the
+clip's depth for fog, defocus and a warm key, and signs replaced on flat surfaces. Everything is seen live in the
+browser on a preview; the final is rendered at the clip's own size, with a folder for DaVinci Resolve.
+
+Three job kinds: "layers" (find the layers and the depth), "layers-clean" (draw the background again under chosen
+layers with MiniMax H3, the Library's Remove a person given the layers' matte) and "layers-render" (the final and the
+Resolve folder). Planar tracking of a sign's four corners answers at once (/api/layers/pin), from the clip on disk.
+
+Credits: SAM 3.1 by Meta (SAM License), Depth Anything 3 by ByteDance Seed (Apache-2.0), both on ComfyUI's own nodes;
+the remover is Akatz Labs' H3 Relay with their Person Remover LoRA on MiniMax H3 (MiniMax H3 Community License)."""
+from __future__ import annotations
+
+import json
+import math
+import os
+import sys
+from pathlib import Path
+
+from fastapi import APIRouter, HTTPException
+
+KINDS = ("layers", "layers-clean", "layers-render")
+TITLE = "Layers"
+WORDS_MOST = 8
+DEPTHS = ("mono", "off")
+CLIPS = (".mp4", ".mov", ".m4v", ".webm", ".mkv")
+SAM = "Workflows-Comfy/checkpoints/sam3.1_multiplex_fp16.safetensors"
+DA3 = {"mono": "Workflows-Comfy/geometry_estimation/depth_anything_3_mono_large.safetensors"}
+NODES = "ComfyUI/custom_nodes/studio_layers/__init__.py"
+INSTALL = "bash oneshot-setup-spark.sh --layers"
+LICENCE = "SAM 3.1 (Meta): SAM License. Depth Anything 3 (ByteDance Seed): Apache-2.0."
+# measured on a DGX Spark (GB10), 121 frames, a joint tracking pass and a pass for a crowd (docs/user-guide.md, Layers)
+FIND_S = {480: 105, 768: 115, 1080: 125}
+CLEAN_WINDOW_S = {480: 80, 768: 250, 1080: 250}   # one window of 22 frames of the remover
+RENDER_S = {480: 6, 768: 8, 1080: 14}
+
+
+def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds, lora_file=None):
+    """``inside(path)``: the studio folder's path for a request's path (400 outside it); ``relative(path)`` the other
+    way. ``lora_file(id, comfy=True)``: the remover LoRA's file (actions.py)."""
+
+    router = APIRouter()
+    prefix = Path(os.environ.get("PREFIX", Path.home() / ".local/opt/tensorfold-studio"))
+
+    def models() -> Path:
+        return Path(os.environ.get("SPARK_MODELS", Path.home() / "spark-studio-models"))
+
+    def missing(kind: str = "layers", depth: str = "mono") -> str:
+        if not spark:
+            return "Layers runs on an NVIDIA GPU (a DGX Spark, an RTX Pro 6000), not on a Mac yet."
+        if not (prefix / "venv/bin/python").exists() or not (prefix / "ComfyUI/main.py").is_file():
+            return f"The studio's engine is not installed here: run `{INSTALL.rsplit(' ', 1)[0]}`."
+        if not (models() / SAM).is_file():
+            return f"SAM 3.1 is not installed: run `{INSTALL}`."
+        if depth in DA3 and not (models() / DA3[depth]).is_file():
+            return f"Depth Anything 3 is not installed: run `{INSTALL}`."
+        if kind == "layers-clean":
+            if lora_file is None or lora_file("person-remover", comfy=True) is None:
+                return "Drawing the background again needs the Person Remover LoRA: install it in the LoRA hub."
+            if not (prefix / "ComfyUI/custom_nodes/h3-relay").is_dir():
+                return "Drawing the background again needs Remove a person: run `bash oneshot-setup-spark.sh --h3-base`."
+        return ""
+
+    def media(given, what: str = "a clip") -> Path:
+        if not given or not isinstance(given, str):
+            raise HTTPException(400, f"choose {what} from the Library first")
+        path = inside(given)
+        if not path.is_file() or path.suffix.lower() not in CLIPS:
+            raise HTTPException(400, f"{given} is not {what} in the studio folder")
+        return path
+
+    def bundle_of(given) -> Path:
+        """A layers folder from its atlas, its layers.json or the folder itself."""
+
+        if not given or not isinstance(given, str):
+            raise HTTPException(400, "find the layers first")
+        path = inside(given)
+        folder = path if path.is_dir() else path.parent
+        if not (folder / "layers.json").is_file():
+            raise HTTPException(400, f"{given} is not a layers folder")
+        return folder
+
+    def words_of(given) -> list[dict]:
+        if not isinstance(given, list) or not given:
+            raise HTTPException(400, "name at least one thing to find: yellow raincoat, umbrella")
+        out = []
+        for item in given:
+            if isinstance(item, str):
+                item = {"word": item}
+            if not isinstance(item, dict) or not isinstance(item.get("word"), str) or not item["word"].strip():
+                raise HTTPException(400, "each layer is a few words")
+            most = item.get("most", 1)
+            if isinstance(most, bool) or not isinstance(most, int) or not 1 <= most <= 16:
+                raise HTTPException(400, "most is how many of that thing to find: 1 to 16")
+            out.append({"word": " ".join(item["word"].split())[:60], "most": most, "new": bool(item.get("new"))})
+        if len(out) > WORDS_MOST:
+            raise HTTPException(400, f"at most {WORDS_MOST} layers")
+        return out
+
+    def size_of(path: Path) -> int:
+        try:
+            import subprocess
+
+            done = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
+                                   "-of", "csv=p=0", str(path)], capture_output=True, text=True, timeout=20)
+            w, h = (int(x) for x in done.stdout.strip().split(",")[:2])
+            return min(w, h)
+        except Exception:  # noqa: BLE001 - an estimate only
+            return 768
+
+    def band(short: int, table: dict) -> int:
+        return table[min(table, key=lambda k: abs(k - short))]
+
+    @router.get("/api/layers")
+    def state() -> dict:
+        why = missing()
+        return {"title": TITLE, "ready": not why, "why": why, "clean_why": missing("layers-clean") if not why else why,
+                "words_most": WORDS_MOST,
+                "depths": list(DEPTHS), "licence": LICENCE}
+
+    @router.get("/api/layers/bundle")
+    def bundle(path: str) -> dict:
+        folder = bundle_of(path)
+        info = json.loads((folder / "layers.json").read_text())
+        info["folder"] = relative(folder)
+        info["atlas"]["path"] = relative(folder / info["atlas"]["file"])
+        saved = folder / "edits.json"
+        info["edits"] = json.loads(saved.read_text()) if saved.is_file() else None
+        return info
+
+    @router.get("/api/layers/for")
+    def latest(path: str) -> dict:
+        """The newest layers made from a clip, so it opens again as it was left; {} when there are none."""
+
+        clip = media(path)
+        found = []
+        for sheet in (home / "layerlab" / "live").glob("*/layers.json"):
+            try:
+                if Path(json.loads(sheet.read_text()).get("video") or "") == clip:
+                    found.append(sheet)
+            except (OSError, ValueError):
+                continue
+        return {"folder": relative(max(found, key=lambda p: p.stat().st_mtime).parent)} if found else {}
+
+    @router.post("/api/layers/edits")
+    def save_edits(body: dict) -> dict:
+        """The browser's edits kept beside the layers, so the folder opens again as it was left."""
+
+        folder = bundle_of(body.get("bundle"))
+        edits = body.get("edits")
+        if not isinstance(edits, dict):
+            raise HTTPException(400, "edits is an object")
+        text = json.dumps(edits)
+        if len(text) > 8_000_000:
+            raise HTTPException(400, "the edits are too large")
+        (folder / "edits.json").write_text(text)
+        return {"saved": True}
+
+    @router.post("/api/layers/pin")
+    def pin(body: dict) -> dict:
+        """Four corners of a flat surface on one frame, followed through the clip (planar tracking)."""
+
+        folder = bundle_of(body.get("bundle"))
+        info = json.loads((folder / "layers.json").read_text())
+        frame, corners = body.get("frame"), body.get("corners")
+        if isinstance(frame, bool) or not isinstance(frame, int) or not 0 <= frame < info["frames"]:
+            raise HTTPException(400, f"frame is 0 to {info['frames'] - 1}")
+        if (not isinstance(corners, list) or len(corners) != 4
+                or any(not isinstance(c, list) or len(c) != 2 or any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in c) for c in corners)):
+            raise HTTPException(400, "corners is four [x, y] points")
+        sys.path.insert(0, str(pack / "spark"))
+        import layers_core as core
+
+        W, H = info["size"]
+        step = 2 if W > 1000 else 1
+        frames = core.read_video(folder / "source.mp4", W, H)[:info["frames"], ::step, ::step]
+        tracked = core.track_plane(frames, frame, [[x / step, y / step] for x, y in corners])
+        return {"corners": [[[x * step, y * step] for x, y in quad] for quad in tracked]}
+
+    def number(params: dict, key: str, default, kind=float):
+        value = params.get(key, default)
+        if isinstance(value, bool):
+            raise HTTPException(400, f"{key} is a number")
+        try:
+            return kind(value)
+        except (TypeError, ValueError):
+            raise HTTPException(400, f"{key} is a number")
+
+    def build(kind: str, params: dict, job_id: str) -> tuple[list[str], dict, list[str]]:
+        if kind not in KINDS:
+            raise HTTPException(400, f"unknown job kind {kind}")
+        python, script = str(prefix / "venv/bin/python"), str(pack / "spark/spark_layers.py")
+        env = {"PREFIX": str(prefix), "SPARK_MODELS": str(models())}
+        if kind == "layers":
+            depth = params.get("depth", "mono")
+            if depth not in DEPTHS:
+                raise HTTPException(400, "depth is mono or off")
+            why = missing(kind, depth)
+            if why:
+                raise HTTPException(400, why)
+            clip = media(params.get("video"))
+            words = words_of(params.get("words"))
+            folder = home / "layerlab" / "live" / job_id  # not under renders/: the Library lists every video there
+            command = [python, script, "find", "--video", str(clip), "--words", json.dumps(words), "--depth", depth, "-o", str(folder)]
+            return command, env, [str(folder / "layers.json"), str(folder / "atlas.mp4")]
+        folder = bundle_of(params.get("bundle"))
+        why = missing(kind)
+        if why:
+            raise HTTPException(400, why)
+        if kind == "layers-clean":
+            info = json.loads((folder / "layers.json").read_text())
+            chosen = params.get("layers")
+            if (not isinstance(chosen, list) or not chosen
+                    or any(isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < len(info["layers"]) for i in chosen)):
+                raise HTTPException(400, "choose the layers to take out")
+            steps = number(params, "steps", 12, int)
+            if not 4 <= steps <= 30:
+                raise HTTPException(400, "passes is 4 to 30")
+            command = [python, script, "clean", "--bundle", str(folder), "--layers", ",".join(str(i) for i in sorted(set(chosen))),
+                       "--lora", str(lora_file("person-remover", comfy=True)), "--steps", str(steps),
+                       "--seed", str(number(params, "seed", 904234, int))]
+            return command, env, [str(folder / "atlas.mp4"), str(folder / "layers.json")]
+        edits = params.get("edits")
+        if not isinstance(edits, dict):
+            raise HTTPException(400, "edits is an object")
+        path = folder / f"edits-{job_id}.json"
+        path.write_text(json.dumps(edits))
+        target = home / "renders" / f"{job_id}.mp4"
+        command = [python, script, "render", "--bundle", str(folder), "--edits", str(path), "-o", str(target)]
+        outputs = [str(target)]
+        if params.get("resolve"):
+            pack_zip = home / "renders" / f"{job_id}-resolve.zip"
+            command += ["--resolve", str(pack_zip)]
+            outputs.append(str(pack_zip))
+        return command, env, outputs
+
+    def title(kind: str, params: dict) -> str:
+        if kind == "layers":
+            words = ", ".join((w.get("word") if isinstance(w, dict) else str(w)) for w in (params.get("words") or [])[:3])
+            name = Path(str(params.get("video") or "")).name
+            return f"Layer Lab: {words} in {name}" if name else "Layer Lab"
+        return {"layers-clean": "Layer Lab: background drawn again", "layers-render": "Layer Lab: final"}[kind]
+
+    def source_of(kind: str, params: dict) -> str | None:
+        try:
+            if kind == "layers":
+                return relative(inside(params["video"])) if params.get("video") else None
+            folder = bundle_of(params.get("bundle"))
+            info = json.loads((folder / "layers.json").read_text())
+            return relative(Path(info["video"])) if info.get("video") else None
+        except (HTTPException, KeyError, OSError, ValueError):
+            return None
+
+    def guess(kind: str, params: dict) -> int | None:
+        try:
+            if kind == "layers":
+                short = size_of(inside(params["video"]))
+                return band(short, FIND_S) + 15 * max(0, len(params.get("words") or []) - 2)
+            folder = bundle_of(params.get("bundle"))
+            short = min(json.loads((folder / "layers.json").read_text())["size"])
+            if kind == "layers-clean":
+                frames = json.loads((folder / "layers.json").read_text())["frames"]
+                return band(short, CLEAN_WINDOW_S) * (math.ceil((frames + 8) / 21) + 1)     # the windows and the clean first frame
+            return band(short, RENDER_S) * (6 if kind == "layers-render" and params.get("resolve") else 1)
+        except (HTTPException, KeyError, OSError, ValueError, TypeError):
+            return None
+
+    return router, build, title, source_of, guess

@@ -123,6 +123,10 @@ repository at a pinned commit when the Studio is installed; none of their code i
   the Sharp size. **MiniMax H3**'s fl2va transformer for bf16.
 - **Layer Lab:** the way of working and its engine are [Layer Lab](https://github.com/joshdaws/layer-lab) by **Josh Daws**
   (MIT). It tracks with SAM 3.1 (Meta) and renders with Viggle Remake on MiniMax H3.
+- **Layers:** **SAM 3.1** from Meta finds and follows each layer (SAM License) and **Depth Anything 3** by **ByteDance
+  Seed** (Apache-2.0) measures the depth, both as Comfy-Org repackaged them and on ComfyUI's own nodes; removing a layer
+  draws the background again with **Akatz Labs**' H3 Relay and Person Remover LoRA on **MiniMax H3**. The idea of
+  editing a generated clip as layers is **Higgsfield**'s Miracle; the code is this pack's own.
 
 ## The Motion Previs tab: Sam Wasserman's Motion Previs Studio
 

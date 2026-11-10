@@ -1,0 +1,545 @@
+"""Layers' arithmetic, shared by the job (spark/spark_layers.py) and the server (app/layers.py): what is worked out once
+from the found layers (each layer's main colour, how it moves, a quick clean plate), the preview atlas the browser
+plays, planar tracking of a sign, and the final render. The final render does exactly what the browser's shader does
+(app/static/layers.js), at the clip's full size: the same colour arithmetic, the same depth effects with the same taps,
+the same text and sign placement (the browser's own text pictures are what is placed).
+
+Coordinates: pixels of the clip at its full size, origin top left. Nearness: 0 far, 1 near (depth's inverse, one
+scale for the whole clip)."""
+
+from __future__ import annotations
+
+import json
+import math
+import subprocess
+from pathlib import Path
+
+import numpy as np
+
+FPS = 24
+TILE_MOST = 960          # the preview atlas: each tile at most this wide
+COLS_MOST = 4            # and at most four tiles a row (3840 wide, inside every browser's decoder)
+HUE_TOLERANCE = 40.0     # "only its main colour": hues within this many degrees of the layer's own
+# a 16-tap Poisson disk (unit radius): the defocus samples, the same in layers.js
+TAPS = [(-0.613392, 0.617481), (0.170019, -0.040254), (-0.299417, 0.791925), (0.645680, 0.493210),
+        (-0.651784, 0.717887), (0.421003, 0.027070), (-0.817194, -0.271096), (-0.705374, -0.668203),
+        (0.977050, -0.108615), (0.063326, 0.142369), (0.203528, 0.214331), (-0.667531, 0.326090),
+        (-0.098422, -0.295755), (-0.885922, 0.215369), (0.566637, 0.605213), (0.039766, -0.396100)]
+DEFOCUS_MOST = 0.014     # the largest blur radius, as a share of the picture's width
+WARM = (0.22, 0.08, -0.12)
+
+
+# --------------------------------------------------------------------------------------------------- reading, writing
+def ffmpeg() -> str:
+    import shutil
+
+    return shutil.which("ffmpeg") or "ffmpeg"
+
+
+def read_video(path: Path | str, width: int, height: int, pix: str = "rgb24", vf: str = "") -> np.ndarray:
+    channels = {"rgb24": 3, "gray": 1, "gray16le": 1}[pix]
+    dtype = np.uint16 if pix == "gray16le" else np.uint8
+    command = [ffmpeg(), "-v", "error", "-i", str(path)] + (["-vf", vf] if vf else []) + ["-f", "rawvideo", "-pix_fmt", pix, "pipe:1"]
+    raw = subprocess.run(command, capture_output=True, check=True).stdout
+    frames = np.frombuffer(raw, dtype).reshape(-1, height, width, channels)
+    return frames[..., 0] if channels == 1 else frames
+
+
+def write_video(frames, path: Path | str, width: int, height: int, pix: str = "rgb24", codec: list | None = None, fps: int = FPS,
+                audio: str | None = None) -> None:
+    """frames: an iterable of uint8 (or uint16 for gray16le) arrays, or one array. Lossless FFV1 by default."""
+
+    codec = codec or ["-c:v", "ffv1", "-level", "3"]
+    command = [ffmpeg(), "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", pix, "-s", f"{width}x{height}", "-r", str(fps), "-i", "pipe:0"]
+    if audio:
+        command += ["-i", audio, "-map", "0:v:0", "-map", "1:a:0?", "-c:a", "aac", "-b:a", "256k", "-shortest"]
+    command += codec + [str(path)]
+    process = subprocess.Popen(command, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        for frame in (frames if not isinstance(frames, np.ndarray) else [frames]):
+            process.stdin.write(np.ascontiguousarray(frame).tobytes())
+        process.stdin.close()
+    except BrokenPipeError:
+        pass
+    error = process.stderr.read().decode(errors="replace")
+    if process.wait() != 0:
+        raise RuntimeError(f"ffmpeg could not write {path}: {error[-400:]}")
+
+
+# BT.709, said in the file: a browser converts an untagged clip with whichever matrix it guesses, and the preview would
+# not be the colours the final is rendered from
+BT709 = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
+H264_WEB = ["-vf", "scale=out_color_matrix=bt709:out_range=tv", "-c:v", "libx264", "-preset", "medium", "-crf", "14",
+            "-pix_fmt", "yuv420p", *BT709, "-movflags", "+faststart"]
+
+
+# ------------------------------------------------------------------------------------------------- what a layer is
+PAINT_MOST = 1.6                      # a painted layer's brightest shade, against the layer's own light
+PAINT_LEAVE = (2.2, 3.5)              # what is this much brighter than the layer keeps its own colour: a highlight, or sky seen through rotor blades
+
+
+def hue_of(rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """h (degrees), s, v of uint8 or float 0..1 RGB, the same formula as the shader's."""
+
+    c = rgb.astype(np.float32) / (255.0 if rgb.dtype == np.uint8 else 1.0)
+    r, g, b = c[..., 0], c[..., 1], c[..., 2]
+    mx, mn = c.max(-1), c.min(-1)
+    d = mx - mn
+    safe = np.where(d > 1e-6, d, 1.0)
+    h = np.where(mx == r, np.mod((g - b) / safe, 6.0), np.where(mx == g, (b - r) / safe + 2.0, (r - g) / safe + 4.0))
+    h = np.where(d > 1e-6, h * 60.0, 0.0)
+    s = np.where(mx > 1e-6, d / np.where(mx > 1e-6, mx, 1.0), 0.0)
+    return h, s, mx
+
+
+def main_hue(frames: np.ndarray, matte: np.ndarray, step: int = 4) -> tuple[float, float]:
+    """The layer's main colour: the peak of a hue histogram over its coloured points (saturation above 0.18, weighted
+    by saturation and the matte), every `step`th frame. Returns (hue in degrees, share of its points that are that
+    colour); (0, 0) for a grey layer."""
+
+    picked = frames[::step]
+    weight = matte[::step].astype(np.float32) / 255.0
+    h, s, v = hue_of(picked)
+    use = (weight > 0.5) & (s > 0.18) & (v > 0.12)
+    if use.sum() < 50:
+        return 0.0, 0.0
+    bins = np.histogram(h[use], bins=72, range=(0, 360), weights=(s * weight)[use])[0]
+    smooth = 2 * bins + np.roll(bins, 1) + np.roll(bins, -1)
+    centre = (int(smooth.argmax()) + 0.5) * 5.0
+    # the hues near the peak, averaged round the circle with their weights: the peak to a degree, not a 5 degree bin
+    off = (h[use] - centre + 180.0) % 360.0 - 180.0
+    close = np.abs(off) <= 10.0
+    w = (s * weight)[use][close]
+    hue = float((centre + (off[close] * w).sum() / max(w.sum(), 1e-6)) % 360.0)
+    near = np.minimum(np.abs(h[use] - hue), 360 - np.abs(h[use] - hue)) < HUE_TOLERANCE
+    return round(hue, 1), round(float(near.mean()), 3)
+
+
+def luminance(frames: np.ndarray) -> np.ndarray:
+    c = frames.astype(np.float32) / 255.0
+    return 0.299 * c[..., 0] + 0.587 * c[..., 1] + 0.114 * c[..., 2]
+
+
+def layer_light(frames: np.ndarray, matte: np.ndarray) -> list[float]:
+    """Each frame's mean luminance inside the layer: what tracked text is shaded against."""
+
+    out = []
+    lum = luminance(frames)
+    for i in range(len(frames)):
+        w = matte[i].astype(np.float32) / 255.0
+        total = w.sum()
+        out.append(round(float((lum[i] * w).sum() / total), 4) if total > 10 else None)
+    filled = [x for x in out if x is not None]
+    fallback = float(np.median(filled)) if filled else 0.5
+    return [x if x is not None else round(fallback, 4) for x in out]
+
+
+def follow(frames: np.ndarray, matte: np.ndarray, start: int) -> list[list[float]]:
+    """How the layer moves: for each frame, the similarity (a, b, tx, ty) that takes points of frame `start` to that
+    frame (x' = a x - b y + tx, y' = b x + a y + ty). Points inside the layer are followed from frame to frame (Lucas
+    and Kanade's optical flow), and each step's similarity is fitted to them with RANSAC; where too few points hold, the
+    layer's own centre and size carry the step instead."""
+
+    import cv2
+
+    N = len(frames)
+    gray = [cv2.cvtColor(f, cv2.COLOR_RGB2GRAY) for f in frames]
+    same = [1.0, 0.0, 0.0, 0.0]
+    out = [None] * N
+    out[start] = same
+
+    def centre(i):
+        m = matte[i] > 127
+        if m.sum() < 30:
+            return None
+        ys, xs = np.nonzero(m)
+        return float(xs.mean()), float(ys.mean()), math.sqrt(float(m.sum()))
+
+    def step(i, j):
+        """The similarity from frame i to frame j (neighbours)."""
+        inside = cv2.erode((matte[i] > 127).astype(np.uint8), np.ones((5, 5), np.uint8))
+        points = cv2.goodFeaturesToTrack(gray[i], 300, 0.01, 6, mask=inside) if inside.any() else None
+        if points is not None and len(points) >= 8:
+            moved, ok, _ = cv2.calcOpticalFlowPyrLK(gray[i], gray[j], points, None, winSize=(21, 21), maxLevel=3)
+            back, ok2, _ = cv2.calcOpticalFlowPyrLK(gray[j], gray[i], moved, None, winSize=(21, 21), maxLevel=3)
+            good = (ok[:, 0] == 1) & (ok2[:, 0] == 1) & (np.linalg.norm(back - points, axis=2)[:, 0] < 1.0)
+            if good.sum() >= 6:
+                m, _ = cv2.estimateAffinePartial2D(points[good], moved[good], method=cv2.RANSAC, ransacReprojThreshold=2.0)
+                if m is not None:
+                    return [float(m[0, 0]), float(m[1, 0]), float(m[0, 2]), float(m[1, 2])]
+        a, b = centre(i), centre(j)
+        if a is None or b is None:
+            return same
+        k = b[2] / a[2] if a[2] > 0 else 1.0
+        return [k, 0.0, b[0] - k * a[0], b[1] - k * a[1]]
+
+    def compose(s, t):
+        """t after s."""
+        a1, b1, x1, y1 = s
+        a2, b2, x2, y2 = t
+        return [a2 * a1 - b2 * b1, b2 * a1 + a2 * b1, a2 * x1 - b2 * y1 + x2, b2 * x1 + a2 * y1 + y2]
+
+    for i in range(start, N - 1):
+        out[i + 1] = compose(out[i], step(i, i + 1))
+    for i in range(start, 0, -1):
+        out[i - 1] = compose(out[i], step(i, i - 1))
+    return [[round(v, 5) for v in t] for t in out]
+
+
+def first_seen(matte: np.ndarray) -> int | None:
+    seen = np.nonzero((matte > 127).reshape(len(matte), -1).sum(1) > 30)[0]
+    return int(seen[0]) if len(seen) else None
+
+
+def placement(matte: np.ndarray, frame: int) -> dict:
+    """Where text sits on a layer at first: across its middle, 60 % of its width, a quarter as tall."""
+
+    ys, xs = np.nonzero(matte[frame] > 127)
+    x0, x1, y0, y1 = xs.min(), xs.max(), ys.min(), ys.max()
+    w = 0.6 * (x1 - x0 + 1)
+    return {"x": round(float(xs.mean()), 1), "y": round(float(y0 + 0.5 * (y1 - y0)), 1), "w": round(float(w), 1), "h": round(float(w / 4), 1)}
+
+
+# --------------------------------------------------------------------------------------------- the quick clean plate
+def quick_plate(frames: np.ndarray, union: np.ndarray, reach: int = 24) -> np.ndarray:
+    """A clean plate without a model, the way a browser editor would make one: each hidden point takes the nearest
+    frame (within `reach`) where the same point is not covered, when the camera holds still; what no frame shows is
+    filled in from its edges (OpenCV's Telea inpainting). A moving camera gets the inpainting alone."""
+
+    import cv2
+
+    N, H, W = union.shape
+    covered = np.stack([cv2.dilate((u > 64).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0 for u in union])
+    step = max(1, min(H, W) // 90)
+    small = luminance(frames[:, ::step, ::step])
+    open_ = ~covered[:, ::step, ::step]
+    moves = []
+    for i in range(1, N):
+        both = open_[i] & open_[i - 1]
+        if both.sum() >= 20:
+            moves.append(float(np.abs(small[i][both] - small[i - 1][both]).mean()))
+    still = bool(moves) and float(np.median(moves)) < 0.02
+    out = frames.copy()
+    for t in range(N):
+        hole = covered[t].copy()
+        if not hole.any():
+            continue
+        if still:
+            for d in range(1, reach + 1):
+                for u in (t - d, t + d):
+                    if 0 <= u < N:
+                        take = hole & ~covered[u]
+                        if take.any():
+                            out[t][take] = frames[u][take]
+                            hole &= ~take
+                if not hole.any():
+                    break
+        if hole.any():
+            scale = max(1, W // 480)          # a fill from the edges is soft anyway: worked out at about 480 wide
+            small_f = cv2.resize(out[t], (W // scale, H // scale), interpolation=cv2.INTER_AREA)
+            small_h = cv2.resize(hole.astype(np.uint8) * 255, (W // scale, H // scale), interpolation=cv2.INTER_NEAREST)
+            filled = cv2.inpaint(small_f, small_h, 5, cv2.INPAINT_TELEA)
+            filled = cv2.resize(filled, (W, H), interpolation=cv2.INTER_LINEAR)
+            out[t][hole] = filled[hole]
+    return out
+
+
+# ------------------------------------------------------------------------------------------------------ the atlas
+def tile_size(width: int, height: int) -> tuple[int, int]:
+    w = min(width, TILE_MOST)
+    w -= w % 2
+    h = int(round(height * w / width))
+    return w, h - h % 2
+
+
+def atlas_layout(count: int, width: int, height: int) -> dict:
+    tw, th = tile_size(width, height)
+    cols = min(COLS_MOST, count)
+    rows = math.ceil(count / cols)
+    return {"tile": [tw, th], "cols": cols, "rows": rows, "size": [tw * cols, th * rows]}
+
+
+def write_atlas(path: Path, source: np.ndarray, near: np.ndarray, plate: np.ndarray, mattes: list[np.ndarray]) -> dict:
+    """The preview the browser plays: one video whose frames are tiles side by side, so every pass stays on the same
+    frame: the clip, its nearness, the clean plate, then one matte a layer."""
+
+    import cv2
+
+    N, H, W = source.shape[:3]
+    layout = atlas_layout(3 + len(mattes), W, H)
+    tw, th = layout["tile"]
+    cols = layout["cols"]
+
+    def frames():
+        for t in range(N):
+            canvas = np.zeros((layout["size"][1], layout["size"][0], 3), np.uint8)
+            tiles = [source[t], np.repeat((near[t].astype(np.float32) * 255).clip(0, 255).astype(np.uint8)[..., None], 3, -1), plate[t]]
+            tiles += [np.repeat(m[t][..., None], 3, -1) for m in mattes]
+            for k, tile in enumerate(tiles):
+                r, c = divmod(k, cols)
+                canvas[r * th:(r + 1) * th, c * tw:(c + 1) * tw] = cv2.resize(tile, (tw, th), interpolation=cv2.INTER_AREA)
+            yield canvas
+
+    write_video(frames(), path, layout["size"][0], layout["size"][1], codec=H264_WEB)
+    layout["order"] = ["source", "near", "plate"] + [f"matte_{i}" for i in range(len(mattes))]
+    return layout
+
+
+# ------------------------------------------------------------------------------------------------------ a sign
+def track_plane(frames: np.ndarray, frame: int, corners: list) -> list:
+    """Four corners of a flat surface (a sign, a screen, a wall) on frame `frame`, followed through the clip: points
+    inside the four corners are followed from frame to frame and a homography fitted to them with RANSAC carries the
+    corners on. Returns the corners on every frame ([[x, y] x 4] a frame)."""
+
+    import cv2
+
+    N = len(frames)
+    gray = [cv2.cvtColor(f, cv2.COLOR_RGB2GRAY) for f in frames]
+    H, W = gray[0].shape
+    out = [None] * N
+    out[frame] = np.array(corners, np.float32)
+
+    def step(i, j, quad):
+        region = np.zeros((H, W), np.uint8)
+        centre = quad.mean(0)
+        grown = centre + (quad - centre) * 1.15
+        cv2.fillConvexPoly(region, grown.round().astype(np.int32), 1)
+        points = cv2.goodFeaturesToTrack(gray[i], 400, 0.005, 5, mask=region)
+        if points is None or len(points) < 8:
+            return quad
+        moved, ok, _ = cv2.calcOpticalFlowPyrLK(gray[i], gray[j], points, None, winSize=(21, 21), maxLevel=3)
+        back, ok2, _ = cv2.calcOpticalFlowPyrLK(gray[j], gray[i], moved, None, winSize=(21, 21), maxLevel=3)
+        good = (ok[:, 0] == 1) & (ok2[:, 0] == 1) & (np.linalg.norm(back - points, axis=2)[:, 0] < 1.0)
+        if good.sum() < 8:
+            return quad
+        h, _ = cv2.findHomography(points[good], moved[good], cv2.RANSAC, 2.0)
+        if h is None:
+            return quad
+        return cv2.perspectiveTransform(quad[None], h)[0]
+
+    for i in range(frame, N - 1):
+        out[i + 1] = step(i, i + 1, out[i])
+    for i in range(frame, 0, -1):
+        out[i - 1] = step(i, i - 1, out[i])
+    return [[[round(float(x), 2), round(float(y), 2)] for x, y in q] for q in out]
+
+
+def homography_to_unit(quad) -> np.ndarray:
+    """The 3x3 matrix that takes a picture point to the unit square of the sign (0..1 across, 0..1 down), so the sign's
+    own picture is sampled where it lands."""
+
+    import cv2
+
+    return cv2.getPerspectiveTransform(np.array(quad, np.float32), np.array([[0, 0], [1, 0], [1, 1], [0, 1]], np.float32))
+
+
+# ------------------------------------------------------------------------------------------------------ the render
+def decode_png(data: str) -> np.ndarray:
+    """A data URL or a path of a PNG -> float RGBA [h, w, 4] in 0..1 (straight alpha)."""
+
+    import base64
+    import io
+
+    from PIL import Image
+
+    if data.startswith("data:"):
+        raw = base64.b64decode(data.split(",", 1)[1])
+        picture = Image.open(io.BytesIO(raw))
+    else:
+        picture = Image.open(data)
+    return np.asarray(picture.convert("RGBA")).astype(np.float32) / 255.0
+
+
+class Renderer:
+    """The browser's shader at full size, on the GPU when there is one (torch), a frame at a time."""
+
+    def __init__(self, info: dict, edits: dict, device: str | None = None):
+        import torch
+
+        self.torch = torch
+        self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
+        self.info, self.edits = info, edits
+        self.W, self.H = info["size"]
+        self.layers = edits.get("layers") or []
+        self.text = {}
+        for i, layer in enumerate(self.layers):
+            text = layer.get("text") or {}
+            if text.get("png"):
+                self.text[i] = torch.from_numpy(decode_png(text["png"])).to(self.device).permute(2, 0, 1)[None]
+        self.signs = []
+        for sign in edits.get("signs") or []:
+            if sign.get("png") and sign.get("corners"):
+                picture = torch.from_numpy(decode_png(sign["png"])).to(self.device).permute(2, 0, 1)[None]
+                self.signs.append((picture, [homography_to_unit(q) for q in sign["corners"]], float(sign.get("opacity", 1))))
+        ys, xs = torch.meshgrid(torch.arange(self.H, device=self.device, dtype=torch.float32) + 0.5,
+                                torch.arange(self.W, device=self.device, dtype=torch.float32) + 0.5, indexing="ij")
+        self.xs, self.ys = xs, ys
+
+    def sample(self, picture, u, v, padding: str = "zeros"):
+        """picture [1, C, h, w] at unit coordinates u, v ([H, W]) with bilinear filtering; outside -> 0 (or, with
+        padding "border", the nearest edge, as the browser's clamped texture reads)."""
+
+        torch = self.torch
+        grid = torch.stack([u * 2 - 1, v * 2 - 1], -1)[None]
+        return torch.nn.functional.grid_sample(picture, grid, mode="bilinear", padding_mode=padding, align_corners=False)[0]
+
+    def frame(self, t: int, source, plate, mattes, near, overlay: bool = False):
+        """source, plate: float [3, H, W] in 0..1; mattes: float [L, H, W]; near: float [H, W]. Returns [3, H, W];
+        with `overlay`, also the text and signs alone ([3, H, W] colour, [H, W] alpha, straight)."""
+
+        torch = self.torch
+        out = source.clone()
+        ov_c, ov_a = torch.zeros_like(source), torch.zeros_like(near)
+        hues = self.info.get("hues") or []
+        # what a hidden layer takes away never takes a layer that is shown with it (the woman stays when the
+        # pedestrians, her among them, are hidden)
+        shown = [i for i, layer in enumerate(self.layers[:mattes.shape[0]]) if layer.get("show", True)]
+        keep = mattes[shown].amax(0) if shown else torch.zeros_like(near)
+        for i, layer in enumerate(self.layers):
+            if i >= mattes.shape[0]:
+                break
+            a = mattes[i]
+            if not layer.get("show", True):
+                a = a * (1 - keep)
+                out = out * (1 - a) + plate * a
+                continue
+            paint = hex_colour(layer.get("paint"))
+            if paint is not None:  # the layer in one colour, its own light and shade kept: anything takes it, white and black too
+                colour = torch.tensor(paint, dtype=out.dtype, device=out.device)[:, None, None]
+                ratio = (0.299 * out[0] + 0.587 * out[1] + 0.114 * out[2]) / max(self.info["layers"][i]["light"][t], 0.05)
+                changed = (colour * ratio.clamp(0, PAINT_MOST)).clamp(0, 1)
+                weight = (a * (1 - smoothstep(torch, PAINT_LEAVE[0], PAINT_LEAVE[1], ratio)))[None]
+                out = out * (1 - weight) + changed * weight
+            hue, sat = float(layer.get("hue", 0)), float(layer.get("sat", 1))
+            if hue != 0 or sat != 1:
+                h, s, v = rgb_to_hsv(torch, out)
+                weight = a
+                shares = [l.get("hue_share", 1) for l in self.info.get("layers") or []]
+                if layer.get("main_only") and i < len(hues) and (shares[i] if i < len(shares) else 1):
+                    d = torch.abs(h - hues[i])
+                    d = torch.minimum(d, 360 - d)
+                    weight = weight * (1 - smoothstep(torch, HUE_TOLERANCE * 0.5, HUE_TOLERANCE, d)) * smoothstep(torch, 0.06, 0.18, s)
+                changed = hsv_to_rgb(torch, torch.remainder(h + hue, 360.0), (s * sat).clamp(0, 1), v)
+                out = out * (1 - weight) + changed * weight
+            text = layer.get("text") or {}
+            if i in self.text:
+                ta, tb, tx, ty = self.info["layers"][i]["follow"][t]
+                # the point in the layer's own first frame that lands here: the similarity's inverse
+                px, py = self.xs - tx, self.ys - ty
+                k = ta * ta + tb * tb
+                qx, qy = (ta * px + tb * py) / k, (-tb * px + ta * py) / k
+                u = (qx - float(text["x"])) / float(text["w"]) + 0.5
+                v = (qy - float(text["y"])) / float(text["h"]) + 0.5
+                picture = self.sample(self.text[i], u, v)
+                light = self.info["layers"][i]["light"][t]
+                lum = 0.299 * out[0] + 0.587 * out[1] + 0.114 * out[2]
+                shade = (lum / max(light, 0.05)).clamp(0.35, 1.5)
+                alpha = picture[3] * a * float(text.get("opacity", 1))
+                out = out * (1 - alpha) + picture[:3] * shade * alpha
+                ov_c, ov_a = ov_c * (1 - alpha) + picture[:3] * shade * alpha, ov_a * (1 - alpha) + alpha
+        for picture, homographies, opacity in self.signs:
+            m = torch.tensor(homographies[t], dtype=torch.float32, device=self.device)
+            w = m[2, 0] * self.xs + m[2, 1] * self.ys + m[2, 2]
+            u = (m[0, 0] * self.xs + m[0, 1] * self.ys + m[0, 2]) / w
+            v = (m[1, 0] * self.xs + m[1, 1] * self.ys + m[1, 2]) / w
+            sample = self.sample(picture, u, v)
+            alpha = sample[3] * opacity
+            out = out * (1 - alpha) + sample[:3] * alpha
+            ov_c, ov_a = ov_c * (1 - alpha) + sample[:3] * alpha, ov_a * (1 - alpha) + alpha
+        if overlay:
+            return self.depth(out, near), (ov_c / ov_a.clamp(min=1e-4)).clamp(0, 1), ov_a.clamp(0, 1)
+        return self.depth(out, near)
+
+    def depth(self, picture, near):
+        torch = self.torch
+        d = self.edits.get("depth") or {}
+        if d.get("show"):
+            return near[None].expand(3, -1, -1).clone()
+        out = picture
+        defocus = float(d.get("defocus", 0)) / 100
+        if defocus > 0:
+            focus = float(d.get("focus", self.info.get("focus", 0.7)))
+            coc = ((near - focus).abs() * 2.5).clamp(0, 1)
+            radius = defocus * DEFOCUS_MOST * coc                       # share of the width
+            u0, v0 = self.xs / self.W, self.ys / self.H
+            total = picture.clone()
+            weight = torch.ones_like(near)
+            stack = torch.cat([picture, coc[None]], 0)[None]
+            for ox, oy in TAPS:
+                u = u0 + ox * radius
+                v = v0 + oy * radius * self.W / self.H
+                tap = self.sample(stack, u, v, "border")
+                # a tap counts where its own blur reaches this point: a sharp subject does not smear onto the background
+                dist = math.hypot(ox, oy) * radius
+                w = ((tap[3] * defocus * DEFOCUS_MOST) / (dist + 1e-4)).clamp(0, 1)
+                total = total + tap[:3] * w
+                weight = weight + w
+            out = total / weight
+        fog = float(d.get("fog", 0)) / 100
+        if fog > 0:
+            colour = torch.tensor(d.get("fog_color") or [0.62, 0.66, 0.72], dtype=torch.float32, device=self.device)[:, None, None]
+            f = fog * 0.9 * (1 - near).clamp(0, 1) ** 1.5
+            out = out * (1 - f) + colour * f
+        warm = float(d.get("warm", 0)) / 100
+        if warm > 0:
+            k = warm * near.clamp(0, 1) ** 1.2
+            tint = torch.tensor(WARM, dtype=torch.float32, device=self.device)[:, None, None]
+            out = out * (1 + k * tint) + k * 0.03
+        return out.clamp(0, 1)
+
+
+def smoothstep(torch, e0, e1, x):
+    t = ((x - e0) / (e1 - e0)).clamp(0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def rgb_to_hsv(torch, c):
+    r, g, b = c[0], c[1], c[2]
+    mx, _ = c.max(0)
+    mn, _ = c.min(0)
+    d = mx - mn
+    safe = torch.where(d > 1e-6, d, torch.ones_like(d))
+    h = torch.where(mx == r, torch.remainder((g - b) / safe, 6.0), torch.where(mx == g, (b - r) / safe + 2.0, (r - g) / safe + 4.0))
+    h = torch.where(d > 1e-6, h * 60.0, torch.zeros_like(h))
+    s = torch.where(mx > 1e-6, d / torch.where(mx > 1e-6, mx, torch.ones_like(mx)), torch.zeros_like(mx))
+    return h, s, mx
+
+
+def hsv_to_rgb(torch, h, s, v):
+    def f(n):
+        k = torch.remainder(n + h / 60.0, 6.0)
+        return v - v * s * torch.clamp(torch.minimum(torch.minimum(k, 4 - k), torch.ones_like(k)), min=0)
+    return torch.stack([f(5.0), f(3.0), f(1.0)])
+
+
+def hex_colour(value) -> tuple[float, float, float] | None:
+    """#rrggbb as three numbers from 0 to 1; None for anything else."""
+
+    if not isinstance(value, str) or len(value) != 7 or value[0] != "#":
+        return None
+    try:
+        return int(value[1:3], 16) / 255, int(value[3:5], 16) / 255, int(value[5:7], 16) / 255
+    except ValueError:
+        return None
+
+
+def edits_summary(edits: dict) -> str:
+    parts = []
+    for i, layer in enumerate(edits.get("layers") or []):
+        if not layer.get("show", True):
+            parts.append(f"layer {i} hidden")
+        elif layer.get("paint") or layer.get("hue") or layer.get("sat", 1) != 1:
+            parts.append(f"layer {i} recoloured")
+        if (layer.get("text") or {}).get("png"):
+            parts.append(f"text on layer {i}")
+    d = edits.get("depth") or {}
+    for key in ("fog", "defocus", "warm"):
+        if float(d.get(key, 0)):
+            parts.append(f"{key} {d[key]}")
+    if edits.get("signs"):
+        parts.append(f"{len(edits['signs'])} sign(s)")
+    return ", ".join(parts) or "no edits"
+
+
+def dumps(data) -> str:
+    return json.dumps(data, separators=(",", ":"))

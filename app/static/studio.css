@@ -1095,4 +1095,12 @@ button.appick-t:hover { border-color:var(--amber-muted); }
 .ll-head { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; } .ll-head b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 button.ll-del { color:var(--red); }
 .ll-jobs:empty { display:none; }
+.ll-modes { margin-top:12px; }
+.ly-swatches { display:flex; flex-wrap:wrap; align-items:center; gap:5px; margin:4px 0 8px; }
+.ly-swatch { width:22px; height:22px; min-height:0; min-width:0; padding:0; border-radius:50%; border:1px solid var(--line3); box-shadow:none; }
+.ly-swatch.on { box-shadow:0 0 0 2px var(--raise2),0 0 0 4px var(--text); }
+.ly-swatches input[type=color] { width:26px; height:26px; min-height:0; padding:0; border:1px solid var(--line3); border-radius:var(--r1); background:none; cursor:pointer; }
+.ly-off { min-height:24px; padding:1px 9px; font-size:13px; }
+.ly-side { max-height:640px; overflow:auto; min-width:0; padding-right:4px; }
+.ll-bar input[type=range] { flex:1; min-width:80px; }
 @media (max-width:860px) { .ll-wrap { grid-template-columns:1fr; } }

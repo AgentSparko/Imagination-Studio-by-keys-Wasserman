@@ -1674,14 +1674,14 @@ def job_fit(job: dict, room: int | None = None) -> dict | None:
     return {"fits": bool(said.get("fits")), "need_mb": need, "available_mb": have, "floor_mb": said.get("floor_mb") or floor}
 
 
-GOVERNED_KINDS = ("video", "studio", "long")  # with swap.KINDS and remake.KINDS: the jobs that start the H3 renderer
+GOVERNED_KINDS = ("video", "studio", "long")  # with swap.KINDS, remake.KINDS and layers.KINDS: the jobs that start the renderer
 
 
 def governed_start(kind: str) -> bool:
     """Whether this job starts the studio's ComfyUI under a workload governor (SPARK_GOVERNOR): a job that starts the H3
     renderer while it is not running. A running renderer holds its reservation already; Bolt may stay beside it."""
 
-    if not os.environ.get("SPARK_GOVERNOR") or kind not in GOVERNED_KINDS + swap.KINDS + remake.KINDS + layerlab.KINDS:
+    if not os.environ.get("SPARK_GOVERNOR") or kind not in GOVERNED_KINDS + swap.KINDS + remake.KINDS + layerlab.KINDS + layers.KINDS:
         return False
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{os.environ.get('SPARK_COMFY_PORT', '8191')}/system_stats", timeout=1):
@@ -1865,6 +1865,8 @@ def build(kind: str, params: dict, job_id: str, room: bool = True) -> tuple[list
         return remake_build(kind, params, job_id)
     if kind in layerlab.KINDS:  # Layer Lab, a Library action on a clip (layerlab.py: spark/spark_layerlab.py)
         return layerlab_build(kind, params, job_id)
+    if kind in layers.KINDS:  # Layers, a Library action on a clip (layers.py: spark/spark_layers.py)
+        return layers_build(kind, params, job_id)
     if kind in sound.KINDS:  # a sound effect or a clip's foley (sound.py)
         return sound_build(kind, params, job_id)
     if kind in train.KINDS:  # a LoRA trained on this Spark (train.py: spark/train_lora.py)
@@ -3055,7 +3057,7 @@ def queue_job(body: dict) -> dict:
     if body.get("title") is not None and not isinstance(body.get("title"), str):
         raise HTTPException(400, "title is text")
     params = dict(body.get("params") or {})
-    if kind not in ("scout", "video", "studio", "export", "long", "edit") + actions.KINDS + swap.KINDS + remake.KINDS + layerlab.KINDS + sound.KINDS + finish.KINDS + graphics.KINDS:
+    if kind not in ("scout", "video", "studio", "export", "long", "edit") + actions.KINDS + swap.KINDS + remake.KINDS + layerlab.KINDS + layers.KINDS + sound.KINDS + finish.KINDS + graphics.KINDS:
         raise HTTPException(400, "unknown job kind")
     if WINCUDA and windows_cuda.unsupported(kind):  # refused when queued, with the reason: never sent to WSL or bash
         raise HTTPException(501, windows_cuda.unsupported(kind))
@@ -3068,7 +3070,7 @@ def queue_job(body: dict) -> dict:
             raise HTTPException(400, f"a long video is over {LONGEST} seconds and at most {max(LONG) // 60} minutes")
         pieces = plan(total, int(params.get("segment_seconds", LONGEST)))
         build("video", {**params, "seconds": pieces[0], "output": None}, "check")
-    if kind not in ("export", "edit", "foley") + actions.KINDS + swap.KINDS + remake.KINDS + layerlab.KINDS + finish.KINDS + graphics.KINDS and not (params.get("prompt") or "").strip():
+    if kind not in ("export", "edit", "foley") + actions.KINDS + swap.KINDS + remake.KINDS + layerlab.KINDS + layers.KINDS + finish.KINDS + graphics.KINDS and not (params.get("prompt") or "").strip():
         raise HTTPException(400, "a prompt is needed")
     if kind != "video" and params.get("references"):
         raise HTTPException(400, "reference pictures are for single clips")
@@ -3124,10 +3126,12 @@ def queue_job(body: dict) -> dict:
         body = {**body, "title": remake_title(params)}
     if kind in layerlab.KINDS and not body.get("title"):
         body = {**body, "title": layerlab_title(params)}
+    if kind in layers.KINDS and not body.get("title"):
+        body = {**body, "title": layers_title(kind, params)}
     job = {"id": job_id, "kind": kind, "status": "queued", "title": body.get("title") or (action_title(kind, params) if kind in actions.KINDS else sound_title(kind, params) if kind in sound.KINDS else kind), "params": params,
-           "source": action_source(kind, params) if kind in actions.KINDS else swap_source(params) if kind in swap.KINDS else remake_source(params) if kind in remake.KINDS else layerlab_source(params) if kind in layerlab.KINDS else sound_source(kind, params) if kind in sound.KINDS else None,
+           "source": action_source(kind, params) if kind in actions.KINDS else swap_source(params) if kind in swap.KINDS else remake_source(params) if kind in remake.KINDS else layerlab_source(params) if kind in layerlab.KINDS else layers_source(kind, params) if kind in layers.KINDS else sound_source(kind, params) if kind in sound.KINDS else None,
            "outputs": [], "progress": None, "error": None, "log": "", "created": time.time(), "started": None,
-           "finished": None, "estimate": swap_estimate(params) if kind in swap.KINDS else remake_estimate(params) if kind in remake.KINDS else layerlab_estimate(params) if kind in layerlab.KINDS else clip_estimate(kind, params, referenced, ref_media)}
+           "finished": None, "estimate": swap_estimate(params) if kind in swap.KINDS else remake_estimate(params) if kind in remake.KINDS else layerlab_estimate(params) if kind in layerlab.KINDS else layers_estimate(kind, params) if kind in layers.KINDS else clip_estimate(kind, params, referenced, ref_media)}
     if placement is not None:
         job["placement"] = placement
     if isinstance(body.get("sender"), str) and body["sender"].strip():
@@ -4064,6 +4068,10 @@ app.include_router(remake_router)
 import layerlab  # noqa: E402  (Layer Lab: find a thing in a finished shot, make it a layer, delete or move it, a Library action, beside this file)
 layerlab_router, layerlab_build, layerlab_title, layerlab_source, layerlab_estimate, layerlab_measured, layerlab_tidy = layerlab.attach(HOME, PACK, SPARK, inside, relative, held_room)
 app.include_router(layerlab_router)
+import layers  # noqa: E402  (Layers: a clip split into layers by words, recoloured, hidden, written on, a Library action, beside this file)
+layers_router, layers_build, layers_title, layers_source, layers_estimate = layers.attach(HOME, PACK, SPARK, inside, relative, media_seconds,
+                                                                                          action_build.lora_file)
+app.include_router(layers_router)
 import sound  # noqa: E402  (sound effects and foley: Stable Audio Open and MMAudio, run locally, beside this file)
 sound_router, sound_build, sound_title, sound_source = sound.attach(HOME, PACK, SPARK, inside, relative, held_room, media_seconds)
 app.include_router(action_router)

@@ -4,13 +4,13 @@
    Library's action panel (actions.js: actOpen, ACT.open). The panel redraws only itself, so playing a result or dragging
    a layer never redraws the page. The way of working is Josh Daws's Layer Lab (MIT). */
 const LL = { state: null, path: null, shot: null, data: null, opening: false, failed: "", opened: 0, find: null, findJob: null, picks: new Set(), q: "", label: "",
-  view: { kind: "source" }, move: null, noShadow: new Set(), lockMove: true, seen: new Set(), root: null, live: null, tick: null };
+  mode: "live", view: { kind: "source" }, move: null, noShadow: new Set(), lockMove: true, seen: new Set(), root: null, live: null, tick: null };
 const SCALE_LL = [.3, 2.5];
 function llEdit(o, op, extra) { return llQueue({ op, layer: o.id, label: o.label, ...extra }); }
-async function llLoad() { try { LL.state = await api("/api/layerlab"); } catch { LL.state = { ready: false, why: "" }; } }
+async function llLoad() { try { LL.state = await api("/api/layerlab"); } catch { LL.state = { ready: false, why: "" }; } if (typeof layersLoad === "function") await layersLoad(); }
 function llButtons(m) { if (m.kind !== "video") return [];
   if (!LL.state) { LL.state = { ready: false, why: "" }; llLoad().then(() => { if (tab === "Library") render(); }); }
-  return [el("button", { class: "small", title: LL.state.ready ? "Find a thing in this shot, make it a layer, then delete it or drag it somewhere else" : LL.state.why || "Layer Lab",
+  return [el("button", { class: "small", title: LL.state.ready ? "Recolour, hide or write on the things in this shot, add depth looks and signs, or delete or move one" : LL.state.why || "Layer Lab",
     onclick: () => actOpen("layerlab", m.path) }, "Layer Lab")]; }
 const llHere = () => tab === "Library" && ACT.open && ACT.open.kind === "layerlab";
 const llFile = p => file("layerlab/" + LL.shot + "/" + p);
@@ -20,7 +20,8 @@ const llColours = () => { const s = getComputedStyle(document.documentElement); 
 async function llOpen(path) { Object.assign(LL, { path, shot: null, data: null, opening: true, failed: "", opened: Date.now() / 1000, find: null, findJob: null, q: "", label: "", view: { kind: "source" }, move: null });
   LL.picks.clear(); LL.noShadow.clear();
   try { LL.shot = (await api("/api/layerlab/shots", { video: path })).id; LL.data = await api("/api/layerlab/shots/" + LL.shot);
-    for (const j of llMine()) if (j.status === "done") LL.seen.add(j.id); }
+    for (const j of llMine()) if (j.status === "done") LL.seen.add(j.id);
+    if (LAYERS.for === path && LAYERS.words.length === 1 && !String(LAYERS.words[0].word).trim() && LL.data.objects.length) LAYERS.words = LL.data.objects.slice(0, 8).map(x => ({ word: x.label, most: 1, new: false })); }
   catch (e) { LL.failed = e.message; }
   LL.opening = false; llDraw(); }
 async function llRefresh() { try { LL.data = await api("/api/layerlab/shots/" + LL.shot); llDraw(); } catch (e) { toast(e.message); } }
@@ -101,10 +102,14 @@ function llSide() { const d = LL.data, m = d.meta, input = el("input", { value: 
     el("div", {}, el("label", {}, "Layers"), layers.length ? layers : el("div", { class: "note m-flat" }, "Find something, pick it, and make it a layer.")),
     el("div", {}, el("label", {}, "Edits"), edits.length ? edits : el("div", { class: "note m-flat" }, "Edits you render show up here and in the Library.")), LL.live); }
 function llDraw() { if (!LL.root || !llHere()) return; const st = LL.state || {}, o = ACT.open;
-  const head = el("div", { class: "seghead" }, el("b", {}, "Layer Lab"), el("span", { class: "note", style: "margin:0" }, o ? o.path.split("/").pop() : ""), el("span", { style: "flex:1" }), el("button", { class: "small", onclick: () => { ACT.open = null; render(); } }, "Close"));
-  if (LL.failed) return LL.root.replaceChildren(head, el("div", { class: "note" }, LL.failed));
-  if (!LL.data) return LL.root.replaceChildren(head, el("div", { class: "note" }, LL.opening ? "Getting the shot ready…" : st.why || ""));
-  LL.root.replaceChildren(head, el("div", { class: "ll-wrap" }, llStage(), llSide()),
+  const head = el("div", { class: "seghead" }, el("b", {}, "Layer Lab"), el("span", { class: "note", style: "margin:0" }, o ? o.path.split("/").pop() : ""), el("span", { style: "flex:1" }), el("button", { class: "small", onclick: () => { ACT.open = null; if (LAYERS.ed) LAYERS.ed.pause(); render(); } }, "Close"));
+  const modes = el("div", { class: "seg-ctl ll-modes", role: "radiogroup", "aria-label": "What to do in the shot" }, [["live", "Live edits", "Colour, hide, text, depth looks and signs, seen at once"], ["move", "Move & delete", "Take a thing out of the shot or put it somewhere else, rendered"]].map(([v, t, s]) =>
+    el("button", { type: "button", role: "radio", "aria-checked": LL.mode === v ? "true" : "false", class: LL.mode === v ? "on" : "", title: s, onclick: () => { LL.mode = v; if (v !== "live" && LAYERS.ed) LAYERS.ed.pause(); llDraw(); } }, t)));
+  const side = LL.root.querySelector(".ly-side"), kept = side ? side.scrollTop : 0;
+  if (LL.mode === "live" && o) { LL.root.replaceChildren(head, modes, layersBody(o)); const again = LL.root.querySelector(".ly-side"); if (again) again.scrollTop = kept; return; }
+  if (LL.failed) return LL.root.replaceChildren(head, modes, el("div", { class: "note" }, LL.failed));
+  if (!LL.data) return LL.root.replaceChildren(head, modes, el("div", { class: "note" }, LL.opening ? "Getting the shot ready…" : st.why || ""));
+  LL.root.replaceChildren(head, modes, el("div", { class: "ll-wrap" }, llStage(), llSide()),
     el("div", { class: "note" }, `Edits repaint the first and last frame, then re-render only what changes. The prompt is written by ${st.writer || "the studio"}. ${st.credit || ""}`)); llLive(); }
 // a new node each time the page redraws: the page lets go of the media in every node it took down (shell.js: releaseMedia)
 function layerlabPanel(o) { LL.root = el("div", { class: "seg", id: "actpanel", style: "margin-top:12px" });
