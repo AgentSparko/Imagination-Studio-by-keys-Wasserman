@@ -16,6 +16,7 @@ by naming it, with what was actually changed.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import math
@@ -899,7 +900,6 @@ async def route_frame(project_id: str, note_id: str, request: Request) -> dict:
     data = await request.body()
     if not ID.fullmatch(note_id):
         raise HTTPException(400, "bad note id")
-    import asyncio
     try:
         return await asyncio.to_thread(save_frame, project_id, note_id, data)
     except ReviewError as error:

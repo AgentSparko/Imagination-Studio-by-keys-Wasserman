@@ -526,6 +526,8 @@ def regenerate_shot(args: dict) -> dict:
                 raise StudioError(f"note {comment} was written on another version of the clip: nothing was queued. Ask the filmmaker to look at it again")
     film = film_of(args["film"])
     scene, shot = shot_of(film, args["shot"])
+    if args.get("take") and not any(t.get("id") == args["take"] or t.get("mediaPath") == args["take"] for t in shot.get("takes") or []):
+        raise StudioError(f"no take {args['take']} in this shot")
     revised = call("POST", "/api/slate/revise", {"projectId": film["id"], "shotId": shot["id"], "feedback": feedback})
     if not revised.get("ok"):
         raise StudioError(f"nothing was queued: {revised.get('error') or 'the brain gave no revised prompt'}")
@@ -533,8 +535,6 @@ def regenerate_shot(args: dict) -> dict:
     scene, shot = shot_of(film, shot["id"])
     takes = shot.get("takes") or []
     reviewed = next((t for t in takes if args.get("take") and (t.get("id") == args["take"] or t.get("mediaPath") == args["take"])), None)
-    if args.get("take") and reviewed is None:
-        raise StudioError(f"no take {args['take']} in this shot")
     if (shot.get("prompt") or "").strip():
         shot["history"] = [{"id": slate_id("v"), "savedAt": slate_now(), "label": "before feedback: " + feedback[:40], "prompt": shot["prompt"]}, *(shot.get("history") or [])][:50]
     tf = shot.setdefault("tf", {})

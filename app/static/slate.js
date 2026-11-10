@@ -305,7 +305,7 @@ async function slRegenerate(scene, shot, take, given = {}) { const tf = slTf(sho
 async function slRegenerateFromReview(origin, feedback, snapshot) { slFlush(); const was = SL.p, film = was && was.id === origin.filmId ? was : await api("/api/slate/projects/" + encodeURIComponent(origin.filmId));
   const scene = (film.scenes || []).find(s => s.id === origin.sceneId), shot = scene && scene.shots.find(s => s.id === origin.shotId), take = shot && shot.takes.find(t => t.id === origin.takeId);
   if (!take) { toast("That take is no longer in its film"); return null; }
-  SL.p = film; try { const made = await slRegenerate(scene, shot, take, { feedback, origin: "Regenerated after review " + snapshot + ": " + feedback }); if (made) await slPut(film); return made; } finally { if (was && was !== film) SL.p = was; } }
+  SL.p = film; try { const made = await slRegenerate(scene, shot, take, { feedback, origin: "Regenerated after review " + snapshot + ": " + feedback }); if (made) await slPut(film); return made; } finally { if (was !== film) SL.p = was; } }
 async function slRenderScene(scene, all) { if (SL.rendering) return; SL.rendering = true; render();   // a long chain of POSTs: a second click must not start the scene again
   let chain = null, n = 0;
   try { for (const shot of scene.shots) { if (!shot.prompt.trim()) { chain = null; continue; } if (!all && shot.takes.some(t => t.mediaPath && (SL.have[t.mediaPath] || jobs.some(j => j.id === t.jobId && ["queued", "running"].includes(j.status))))) { chain = null; continue; }
