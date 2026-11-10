@@ -3705,7 +3705,7 @@ def save_project(project_id: str, body: dict) -> dict:
         except (OSError, ValueError):
             previous = None
         review.stamp_timeline(body, previous)  # each placement keeps its id, and a new one gets its id and its source's hash
-        review.write_json(file, body)  # written beside it and swapped in: a reader never sees half a file, a second saver never steals its temp
+    review.write_json(file, body)  # written beside it and swapped in: a reader never sees half a file, a second saver never steals its temp
     return body
 
 
