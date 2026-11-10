@@ -26,6 +26,7 @@ function swapPanel(o) { const f = SWAP.f, st = SWAP.state || {}, redraw = () => 
   const box = el("div", { class: "seg", id: "actpanel", style: "margin-top:12px" },
     el("div", { class: "seghead" }, el("b", {}, "Character Swap"), el("span", { class: "note", style: "margin:0" }, o.path.split("/").pop()), el("span", { style: "flex:1" }), actChange(o),
       el("button", { class: "small", onclick: () => { ACT.open = null; render(); } }, "Close")));
+  undoPanel(box, "swap:" + o.path, () => SWAP.f, v => { Object.assign(SWAP.f, v); render(); });
   if (!st.ready) { put(box, el("div", { class: "note", style: "color:var(--warn)" }, st.why || "Not available on this machine.")); return box; }
   const clip = media(o.path, { style: "width:260px;border-radius:var(--r2)" });
   if (clip.addEventListener) clip.addEventListener("loadedmetadata", () => { if (!SWAP.length && clip.duration) { SWAP.length = clip.duration; render(); } });

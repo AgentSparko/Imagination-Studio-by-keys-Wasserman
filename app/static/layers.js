@@ -20,6 +20,26 @@ function lySwatches(value, set, off, label) { const now = String(value || "").to
   return el("div", { class: "ly-swatches", role: "group", "aria-label": label }, off ? el("button", { type: "button", class: "small ly-off" + (now ? "" : " on"), onclick: () => { set(null); llDraw(); } }, off) : null,
     LY_PAINT.map(([name, hex]) => el("button", { type: "button", class: "ly-swatch" + (now === hex ? " on" : ""), style: "background:" + hex, title: name, "aria-label": label + ": " + name, onclick: () => { set(hex); llDraw(); } })), custom); }
 const LY_COLOURS = ["#f59e0b", "#3b82f6", "#22c55e", "#ec4899", "#a855f7", "#14b8a6", "#ef4444", "#eab308"];
+// the main things in the clip, looked at once and offered as choices. They fill the words while none have been typed
+async function layersSuggest(path, again) { if (!again && LAYERS.sug && LAYERS.sug.path === path) return; LAYERS.sug = { path, loading: true, found: [] }; if (typeof llDraw === "function") llDraw();
+  try { const r = await api("/api/layers/suggest", { video: path, ...(again ? { again: true } : {}) }); if (LAYERS.sug.path !== path) return; LAYERS.sug = { path, found: r.found || [] };
+    const blank = LAYERS.words.every(w => !String(w.word).trim()); if (blank && LAYERS.for === path) LAYERS.words = LAYERS.sug.found.map(f => ({ word: f.name, most: f.count, new: false })); }
+  catch (e) { if (LAYERS.sug.path === path) LAYERS.sug = { path, found: [], why: e.message }; }
+  llDraw(); }
+const layersHas = name => LAYERS.words.findIndex(w => String(w.word).trim().toLowerCase() === name.toLowerCase());
+function layersToggle(name, most) { const i = layersHas(name); if (i >= 0) { LAYERS.words.splice(i, 1); if (!LAYERS.words.length) LAYERS.words.push({ word: "", most: 1, new: false }); }
+  else { const blank = LAYERS.words.findIndex(w => !String(w.word).trim()); const item = { word: name, most: most || 1, new: false }; if (blank >= 0) LAYERS.words[blank] = item; else if (LAYERS.words.length < ((LAYERS.state || {}).words_most || 8)) LAYERS.words.push(item); else return toast("At most eight layers"); }
+  llDraw(); }
+// what the panel offers: everything found in the shot, and anything added by hand, each one click on or off
+function layersChoices() { const sug = LAYERS.sug || {}, typed = LAYERS.words.map(w => String(w.word).trim()).filter(Boolean), found = sug.found || [], names = found.map(f => f.name.toLowerCase());
+  const extra = typed.filter(w => !names.includes(w.toLowerCase())).map(w => ({ name: w, count: (LAYERS.words[layersHas(w)] || {}).most || 1 })), add = el("input", { placeholder: "Add something else", "aria-label": "Add something else to find", maxlength: 60 });
+  const adding = () => { const v = add.value.trim(); add.value = ""; if (v && layersHas(v) < 0) layersToggle(v, 1); };
+  add.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); adding(); } });
+  return el("div", {}, el("div", { class: "ll-head" }, el("label", { style: "margin:0" }, sug.loading ? "Looking at the shot…" : found.length ? "Found in this shot · click to include or leave out" : "What to separate"),
+      sug.loading ? null : el("button", { type: "button", class: "small fit", title: "Look at the shot again", onclick: () => layersSuggest(LAYERS.for, true) }, "Look again")),
+    sug.why ? el("div", { class: "note m-flat" }, sug.why) : null,
+    el("div", { class: "chips ly-choices" }, found.concat(extra).map(f => el("button", { type: "button", class: "small" + (layersHas(f.name) >= 0 ? " on" : ""), "aria-pressed": layersHas(f.name) >= 0 ? "true" : "false", onclick: () => layersToggle(f.name, f.count) }, f.name + (f.count > 1 ? " ×" + f.count : "")))),
+    el("div", { class: "ll-find", style: "margin-top:10px" }, add, el("button", { type: "button", class: "small fit", onclick: adding }, "Add"))); }
 async function layersLoad() { try { LAYERS.state = await api("/api/layers"); } catch { LAYERS.state = { ready: false, why: "" }; } }
 function layersDefaults(info) { return { layers: info.layers.map(() => ({ show: true, paint: null, hue: 0, sat: 1, main_only: true, text: null })),
   depth: { fog: 0, defocus: 0, focus: info.focus ?? 0.7, warm: 0, show: false, fog_color: [0.62, 0.66, 0.72] }, signs: [], plate: info.plate || "quick" }; }
@@ -30,10 +50,12 @@ function layersSave() { clearTimeout(LAYERS.saving); LAYERS.saving = setTimeout(
 
 // ------------------------------------------------------------------------------------------------- the panel
 // the Live edits side of Layer Lab's panel (layerlab.js draws the panel around it). It opens where the clip's last layers were left
+// Undo in Live edits: what is drawn from the edits (the text and the signs on the GPU) is drawn again from what comes back
+function layersUndoTo(v) { const e = LAYERS.edits, ed = LAYERS.ed; Object.assign(e, v); if (ed && ed.textChanged) { e.layers.forEach((l, i) => ed.textChanged(i, l.text && l.text.words ? layersTextPicture(l.text.words, l.text.color) : null)); ed.signsChanged(); ed.edited(); } llDraw(); }
 function layersBody(o) { const st = LAYERS.state || {}, redraw = () => llDraw();
   if (LAYERS.for !== o.path) { LAYERS.for = o.path; LAYERS.info = null; LAYERS.edits = null; if (LAYERS.ed) LAYERS.ed.dispose(); LAYERS.ed = null; LAYERS.opened = null;
     const named = (LL.data ? LL.data.objects : []).slice(0, 8).map(x => ({ word: x.label, most: 1, new: false })); LAYERS.words = named.length ? named : [{ word: "", most: 1, new: false }];
-    api("/api/layers/for?path=" + encodeURIComponent(o.path)).then(r => { if (r.folder && LAYERS.for === o.path) layersOpen(r.folder); }).catch(() => {}); }
+    api("/api/layers/for?path=" + encodeURIComponent(o.path)).then(r => { if (r.folder && LAYERS.for === o.path) layersOpen(r.folder); else layersSuggest(o.path); }).catch(() => layersSuggest(o.path)); }
   const finished = actJob("layers"); if (finished && finished.status === "done" && finished.params.video === o.path && LAYERS.opened !== finished.id) { LAYERS.opened = finished.id; layersOpen(finished.outputs[0]); }
   const box = el("div", {});
   if (!st.ready) { put(box, el("div", { class: "note", style: "color:var(--warn)" }, st.why || "Not available on this machine.")); return box; }
@@ -46,12 +68,11 @@ function layersBody(o) { const st = LAYERS.state || {}, redraw = () => llDraw();
       bind(w, "new", el("input", { type: "checkbox", style: "width:auto" })), "and newcomers"),
     LAYERS.words.length > 1 ? el("button", { class: "small", onclick: () => { LAYERS.words.splice(i, 1); redraw(); } }, "Remove") : null));
   const ready = LAYERS.words.filter(w => String(w.word).trim());
-  put(box, el("div", { class: "note", style: "margin-top:0" }, "Name the things to separate, a few words each. Each becomes a layer found and followed through the clip; then you recolour, hide or write on each one live, add fog, defocus or a warm key from the clip’s depth, and replace signs. Nothing is rendered until you ask for the final."),
-    ...rows, el("div", { class: "row" }, LAYERS.words.length < (st.words_most || 8) ? el("button", { class: "small", onclick: () => { LAYERS.words.push({ word: "", most: 1, new: false }); redraw(); } }, "Add a layer") : null,
-      field("Depth", el("select", { onchange: e => { LAYERS.depth = e.target.value; } }, [["mono", "Depth Anything 3"], ["off", "No depth"]]
-        .map(([v, t]) => el("option", { value: v, selected: LAYERS.depth === v }, t))))),
+  put(box, layersChoices(),
+    el("details", { class: "ly-fine", ...(LAYERS.fine ? { open: true } : {}), ontoggle: e => { LAYERS.fine = e.target.open; } }, el("summary", {}, "Fine-tune what it looks for"), ...rows,
+      field("Depth", el("select", { "aria-label": "Depth", onchange: e => { LAYERS.depth = e.target.value; } }, [["mono", "Depth Anything 3"], ["off", "No depth"]].map(([v, t]) => el("option", { value: v, selected: LAYERS.depth === v }, t))))),
     el("button", { class: "hot", disabled: ACT.busy || !ready.length, onclick: () => actQueue("layers", { video: o.path, depth: LAYERS.depth,
-      words: ready.map(w => ({ word: String(w.word).trim(), most: Number(w.most) || 1, new: !!w.new })) }, "layers") }, "Find the layers"),
+      words: ready.map(w => ({ word: String(w.word).trim(), most: Number(w.most) || 1, new: !!w.new })) }, "layers") }, ready.length ? "Find " + ready.length + (ready.length === 1 ? " layer" : " layers") : "Find the layers"),
     actShow("layers", job => el("div", { class: "note" }, layersFound(job))),
     el("div", { class: "note" }, st.licence || ""));
   return box; }
@@ -79,15 +100,16 @@ function layersEditor(o) { const info = LAYERS.info, e = LAYERS.edits;
         el("input", { type: "checkbox", checked: l.main_only, disabled: !L.hue_share, style: "width:auto", onchange: ev => { l.main_only = ev.target.checked; ed.edited(); } }),
         L.hue_share ? `only its main colour (${Math.round(L.hue)}°)` : "no main colour (a grey layer)"),
       L.place ? el("div", { class: "row", style: "align-items:center" }, words,
-        el("input", { type: "range", min: 0.2, max: 3, step: 0.01, value: text.scale || 1, style: "max-width:120px", title: "Text size", oninput: ev => { layersTextScale(i, Number(ev.target.value)); } }),
         el("button", { class: "small", title: "Click the picture where the text goes", onclick: () => { ed.placing = i; toast("Click the picture where the text goes"); } }, "Place")) : null,
-      L.place && l.text ? lySwatches(text.color || "#c81e1e", v => layersText(i, null, v), null, "Text colour") : null); });
+      L.place ? layersSizer("Text size", text.scale || 1, 0.2, 4, v => { layersTextScale(i, v); }) : null,
+      L.place ? lySwatches(text.color || "#c81e1e", v => layersText(i, null, v), null, "Text colour") : null); });
   const d = e.depth, dslider = (label, key, min, max, step, show) => { const out = el("span", { class: "note", style: "margin:0;min-width:44px;text-align:right" }, show(d[key]));
     return el("div", { style: "display:flex;align-items:center;gap:8px;margin:2px 0" }, el("span", { class: "note", style: "margin:0;width:62px" }, label),
       el("input", { type: "range", min, max, step, value: d[key], style: "flex:1", oninput: ev => { d[key] = Number(ev.target.value); out.textContent = show(d[key]); ed.edited(); } }), out); };
   const depthOff = info.depth === "off";
   const signs = e.signs.map((s, j) => el("div", { class: "ll-card" }, el("div", { class: "ll-head" }, el("b", {}, "Sign " + (j + 1)), el("button", { class: "small fit", onclick: () => { e.signs.splice(j, 1); ed.signsChanged(); llDraw(); } }, "Remove")),
     el("input", { value: s.words || "", maxlength: 30, placeholder: "What the sign says", "aria-label": "What the sign says", oninput: ev => layersSign(j, { words: ev.target.value }) }),
+    layersSizer("Letter size", s.size || 1, 0.4, 1.8, v => layersSign(j, { size: v })),
     el("label", { style: "margin-top:8px" }, "Letters"), lySwatches(s.color || "#111111", v => layersSign(j, { color: v }), null, "Colour of the letters"),
     el("label", {}, "Background"), lySwatches(s.fill || "#f2f0e8", v => layersSign(j, { fill: v }), null, "Colour of the sign")));
   const plateNote = "Hide is a quick fill from the clip's other frames, good for trying things. For a clean removal use Delete from shot under Move & delete.";
@@ -118,8 +140,13 @@ function layersText(i, words, color) { const e = LAYERS.edits, L = LAYERS.info.l
   if (!t.words) { l.text = null; LAYERS.ed.textChanged(i, null); LAYERS.ed.edited(); return; }
   const c = layersTextPicture(t.words, t.color); t.png = c.toDataURL("image/png"); l.text = t; LAYERS.ed.textChanged(i, c); LAYERS.ed.edited(); }
 function layersTextScale(i, k) { const t = LAYERS.edits.layers[i].text, L = LAYERS.info.layers[i]; if (!t) return; t.scale = k; t.w = L.place.w * k; t.h = L.place.h * k; LAYERS.ed.edited(); }
+// bigger or smaller: − and + a step at a time, or the slider, with the size said beside it
+function layersSizer(label, value, low, high, set) { const out = el("span", { class: "note m-flat ly-pct" }, Math.round(value * 100) + "%"), slide = el("input", { type: "range", min: low, max: high, step: 0.01, value, "aria-label": label }),
+    to = v => { const k = Math.min(high, Math.max(low, Math.round(v * 100) / 100)); slide.value = k; out.textContent = Math.round(k * 100) + "%"; set(k); };
+  slide.addEventListener("input", () => to(Number(slide.value)));
+  return el("div", { class: "ly-sizer" }, el("span", { class: "note m-flat" }, label), el("button", { type: "button", class: "small", "aria-label": label + ": smaller", onclick: () => to(Number(slide.value) - 0.1) }, "−"), slide, el("button", { type: "button", class: "small", "aria-label": label + ": bigger", onclick: () => to(Number(slide.value) + 0.1) }, "+"), out); }
 function layersSignPicture(s) { const c = document.createElement("canvas"); c.width = 512; c.height = 256; const g = c.getContext("2d");
-  g.fillStyle = s.fill || "#f2f0e8"; g.fillRect(0, 0, 512, 256); if (s.words) { let size = 150; g.font = `800 ${size}px Geist, system-ui, sans-serif`;
+  g.fillStyle = s.fill || "#f2f0e8"; g.fillRect(0, 0, 512, 256); if (s.words) { let size = Math.min(240, 150 * (s.size || 1)); g.font = `800 ${size}px Geist, system-ui, sans-serif`;
     const w = g.measureText(s.words).width; if (w > 470) size = Math.floor(size * 470 / w); g.font = `800 ${size}px Geist, system-ui, sans-serif`;
     g.textAlign = "center"; g.textBaseline = "middle"; g.fillStyle = s.color || "#111111"; g.fillText(s.words, 256, 134); } return c; }
 function layersSign(j, change) { const s = LAYERS.edits.signs[j]; Object.assign(s, change); s.png = layersSignPicture(s).toDataURL("image/png"); LAYERS.ed.signsChanged(); }

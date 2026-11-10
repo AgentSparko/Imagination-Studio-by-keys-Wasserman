@@ -68,6 +68,7 @@ try { const a = JSON.parse(localStorage.getItem("studio-look") || "null"), c = d
 <script src="captions.js"></script>
 <script src="revise.js"></script>
 <script src="swap.js"></script>
+<script src="undo.js"></script>
 <script src="picker.js"></script>
 <script src="remake.js"></script>
 <script src="layers.js"></script>
@@ -722,7 +723,9 @@ function viewCreate() {
   const steps = el("div", { class: "steps" }, STEPS.map((name, i) => el("button", { class: i === C.step ? "on" : "", onclick: () => { C.step = i; render(); } }, i === 1 && isRef() ? "2. " + refWord() : name)));
   const next = el("div", { class: "row", style: "margin-top:14px" }, el("button", { class: "fit", disabled: C.step === 0, onclick: () => { C.step--; render(); } }, "Back"),
     el("span"), C.step === 3 && C.mode !== "image" ? null : clearButton("create-" + C.step, "Clear this step"), el("button", { class: "small fit", title: "Empty every prompt field of this clip: scene, action, camera, lines, sound, and the composed prompt. Pictures, clips and settings stay.", onclick: clearAllCreate }, "Clear all"),
+    undoBar("create", () => undoPick(C, ["step", "job", "scoutJob", "imageJob"]), v => { Object.assign(C, v); render(); }),
     C.step < 4 ? el("button", { class: "primary fit", onclick: () => { C.step++; render(); } }, "Next") : null);
+  undoWatch(body, "create");
   body.setAttribute("data-clear", "create-" + C.step);
   sync();
   const goes = null;  // what the prompt goes to is chosen over the form (intentBar in shell.js)

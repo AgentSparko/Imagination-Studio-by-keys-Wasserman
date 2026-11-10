@@ -35,6 +35,38 @@ CLEAN_WINDOW_S = {480: 80, 768: 250, 1080: 250}   # one window of 22 frames of t
 RENDER_S = {480: 6, 768: 8, 1080: 14}
 
 
+SUGGEST = ("These are three frames of the same shot at different moments, left to right, so the same things appear in each. List the distinct main things in the shot that someone might "
+           "want to select and edit on their own: people, animals, vehicles, objects, signs, and big areas like the sky, water, ground, "
+           "trees or buildings. Most important first, at most 8. Use a plain visual name of one to four words that picks it out in the "
+           "picture (red mug, woman in a yellow raincoat, river), not what it is doing. Count how many separate ones there are at one "
+           "moment of the shot: do not add the frames together. "
+           'Reply with only JSON, nothing else: [{"name": "red mug", "count": 1}]')
+
+
+def parse_suggestions(said) -> list[dict]:
+    """The things a model named in a shot: [{name, count}], one each, at most WORDS_MOST; [] when it said nothing usable."""
+
+    text = str(said or "")
+    start, end = text.find("["), text.rfind("]")
+    try:
+        items = json.loads(text[start:end + 1]) if start >= 0 and end > start else []
+    except ValueError:
+        return []
+    out, seen = [], set()
+    for item in items if isinstance(items, list) else []:
+        name = item.get("name") if isinstance(item, dict) else item
+        if not isinstance(name, str) or not name.strip():
+            continue
+        name = " ".join(name.split())[:60]
+        if name.lower() in seen:
+            continue
+        seen.add(name.lower())
+        count = item.get("count", 1) if isinstance(item, dict) else 1
+        count = count if isinstance(count, int) and not isinstance(count, bool) else 1
+        out.append({"name": name, "count": max(1, min(16, count))})
+    return out[:WORDS_MOST]
+
+
 def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds, lora_file=None):
     """``inside(path)``: the studio folder's path for a request's path (400 outside it); ``relative(path)`` the other
     way. ``lora_file(id, comfy=True)``: the remover LoRA's file (actions.py)."""
@@ -127,6 +159,61 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds,
         saved = folder / "edits.json"
         info["edits"] = json.loads(saved.read_text()) if saved.is_file() else None
         return info
+
+    def ask_about(strip: Path) -> list[dict]:
+        """The local vision model first (nothing leaves this machine); Claude Code, where it is signed in here, when that one
+        cannot answer now (it is held by a render, or has no vision)."""
+
+        import captions  # beside this file
+        import layerlab  # beside this file
+
+        why = "no vision model is set up here"
+        try:
+            found = parse_suggestions(captions.ask_model(strip, SUGGEST))
+            if found:
+                return found
+            why = "the local vision model named nothing"
+        except Exception as error:  # noqa: BLE001 - busy, no vision tower, no server: the next one is asked
+            why = str(error)[:200]
+        if layerlab.claude_signed_in():
+            import shutil
+            import subprocess
+
+            binary = os.environ.get("CLAUDE_BIN") or shutil.which("claude") or str(Path.home() / ".local/bin/claude")
+            try:
+                done = subprocess.run([binary, "-p", f"Look at the image file {strip} with your Read tool. {SUGGEST}", "--allowedTools", "Read", "--model", "sonnet"],
+                                      capture_output=True, text=True, timeout=120)
+                found = parse_suggestions(done.stdout)
+                if found:
+                    return found
+            except (OSError, subprocess.SubprocessError):
+                pass
+        raise HTTPException(503, f"The shot could not be looked at now ({why}). Type what to find instead.")
+
+    @router.post("/api/layers/suggest")
+    def suggest(body: dict) -> dict:
+        """The main things in a clip, to offer as layers. Kept beside the layers, so a clip is looked at once."""
+
+        import hashlib
+        import subprocess
+        import tempfile
+
+        clip = media(body.get("video"))
+        cache = home / "layerlab" / "suggest" / (hashlib.sha1(f"{clip}:{clip.stat().st_mtime}".encode()).hexdigest()[:16] + ".json")
+        if cache.is_file() and not body.get("again"):
+            return json.loads(cache.read_text())
+        with tempfile.TemporaryDirectory(dir=home) as scratch:
+            strip = Path(scratch) / "strip.jpg"
+            length = (media_seconds(clip) or (0, False))[0] or 1
+            shots = [["-ss", f"{length * t:.3f}", "-i", str(clip)] for t in (0.05, 0.5, 0.92)]
+            done = subprocess.run(["ffmpeg", "-v", "error", "-y", *sum(shots, []), "-filter_complex", "[0:v]scale=640:-2[a];[1:v]scale=640:-2[b];[2:v]scale=640:-2[c];[a][b][c]hstack=3",
+                                   "-frames:v", "1", "-q:v", "3", str(strip)], capture_output=True, text=True, timeout=60)
+            if done.returncode or not strip.is_file():
+                raise HTTPException(400, "The clip's frames could not be taken")
+            answer = {"found": ask_about(strip)}
+        cache.parent.mkdir(parents=True, exist_ok=True)
+        cache.write_text(json.dumps(answer))
+        return answer
 
     @router.get("/api/layers/for")
     def latest(path: str) -> dict:

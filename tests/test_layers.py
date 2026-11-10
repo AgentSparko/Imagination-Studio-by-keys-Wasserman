@@ -365,3 +365,10 @@ def test_a_paint_that_is_not_a_colour_changes_nothing():
 def test_paint_leaves_what_is_far_brighter_than_the_layer():
     assert _painted(0.8, "#d92020", light=0.15) == pytest.approx([0.8, 0.8, 0.8], abs=1e-3)   # sky through a dark helicopter's rotors
 
+
+def test_what_a_model_names_in_a_shot_becomes_clean_choices():
+    said = 'Here you go:\n[{"name": " red   mug ", "count": 2}, {"name": "RED MUG"}, {"name": "sun", "count": 99}, "river", {"name": ""}, 7]'
+    assert layers.parse_suggestions(said) == [{"name": "red mug", "count": 2}, {"name": "sun", "count": 16}, {"name": "river", "count": 1}]
+    assert layers.parse_suggestions("I see a kitchen") == [] and layers.parse_suggestions(None) == []
+    assert len(layers.parse_suggestions("[" + ",".join(f'{{"name": "thing {i}"}}' for i in range(20)) + "]")) == layers.WORDS_MOST
+

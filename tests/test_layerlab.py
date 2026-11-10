@@ -172,3 +172,20 @@ def test_it_is_wired_into_the_studio():
     assert '<script src="layerlab.js"></script>' in (ROOT / "app/static/index.html").read_text()
     assert "layerlabPanel(o)" in (ROOT / "app/static/actions.js").read_text() and "actOpen(\"layerlab\"" in (ROOT / "app/static/apps.js").read_text()
     assert (ROOT / "spark/layerlab/LICENSE").read_text().startswith("MIT License")
+
+
+def test_undo_takes_a_result_off_the_list_and_redo_brings_it_back(lab):
+    said = lab["client"].post(f"/api/layerlab/shots/{SHOT}/shown", json={"ids": ["o1"]}).json()
+    assert [o["id"] for o in said["objects"]] == ["o1"] and said["edits"] == []
+    assert (lab["shot"] / "edits/e1/edit.json").is_file()  # the files stay
+    said = lab["client"].post(f"/api/layerlab/shots/{SHOT}/shown", json={"ids": ["o1", "e1"]}).json()
+    assert [e["id"] for e in said["edits"]] == ["e1"]
+
+
+def test_every_tool_has_undo():
+    static = ROOT / "app/static"
+    assert '<script src="undo.js"></script>' in (static / "index.html").read_text()
+    for name in ("remake.js", "swap.js", "revise.js", "actions.js"):
+        assert "undoPanel(" in (static / name).read_text(), name
+    assert "undoBar(" in (static / "edit.js").read_text() and "llUndoBar" in (static / "layerlab.js").read_text()
+

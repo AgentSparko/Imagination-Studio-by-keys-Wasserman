@@ -164,10 +164,27 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, room=None):
     @router.get("/api/layerlab/shots/{shot}")
     def one(shot: str) -> dict:
         path = folder(shot)
+        meta = read(path / "meta.json") or {}
+        hidden = set(meta.get("hidden") or [])
         objects = [read(p) for p in path.glob("objects/*/object.json")]
         edits = [read(p) for p in path.glob("edits/*/edit.json")]
-        return {"meta": read(path / "meta.json"), "objects": sorted([o for o in objects if o], key=lambda o: o.get("created", 0)),
-                "edits": sorted([e for e in edits if e and e.get("status") == "done"], key=lambda e: -e.get("created", 0))}
+        return {"meta": meta, "objects": sorted([o for o in objects if o and o.get("id") not in hidden], key=lambda o: o.get("created", 0)),
+                "edits": sorted([e for e in edits if e and e.get("status") == "done" and e.get("id") not in hidden], key=lambda e: -e.get("created", 0))}
+
+    @router.post("/api/layerlab/shots/{shot}/shown")
+    def shown(shot: str, body: dict) -> dict:
+        """Undo and Redo: the layers and edits listed are these ones. Nothing is deleted; the rest are only left off the list."""
+
+        path = folder(shot)
+        ids = body.get("ids")
+        if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
+            raise HTTPException(400, "ids is a list")
+        wanted = set(ids)
+        every = [p.parent.name for p in path.glob("objects/*/object.json")] + [p.parent.name for p in path.glob("edits/*/edit.json")]
+        meta = read(path / "meta.json") or {}
+        meta["hidden"] = sorted(i for i in every if i not in wanted)
+        (path / "meta.json").write_text(json.dumps(meta, indent=1))
+        return one(shot)
 
     def build(kind: str, params: dict, job_id: str) -> tuple[list[str], dict, list[str]]:
         """(command, environment, output paths) for one step; 400 with the reason when it cannot run."""

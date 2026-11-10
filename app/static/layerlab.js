@@ -21,6 +21,7 @@ async function llOpen(path) { Object.assign(LL, { path, shot: null, data: null, 
   LL.picks.clear(); LL.noShadow.clear();
   try { LL.shot = (await api("/api/layerlab/shots", { video: path })).id; LL.data = await api("/api/layerlab/shots/" + LL.shot);
     for (const j of llMine()) if (j.status === "done") LL.seen.add(j.id);
+    if (typeof layersSuggest === "function") layersSuggest(path);
     if (LAYERS.for === path && LAYERS.words.length === 1 && !String(LAYERS.words[0].word).trim() && LL.data.objects.length) LAYERS.words = LL.data.objects.slice(0, 8).map(x => ({ word: x.label, most: 1, new: false })); }
   catch (e) { LL.failed = e.message; }
   LL.opening = false; llDraw(); }
@@ -84,6 +85,7 @@ function llLive() { if (!LL.live || !llHere()) { clearInterval(LL.tick); LL.tick
 function llSide() { const d = LL.data, m = d.meta, input = el("input", { value: LL.q, placeholder: "potted plant, the man in white, mug…", "aria-label": "What to find", autocomplete: "off", oninput: e => { LL.q = e.target.value; } });
   const finding = LL.findJob && llMine().some(j => j.id === LL.findJob && ["queued", "running"].includes(j.status));
   const form = el("form", { class: "ll-find", onsubmit: e => { e.preventDefault(); llFind(); } }, input, el("button", { class: "small hot fit", disabled: finding }, finding ? "Finding…" : "Find"));
+  const sug = (LAYERS.sug && LAYERS.sug.path === LL.path) ? LAYERS.sug : {}, offers = (sug.found || []).length ? el("div", { class: "chips ly-choices" }, sug.found.map(f => el("button", { type: "button", class: "small", disabled: finding, onclick: () => { LL.q = f.name; llFind(); llDraw(); } }, f.name))) : sug.loading ? el("div", { class: "note m-flat" }, "Looking at the shot…") : null;
   const colours = llColours(), found = LL.find ? (LL.find.cands.length ? el("div", { class: "chips" }, LL.find.cands.map((c, k) => el("button", { type: "button", class: "small" + (LL.picks.has(c.i) ? " on" : ""), onclick: () => llToggle(c.i) },
     el("i", { class: "ll-dot", style: "background:" + colours[k % colours.length] }), `${k + 1} · ${Math.round(c.score * 100)}%`))) : el("div", { class: "note m-flat" }, "Nothing found. Try other words.")) : null;
   const naming = LL.find && LL.picks.size ? el("div", { class: "ll-find" }, el("input", { value: LL.label, placeholder: "Name this layer", "aria-label": "Name of the layer", oninput: e => { LL.label = e.target.value; } }),
@@ -98,21 +100,35 @@ function llSide() { const d = LL.data, m = d.meta, input = el("input", { value: 
     el("div", { class: "row" }, el("button", { class: "small fit", onclick: () => llSetView({ kind: "result", eid: e.id }) }, "Play"), el("button", { class: "small fit", onclick: () => llSetView({ kind: "compare", eid: e.id }) }, "Before / after"),
       el("button", { class: "small fit", title: "Render the same edit with a new seed", onclick: () => llQueue({ op: e.op, layer: e.object, label: e.label, dx: e.dx, dy: e.dy, scale: e.scale, shadow: e.with_shadow, lock: e.lock, seed: Math.floor(Math.random() * 1e6) }) }, "New take"))));
   LL.live = el("div", { class: "ll-jobs" });
-  return el("div", { class: "ll-side" }, el("div", {}, el("label", {}, "Find"), form, found, naming),
+  return el("div", { class: "ll-side" }, el("div", {}, el("label", {}, "Find"), form, offers, found, naming),
     el("div", {}, el("label", {}, "Layers"), layers.length ? layers : el("div", { class: "note m-flat" }, "Find something, pick it, and make it a layer.")),
     el("div", {}, el("label", {}, "Edits"), edits.length ? edits : el("div", { class: "note m-flat" }, "Edits you render show up here and in the Library.")), LL.live); }
+// Undo: which book is open. In Live edits, the edits (or the words, before the layers are found). In Move & delete, the picks, the
+// drag, and which layers and edits are listed: undoing a finished layer or edit takes it off the list and keeps its files
+const llUndoKey = () => LL.mode === "live" ? (LAYERS.info ? "lllive:" + LAYERS.info.folder : "llwords:" + LL.path) : "llmove:" + LL.shot;
+function llMoveState() { if (!LL.data || LL.showing) return null; return { find: LL.find, picks: [...LL.picks], label: LL.label, view: LL.view, move: LL.move, noShadow: [...LL.noShadow], lockMove: LL.lockMove,
+  objects: LL.data.objects.map(x => x.id), edits: LL.data.edits.map(x => x.id) }; }
+async function llMoveBack(v) { const same = (a, b) => a.join() === b.join(); LL.find = v.find; LL.picks = new Set(v.picks); LL.label = v.label; LL.move = v.move; LL.noShadow = new Set(v.noShadow); LL.lockMove = v.lockMove;
+  const known = v.objects.concat(v.edits), gone = LL.view.oid && !v.objects.includes(LL.view.oid) || LL.view.eid && !v.edits.includes(LL.view.eid);
+  if (same(v.objects, LL.data.objects.map(x => x.id)) && same(v.edits, LL.data.edits.map(x => x.id))) { LL.view = v.view; return llDraw(); }
+  LL.showing = true; LL.view = gone ? { kind: "source" } : v.view;
+  try { LL.data = await api("/api/layerlab/shots/" + LL.shot + "/shown", { ids: known }); } catch (e) { toast(e.message); } LL.showing = false; const u = v.view, ok = !(u.oid && !v.objects.includes(u.oid)) && !(u.eid && !v.edits.includes(u.eid)); LL.view = ok ? u : { kind: "source" }; llDraw(); }
+function llUndoBar() { if (LL.mode === "move") return LL.shot ? undoBar(llUndoKey(), llMoveState, llMoveBack) : null;
+  if (LAYERS.info) return undoBar(llUndoKey(), () => LAYERS.edits, layersUndoTo);
+  return undoBar(llUndoKey(), () => LAYERS.words, v => { LAYERS.words = v; llDraw(); }); }
 function llDraw() { if (!LL.root || !llHere()) return; const st = LL.state || {}, o = ACT.open;
   const head = el("div", { class: "seghead" }, el("b", {}, "Layer Lab"), el("span", { class: "note", style: "margin:0" }, o ? o.path.split("/").pop() : ""), el("span", { style: "flex:1" }), o ? actChange(o) : null, el("button", { class: "small", onclick: () => { ACT.open = null; if (LAYERS.ed) LAYERS.ed.pause(); render(); } }, "Close"));
   const modes = el("div", { class: "seg-ctl ll-modes", role: "radiogroup", "aria-label": "What to do in the shot" }, [["live", "Live edits", "Colour, hide, text, depth looks and signs, seen at once"], ["move", "Move & delete", "Take a thing out of the shot or put it somewhere else, rendered"]].map(([v, t, s]) =>
     el("button", { type: "button", role: "radio", "aria-checked": LL.mode === v ? "true" : "false", class: LL.mode === v ? "on" : "", title: s, onclick: () => { LL.mode = v; if (v !== "live" && LAYERS.ed) LAYERS.ed.pause(); llDraw(); } }, t)));
+  const undo = llUndoBar(), top = el("div", { class: "ll-top" }, modes, el("span", { style: "flex:1" }), undo);
   const side = LL.root.querySelector(".ly-side"), kept = side ? side.scrollTop : 0;
-  if (LL.mode === "live" && o) { LL.root.replaceChildren(head, modes, layersBody(o)); const again = LL.root.querySelector(".ly-side"); if (again) again.scrollTop = kept; return; }
-  if (LL.failed) return LL.root.replaceChildren(head, modes, el("div", { class: "note" }, LL.failed));
-  if (!LL.data) return LL.root.replaceChildren(head, modes, el("div", { class: "note" }, LL.opening ? "Getting the shot ready…" : st.why || ""));
-  LL.root.replaceChildren(head, modes, el("div", { class: "ll-wrap" }, llStage(), llSide()),
+  if (LL.mode === "live" && o) { LL.root.replaceChildren(head, top, layersBody(o)); const again = LL.root.querySelector(".ly-side"); if (again) again.scrollTop = kept; return; }
+  if (LL.failed) return LL.root.replaceChildren(head, top, el("div", { class: "note" }, LL.failed));
+  if (!LL.data) return LL.root.replaceChildren(head, top, el("div", { class: "note" }, LL.opening ? "Getting the shot ready…" : st.why || ""));
+  LL.root.replaceChildren(head, top, el("div", { class: "ll-wrap" }, llStage(), llSide()),
     el("div", { class: "note" }, `Edits repaint the first and last frame, then re-render only what changes. The prompt is written by ${st.writer || "the studio"}. ${st.credit || ""}`)); llLive(); }
 // a new node each time the page redraws: the page lets go of the media in every node it took down (shell.js: releaseMedia)
 function layerlabPanel(o) { LL.root = el("div", { class: "seg", id: "actpanel", style: "margin-top:12px" });
   if (LL.path !== o.path) llOpen(o.path); else if (LL.shot) llSync();
-  llDraw(); setTimeout(() => { if (LL.root && LL.root.isConnected) LL.root.scrollIntoView({ block: "start" }); }, 0);  // the Library refills after a redraw, which loses the page's place
+  undoWatch(LL.root, llUndoKey); llDraw(); setTimeout(() => { if (LL.root && LL.root.isConnected) LL.root.scrollIntoView({ block: "start" }); }, 0);  // the Library refills after a redraw, which loses the page's place
   return LL.root; }

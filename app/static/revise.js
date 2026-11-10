@@ -53,6 +53,7 @@ function revPanel(o) { const f = REV[o.kind], redraw = () => render();
     el("div", { class: "seghead" }, el("b", {}, REV_TITLES[o.kind]), el("span", { class: "note", style: "margin:0" }, o.path.split("/").pop()), el("span", { style: "flex:1" }),
       actChange(o),
       el("button", { class: "small", onclick: () => { ACT.open = null; render(); } }, "Close")));
+  undoPanel(box, o.kind + ":" + o.path, () => f, v => { Object.assign(f, v); render(); });
   const preview = el("div", { style: "flex:0 0 220px" }, media(o.path, { style: "width:220px;border-radius:var(--r2)" }));
   if (o.kind === "restyle") {
     put(box, el("div", { class: "row", style: "align-items:flex-start" }, preview,
