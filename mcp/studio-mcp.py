@@ -75,6 +75,9 @@ TOOLS = [
                                                 "description": "Ref2VA (slow: 20 passes, about 15 minutes for 5 s at sharp; only when asked for): up to 9 Library pictures the clip takes its people, things and places "
                                                                "from; the prompt must name them <Picture 1>, <Picture 2>... in this "
                                                                "order (\"<Picture 1> walks beside <Picture 2>\"); no first_frame then"},
+                                 "text_encoder": {"type": "string", "description": "a file name from studio_state's text_encoders "
+                                                                                   "(for example an uncensored one) instead of the regular encoder; "
+                                                                                   "the clip stays on FastH3 at the chosen preset and quality"},
                                  "seed": {"type": "integer"}, "title": {"type": "string"}}, ("prompt",))},
     {"name": "queue_voice", "description": "Queue a spoken line with Fish Audio Drama 3 (a voice take). Describe the voice and delivery in "
                                            "brackets before the words, e.g. \"[a tired older man, quiet] We should go.\". No voice cloning here: "
@@ -480,7 +483,7 @@ def run(name: str, args: dict):
         params.setdefault("count", 1)  # a picture asked of an agent is one picture; the page's scout of four is for browsing
         return job_summary(call("POST", "/api/jobs", {"kind": "scout", "title": "agent: still", "params": params}))
     if name == "queue_clip":
-        params = {k: args[k] for k in ("prompt", "preset", "quality", "seconds", "seed") if args.get(k) not in (None, "")}
+        params = {k: args[k] for k in ("prompt", "preset", "quality", "seconds", "seed", "text_encoder") if args.get(k) not in (None, "")}
         if "quality" not in params and not call("GET", "/api/state").get("turbo"):
             params["quality"] = "fh8"  # without MiniMax H3 Turbo the clip goes to FastH3
         if args.get("image_prompt"):
