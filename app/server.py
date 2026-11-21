@@ -1996,12 +1996,22 @@ def export(job: dict) -> None:
         cut = f"start={start}" + (f":end={end}" if end > start else "")  # Out 0 (or before In) plays to the clip's end
         span = f"trim={cut},setpts=PTS-STARTPTS," if start > 0 or end > start else ""
         aspan = f"atrim={cut},asetpts=PTS-STARTPTS," if start > 0 or end > start else ""
-        length = (end - start) if end > start else max(float(clip.get("duration", 5.0)) - start, 0.1)
+        sound, duration = clip.get("sound"), clip.get("duration")
+        if sound is None or (duration is None and not end > start):
+            # a timeline from the Editor or a rough cut may not say: a title or graphics card has no sound, and the
+            # silence laid under it must be as long as the card, or the join waits for the longer of the two
+            try:
+                info = probe(clip["path"])
+                sound = info["sound"] if sound is None else sound
+                duration = info["duration"] if duration is None else duration
+            except Exception:
+                sound = True if sound is None else sound
+        length = (end - start) if end > start else max(float(duration or 5.0) - start, 0.1)
         fade = min(0.08, length / 4)
         filters.append(f"[{index}:v]{span}scale={width}:{height}:force_original_aspect_ratio=decrease,"
                        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={FPS}[v{index}]")
         audio = f"[{index}:a]{aspan}"
-        if WINDOWS and not clip["sound"]:
+        if not sound:
             audio = f"anullsrc=r=48000:cl=stereo,atrim=duration={length},"
         layout = ",aformat=channel_layouts=stereo" if WINDOWS else ""
         filters.append(f"{audio}afade=t=in:d={fade},afade=t=out:st={max(length - fade, 0)}:d={fade},"
