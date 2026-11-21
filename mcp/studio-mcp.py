@@ -58,7 +58,11 @@ TOOLS = [
                                  "height": {"type": "integer"}, "seed": {"type": "integer"},
                                  "image_model": {"type": "string", "description": "an id from studio_state's image_models"}}, ("prompt",))},
     {"name": "queue_clip", "description": "Queue a video clip with sound. Give first_frame (a Library picture) to start from it, or "
-                                          "image_prompt to make the first frame and the clip in one job, or neither for text to video.",
+                                          "image_prompt to make the first frame and the clip in one job, or neither for text to video. "
+                                          "These three run on FastH3 (TensorFold, 8 passes at the sharp preset, about 4 minutes for 5 s): "
+                                          "keep a person or place the same from shot to shot by starting each clip from a still of it "
+                                          "(first_frame). references switch to Ref2VA, which has no FastH3 path: 20 passes, about 15 minutes "
+                                          "for 5 s at the sharp preset; use them only when the filmmaker asks for reference pictures.",
      "inputSchema": text_schema({"prompt": {"type": "string", "description": "what happens in the clip, its camera and sound"},
                                  "first_frame": {"type": "string", "description": "Library path of the opening picture: always given when the "
                                                                                  "clip is made from a picture (one made earlier, e.g. "
@@ -68,7 +72,7 @@ TOOLS = [
                                  "quality": {"type": "string", "description": "a quality from studio_state"},
                                  "seconds": {"type": "number", "description": "length, brought to the nearest the model takes (up to 15)"},
                                  "references": {"type": "array", "items": {"type": "string"},
-                                                "description": "Ref2VA: up to 9 Library pictures the clip takes its people, things and places "
+                                                "description": "Ref2VA (slow: 20 passes, about 15 minutes for 5 s at sharp; only when asked for): up to 9 Library pictures the clip takes its people, things and places "
                                                                "from; the prompt must name them <Picture 1>, <Picture 2>... in this "
                                                                "order (\"<Picture 1> walks beside <Picture 2>\"); no first_frame then"},
                                  "seed": {"type": "integer"}, "title": {"type": "string"}}, ("prompt",))},
