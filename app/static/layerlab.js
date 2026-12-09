@@ -6,11 +6,14 @@
 const LL = { state: null, path: null, shot: null, data: null, opening: false, failed: "", opened: 0, find: null, findJob: null, picks: new Set(), q: "", label: "",
   mode: "live", view: { kind: "source" }, move: null, noShadow: new Set(), lockMove: true, seen: new Set(), root: null, live: null, tick: null };
 const SCALE_LL = [.3, 2.5];
+// Move & delete (take a thing out of a shot, or put it elsewhere) stays off until removal holds up on ordinary
+// shots: measured, it cleaned one clear person and left smudges on signs, bikes and crowds. Live edits stay on.
+const LL_MOVE_DELETE = false;
 function llEdit(o, op, extra) { return llQueue({ op, layer: o.id, label: o.label, ...extra }); }
 async function llLoad() { try { LL.state = await api("/api/layerlab"); } catch { LL.state = { ready: false, why: "" }; } if (typeof layersLoad === "function") await layersLoad(); }
 function llButtons(m) { if (m.kind !== "video") return [];
   if (!LL.state) { LL.state = { ready: false, why: "" }; llLoad().then(() => { if (tab === "Library") render(); }); }
-  return [el("button", { class: "small", title: LL.state.ready ? "Recolour, hide or write on the things in this shot, add depth looks and signs, or delete or move one" : LL.state.why || "Layer Lab",
+  return [el("button", { class: "small", title: LL.state.ready ? "Recolour, hide or write on the things in this shot, add depth looks and signs" + (LL_MOVE_DELETE ? ", or delete or move one" : "") : LL.state.why || "Layer Lab",
     onclick: () => actOpen("layerlab", m.path) }, "Layer Lab")]; }
 const llHere = () => tab === "Library" && ACT.open && ACT.open.kind === "layerlab";
 const llFile = p => file("layerlab/" + LL.shot + "/" + p);
@@ -117,8 +120,9 @@ function llUndoBar() { if (LL.mode === "move") return LL.shot ? undoBar(llUndoKe
   if (LAYERS.info) return undoBar(llUndoKey(), () => LAYERS.edits, layersUndoTo);
   return undoBar(llUndoKey(), () => LAYERS.words, v => { LAYERS.words = v; llDraw(); }); }
 function llDraw() { if (!LL.root || !llHere()) return; const st = LL.state || {}, o = ACT.open;
+  if (!LL_MOVE_DELETE) LL.mode = "live";
   const head = el("div", { class: "seghead" }, el("b", {}, "Layer Lab"), el("span", { class: "note", style: "margin:0" }, o ? o.path.split("/").pop() : ""), el("span", { style: "flex:1" }), o ? actChange(o) : null, el("button", { class: "small", onclick: () => { ACT.open = null; if (LAYERS.ed) LAYERS.ed.pause(); render(); } }, "Close"));
-  const modes = el("div", { class: "seg-ctl ll-modes", role: "radiogroup", "aria-label": "What to do in the shot" }, [["live", "Live edits", "Colour, hide, text, depth looks and signs, seen at once"], ["move", "Move & delete", "Take a thing out of the shot or put it somewhere else, rendered"]].map(([v, t, s]) =>
+  const modes = !LL_MOVE_DELETE ? null : el("div", { class: "seg-ctl ll-modes", role: "radiogroup", "aria-label": "What to do in the shot" }, [["live", "Live edits", "Colour, hide, text, depth looks and signs, seen at once"], ["move", "Move & delete", "Take a thing out of the shot or put it somewhere else, rendered"]].map(([v, t, s]) =>
     el("button", { type: "button", role: "radio", "aria-checked": LL.mode === v ? "true" : "false", class: LL.mode === v ? "on" : "", title: s, onclick: () => { LL.mode = v; if (v !== "live" && LAYERS.ed) LAYERS.ed.pause(); llDraw(); } }, t)));
   const undo = llUndoBar(), top = el("div", { class: "ll-top" }, modes, el("span", { style: "flex:1" }), undo);
   const side = LL.root.querySelector(".ly-side"), kept = side ? side.scrollTop : 0;
