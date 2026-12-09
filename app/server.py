@@ -3062,6 +3062,8 @@ def queue_job(body: dict) -> dict:
         raise HTTPException(400, "unknown job kind")
     if WINCUDA and windows_cuda.unsupported(kind):  # refused when queued, with the reason: never sent to WSL or bash
         raise HTTPException(501, windows_cuda.unsupported(kind))
+    # a clip with violent or mature action gets the heretic text encoder when nobody named one (encoders.py)
+    params = encoders.choose(kind, params, text_encoders(), os.environ.get("TEXT_ENCODER", "regular"))
     placement = hub.placement(body.get("placement"), kind=kind)
     if kind == "long" and (params.get("last_image") or params.get("last_same") or params.get("last_frame_from")):
         raise HTTPException(400, "a last frame is for single clips: a long video is a chain of clips")
@@ -4087,6 +4089,7 @@ app.include_router(layers_router)
 import sound  # noqa: E402  (sound effects and foley: Stable Audio Open and MMAudio, run locally, beside this file)
 sound_router, sound_build, sound_title, sound_source = sound.attach(HOME, PACK, SPARK, inside, relative, held_room, media_seconds)
 app.include_router(action_router)
+import encoders  # noqa: E402  (which text encoder a clip gets when nobody names one)
 import revise  # noqa: E402  (Restyle, Extend and Fix: work on a clip you already have, Library actions, beside this file)
 revise_router, revise_queue, revise_then = revise.attach(sys.modules[__name__])
 app.include_router(revise_router)

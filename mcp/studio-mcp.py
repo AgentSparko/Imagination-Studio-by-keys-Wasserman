@@ -75,9 +75,10 @@ TOOLS = [
                                                 "description": "Ref2VA (slow: 20 passes, about 15 minutes for 5 s at sharp; only when asked for): up to 9 Library pictures the clip takes its people, things and places "
                                                                "from; the prompt must name them <Picture 1>, <Picture 2>... in this "
                                                                "order (\"<Picture 1> walks beside <Picture 2>\"); no first_frame then"},
-                                 "text_encoder": {"type": "string", "description": "a file name from studio_state's text_encoders "
-                                                                                   "(for example an uncensored one) instead of the regular encoder; "
-                                                                                   "the clip stays on FastH3 at the chosen preset and quality"},
+                                 "text_encoder": {"type": "string", "description": "leave it out: the studio chooses (the heretic encoder for violent "
+                                                                                   "or mature action, the regular one otherwise). Name a file from "
+                                                                                   "studio_state's text_encoders, or regular, only when the filmmaker "
+                                                                                   "asks for one; the clip stays on FastH3 at the chosen preset and quality"},
                                  "seed": {"type": "integer"}, "title": {"type": "string"}}, ("prompt",))},
     {"name": "queue_voice", "description": "Queue a spoken line with Fish Audio Drama 3 (a voice take). Describe the voice and delivery in "
                                            "brackets before the words, e.g. \"[a tired older man, quiet] We should go.\". No voice cloning here: "
