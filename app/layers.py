@@ -19,6 +19,8 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
 
+import take_names  # noqa: E402  (a take's readable folder and file names, issue #257)
+
 KINDS = ("layers", "layers-clean", "layers-render")
 TITLE = "Layers"
 WORDS_MOST = 8
@@ -312,11 +314,15 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds,
             raise HTTPException(400, "edits is an object")
         path = folder / f"edits-{job_id}.json"
         path.write_text(json.dumps(edits))
-        target = home / "renders" / f"{job_id}.mp4"
+        try:  # the clip the layers were found in names the edited clip's readable folder (#257)
+            source = json.loads((folder / "layers.json").read_text()).get("video")
+        except (OSError, ValueError, AttributeError):
+            source = None
+        target = take_names.derived(home, job_id, "edit", source)
         command = [python, script, "render", "--bundle", str(folder), "--edits", str(path), "-o", str(target)]
         outputs = [str(target)]
         if params.get("resolve"):
-            pack_zip = home / "renders" / f"{job_id}-resolve.zip"
+            pack_zip = target.with_name(target.stem + "-resolve.zip")
             command += ["--resolve", str(pack_zip)]
             outputs.append(str(pack_zip))
         return command, env, outputs

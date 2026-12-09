@@ -30,6 +30,7 @@ from pathlib import Path
 from fastapi import APIRouter, HTTPException
 
 import windows_cuda  # noqa: E402  (the native Windows CUDA tier, beside this file)
+import take_names  # noqa: E402  (a take's readable folder and file names, issue #257)
 
 KINDS = ("remake",)
 TITLE = "Remake"
@@ -426,7 +427,7 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds,
         found = guard(chosen["size"], chosen["frames"], chosen["weights"])
         if not found["fits"]:
             raise HTTPException(400, found["reason"])
-        target = home / "renders" / f"{job_id}.mp4"
+        target = take_names.derived(home, job_id, "remake", chosen["clip"])  # its own readable folder (#257)
         work = home / "renders" / f".remake-{job_id}"
         command = [str(prefix / "venv/bin/python"), str(pack / "spark/spark_remake.py"), "--mode", chosen["mode"],
                    "--video", str(chosen["clip"]), "--start", f"{chosen['start']:g}", "--frames", str(chosen["frames"]),

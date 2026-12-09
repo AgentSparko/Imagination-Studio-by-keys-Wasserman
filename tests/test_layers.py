@@ -149,7 +149,9 @@ def test_the_final_keeps_its_edits_beside_the_layers_and_the_resolve_folder_is_a
     command, _, outputs = s.build("layers-render", {"bundle": "renders/job1-layers", "edits": edits, "resolve": True}, "r9")
     assert command[2] == "render" and json.loads(Path(arg(command, "--edits")).read_text()) == edits
     assert Path(arg(command, "--edits")).parent == folder
-    assert outputs == [str(s.home / "renders/r9.mp4"), str(s.home / "renders/r9-resolve.zip")] and arg(command, "--resolve") == outputs[1]
+    out = Path(outputs[0])  # its own readable folder under renders, with the Resolve folder beside it (#257)
+    assert out.parent.parent.parent == s.home / "renders" and "_edit" in out.name and out.name.endswith("_r9.mp4")
+    assert outputs[1] == str(out.with_name(out.stem + "-resolve.zip")) and arg(command, "--resolve") == outputs[1]
     command, _, outputs = s.build("layers-render", {"bundle": "renders/job1-layers", "edits": edits}, "r10")
     assert "--resolve" not in command and len(outputs) == 1
     with pytest.raises(HTTPException):

@@ -109,7 +109,9 @@ def test_a_remake_runs_int8_by_default_with_its_pictures_pins_and_a_written_prom
     for section in ("subject_definitions:", "summary:", "retention_analysis:", "detailed_description:", "overall_soundscape:", "non_diegetic_music:"):
         assert section in prompt
     assert "a tall woman with silver braids" in prompt and "00:00.500 the frame matches <Picture 1>" in prompt
-    assert outputs == [str(s.home / "renders/job1.mp4")] and env["SPARK_MODELS"] == str(s.models)
+    out = Path(outputs[0])  # its own readable folder under renders, named for a remake of the clip (#257)
+    assert len(outputs) == 1 and out.parent.parent.parent == s.home / "renders" and out.name.endswith("_remake-clip_job1.mp4")
+    assert out.parent.name == out.stem and env["SPARK_MODELS"] == str(s.models)
 
 
 def test_bf16_loads_the_base_and_the_modes_lora_and_a_hub_lora_switches_to_it_by_itself(tmp_path):
