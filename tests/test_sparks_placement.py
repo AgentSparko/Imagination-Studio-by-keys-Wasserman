@@ -536,3 +536,14 @@ def test_cancelled_clip_is_not_submitted_to_its_worker(hub, monkeypatch, tmp_pat
     assert dispatched(clip, "upload.mp4") is False
     assert posts == []
     stayed_cancelled(clip)
+
+
+def test_remote_claim_wakes_head_for_next_queued_clip(hub):
+    first = job(hub, count=2)
+    second = job(hub, count=2)
+    remote = hub.workers()[0]["address"]
+    assert hub.claim() is None  # the head leaves the free worker its first clip
+    hub.wake.clear()  # the head sleeps until a queue/worker transition wakes it
+    assert hub.claim(remote) is first
+    assert hub.wake.is_set(), "claiming a remote clip must wake the idle head"
+    assert hub.claim() is second

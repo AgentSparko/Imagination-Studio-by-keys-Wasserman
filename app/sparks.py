@@ -1339,6 +1339,8 @@ class Hub:
         job["spark"] = self.name if address is None else next((w.get("name") or address for w in self.workers() if w["address"] == address), address)
         if address is not None:
             self.state(address).update(job=job["id"], state="busy")
+            # The head may be asleep after leaving the first clip to this worker.
+            self.wake.set()
         return job
 
     def glance(self, worker: dict) -> bool:
