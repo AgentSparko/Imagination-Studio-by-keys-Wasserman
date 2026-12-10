@@ -374,3 +374,30 @@ def test_what_a_model_names_in_a_shot_becomes_clean_choices():
     assert layers.parse_suggestions("I see a kitchen") == [] and layers.parse_suggestions(None) == []
     assert len(layers.parse_suggestions("[" + ",".join(f'{{"name": "thing {i}"}}' for i in range(20)) + "]")) == layers.WORDS_MOST
 
+
+
+def test_a_swatch_has_a_plain_colour_name_an_image_model_reads():
+    import layers
+    named = {h: layers.colour_name(layers.hex_rgb(h)) for h in ("#d42a2a", "#2a5bd4", "#111111", "#1b2a4a", "#ff8fb0", "#7a4a1e")}
+    assert named == {"#d42a2a": "red", "#2a5bd4": "blue", "#111111": "black", "#1b2a4a": "navy blue", "#ff8fb0": "pink",
+                     "#7a4a1e": "brown"}
+    assert layers.colour_name(layers.lab_rgb([24.2, -0.4, -0.7])) == "charcoal grey"  # a dark grey suit, measured in Lab
+    assert layers.hex_rgb("red") is None
+
+
+def test_a_painted_person_is_drawn_again_by_remake_keeping_skin_and_other_clothes():
+    import layers
+    info = {"frames": 124, "fps": 24, "layers": [{"word": "man in grey suit", "material": [24.2, -0.4, -0.7]},
+                                                 {"word": "red car", "material": None}, {"word": "lamp"}]}
+    edits = {"layers": [{"show": True, "paint": "#d42a2a"}, {"show": True, "paint": "#2a5bd4"}, {"show": False, "paint": "#111111"}],
+             "fog": 10}
+    items = layers.painted(info, edits)
+    assert [i["index"] for i in items] == [0, 1]  # a hidden layer's swatch is never drawn
+    prompt, change, keep = layers.recast_words(items)
+    assert "the charcoal grey clothing worn by the man in grey suit to red" in prompt and "fabric, folds" in prompt
+    assert "the red car to blue" in prompt and "every face, skin and hair" in prompt
+    assert change == "the charcoal grey clothing worn by the man in grey suit is red; the red car is blue" and "skin" in keep
+    plain = layers.without_paint(edits, items)
+    assert plain["fog"] == 10 and "paint" not in plain["layers"][0] and plain["layers"][2]["paint"] == "#111111"
+    assert layers.recast_frames(info) == 124
+    assert layers.recast_frames({**info, "frames": 60}) is None  # shorter than Remake takes: the quick colour

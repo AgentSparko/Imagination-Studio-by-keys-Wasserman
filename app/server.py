@@ -1649,6 +1649,8 @@ def job_fit(job: dict, room: int | None = None) -> dict | None:
         elif kind in swap.KINDS:
             said = memory_guard.swap_check(int(params.get("quality") or swap.QUALITY), available_mb=room, card=on_card,
                                            weights=swap_build.weights())
+        elif kind == "layers-render" and (recast := layers_recast_plan(params)):
+            said = memory_guard.remake_check(layers.RECAST_SIZE, recast["frames"], "int8", available_mb=room)
         elif kind in remake.KINDS:
             said = memory_guard.remake_check(int(params.get("size") or remake.SIZE), int(params.get("frames") or 124),
                                              "bf16" if params.get("loras") else params.get("weights") or "int8", available_mb=room)
@@ -2353,6 +2355,84 @@ def shot_checked(job: dict, clip: Path, env: dict) -> bool:
     return job["status"] != "cancelled"
 
 
+def layers_recast_plan(params: dict) -> dict | None:
+    """A Layer Lab final whose colour swatch Remake draws again (layers.py, RECAST): the bundle, its info, the painted
+    layers and Remake's frames; None for the instant final (asked for, no swatch, a short clip, no Remake here)."""
+
+    if not SPARK or params.get("instant") or not isinstance(params.get("edits"), dict):
+        return None
+    try:
+        folder = layers_build.bundle_of(params.get("bundle"))
+        info = json.loads((folder / "layers.json").read_text())
+    except (HTTPException, OSError, ValueError):
+        return None
+    items, frames = layers.painted(info, params["edits"]), layers.recast_frames(info)
+    if not items or not frames or remake_build.missing("edit", "int8"):
+        return None
+    return {"folder": folder, "info": info, "items": items, "frames": frames}
+
+
+def layers_recast(job: dict, plan: dict) -> bool:
+    """A Layer Lab final with a colour swatch: the clip with every other edit, its first frame recoloured by the picture
+    editor, then Remake (edit mode) carries that frame through the clip, so the colour is real cloth. False when
+    cancelled. The quick recolour stands in when the picture editor cannot run here."""
+
+    params = job["params"]
+    prompt, change, keep = layers.recast_words(plan["items"])
+    plain = {**params, "edits": layers.without_paint(params["edits"], plan["items"])}
+    command, env, outputs = layers_build("layers-render", plain, job["id"])
+    if not run(job, command, env, "the other edits · "):
+        return False
+    final = Path(outputs[0])
+    base = final.with_name(final.stem + "-before-colour.mp4")
+    shutil.move(str(final), str(base))
+    still = final.with_name("first-frame.png")
+    frame_at(base, still, 0)
+    try:
+        command, env, made = edit_build({"image": relative(still), "prompt": prompt}, job["id"])
+    except HTTPException as error:  # no picture editor here: the quick recolour
+        job["log"] += f"[layers] the colour is the quick one: {error.detail}\n"
+        base.unlink(missing_ok=True)
+        still.unlink(missing_ok=True)
+        command, env, outputs = layers_build("layers-render", params, job["id"])
+        if not run(job, command, env):
+            return False
+        job["outputs"] = [relative(Path(p)) for p in outputs if Path(p).is_file()]
+        return True
+    job["log"] += f"[layers] the first frame recoloured: {prompt}\n"
+    if not run(job, command, env, "colour on the first frame · "):
+        return False
+    picture = next((Path(p) for p in made if Path(p).suffix == ".png" and Path(p).is_file()), None)
+    if picture is None:
+        raise RuntimeError("the picture editor wrote no picture")
+    keyframe = final.with_name("first-frame-coloured.png")
+    shutil.move(str(picture), str(keyframe))
+    if picture.parent != final.parent and picture.parent.name.endswith(job["id"].rsplit("-", 1)[-1]):
+        shutil.rmtree(picture.parent, ignore_errors=True)  # the editor's own folder held only this picture
+    still.unlink(missing_ok=True)
+    seconds = plan["frames"] / remake.FPS
+    if plan["frames"] < plan["info"]["frames"] - 2:
+        job["log"] += f"[layers] Remake takes at most {seconds:.1f} s: the final is the first {seconds:.1f} s of the clip\n"
+    command, env, made = remake_build("remake", {"mode": "edit", "video": relative(base), "pictures": [relative(keyframe)],
+                                                 "pins": [0], "start": 0, "frames": plan["frames"], "size": layers.RECAST_SIZE,
+                                                 "change": change, "keep": keep}, job["id"])
+    try:
+        if not run(job, command, env, "Remake draws the colour · "):
+            return False
+    finally:
+        shutil.rmtree(HOME / "renders" / f".remake-{job['id']}", ignore_errors=True)
+    drawn = Path(made[0])
+    if not drawn.is_file():
+        raise RuntimeError("Remake wrote no clip")
+    shutil.move(str(drawn), str(final))
+    if drawn.parent != final.parent:
+        shutil.rmtree(drawn.parent, ignore_errors=True)  # Remake's own folder for this job, empty now
+    for left in final.parent.glob(base.stem + ".*"):  # the clip without the colour, and what was written beside it
+        left.unlink(missing_ok=True)
+    job["outputs"] = [relative(final)] + [relative(Path(p)) for p in outputs[1:] if Path(p).is_file()]
+    return True
+
+
 def long_take(job: dict) -> bool:
     """A video longer than one clip: render it piece by piece, each opening on the last frame of the one before, and join."""
 
@@ -2434,6 +2514,8 @@ def local_ram_need(job: dict) -> int | None:
         room = memory_guard.sound_check(route, float(seconds))
     elif kind in swap.KINDS:
         room = memory_guard.swap_check(int(params.get("quality") or swap.QUALITY), weights=swap_build.weights())
+    elif kind == "layers-render" and (recast := layers_recast_plan(params)):
+        room = memory_guard.remake_check(layers.RECAST_SIZE, recast["frames"], "int8")
     elif kind in remake.KINDS:
         room = memory_guard.remake_check(int(params.get("size") or remake.SIZE), int(params.get("frames") or 124),
                                          "bf16" if params.get("loras") else params.get("weights") or "int8")
@@ -2573,6 +2655,9 @@ def perform_job(job: dict, worker: dict | None = None) -> None:
             export(job)
         elif job["kind"] == "long":
             if not long_take(job):
+                return
+        elif job["kind"] == "layers-render" and (recast := layers_recast_plan(params)):
+            if not layers_recast(job, recast):  # a colour swatch drawn again by the picture editor and Remake
                 return
             if params.get("silent"):  # the joined video, delivered silent like a single clip (hush)
                 hush(HOME / job["outputs"][0])

@@ -468,4 +468,5 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds,
         except (TypeError, ValueError):
             return None
 
+    build.missing = missing  # why Remake cannot run here, for a Layer Lab swatch's final (layers.py, RECAST)
     return router, build, title, source_of, guess

@@ -124,9 +124,13 @@ function layersEditor(o) { const info = LAYERS.info, e = LAYERS.edits;
         el("button", { class: "small", onclick: () => { ed.pinning = []; toast("Click the sign's four corners, clockwise from the top left, on this frame"); } }, "Add a sign"))),
     el("div", { class: "note" }, plateNote),
     el("div", { class: "row", style: "margin-top:10px" }, el("label", { class: "ll-check" }, bind(LAYERS, "resolve", el("input", { type: "checkbox", style: "width:auto" })), "and a folder for DaVinci Resolve (ProRes 4444 layers with alpha, clean plate, depth pass)"),
-      el("button", { class: "hot", disabled: ACT.busy, onclick: () => actQueue("layers-render", { bundle: info.folder, edits: LAYERS.edits, resolve: !!LAYERS.resolve }, "layers-render") }, "Render the final")),
+      el("button", { class: "hot", disabled: ACT.busy, onclick: () => actQueue("layers-render", { bundle: info.folder, edits: LAYERS.edits, resolve: !!LAYERS.resolve, instant: !!LAYERS.instant }, "layers-render") }, "Render the final")),
+    // a colour swatch: the final draws the new colour again with the picture editor and Remake (layers.py, RECAST)
+    (LAYERS.edits.layers || []).some(l => l && l.paint && l.show !== false) ? el("div", { class: "row note" },
+      "Colour change: the final draws the new colour as real cloth with the picture editor and Remake, about 4 to 5 minutes for 5 seconds.",
+      el("label", { class: "ll-check" }, bind(LAYERS, "instant", el("input", { type: "checkbox", style: "width:auto" })), "quick colour only (seconds)")) : null,
     actShow("layers-render", job => el("div", {}, el("video", { class: "main", src: file(job.outputs[0]), controls: true, style: "margin-top:8px" }),
-      job.outputs[1] ? el("a", { href: file(job.outputs[1]), download: "" }, "Download the Resolve folder (.zip)") : null)),
+      job.outputs.find(p => p.endsWith(".zip")) ? el("a", { href: file(job.outputs.find(p => p.endsWith(".zip"))), download: "" }, "Download the Resolve folder (.zip)") : null)),
     el("div", { class: "row" }, el("button", { class: "small", onclick: () => { LAYERS.info = null; if (LAYERS.ed) LAYERS.ed.dispose(); LAYERS.ed = null; LAYERS.for = o.path; llDraw(); } }, "Find other layers"))); }
 
 // text drawn here once, as a picture: the final places this same picture (layers_core.Renderer)
@@ -161,6 +165,8 @@ function layersHomography(q) { const dst = [[0, 0], [1, 0], [1, 1], [0, 1]], A =
     for (let r = 0; r < 8; r++) if (r !== c) { const f = A[r][c] / A[c][c]; for (let k = c; k < 8; k++) A[r][k] -= f * A[c][k]; b[r] -= f * b[c]; } }
   const h = b.map((v, i) => v / A[i][i]); return [h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], 1]; }
 
+// layers_core.py's MATERIAL_L_WEIGHT, MATERIAL_NEAR, MATERIAL_FAR, PAINT_LIGHT and PAINT_TEXTURE, as GLSL numbers
+const LY_MAT = ["0.5", "7.0", "15.0", "0.55", "0.6"];
 const LY_VERT = `#version 300 es
 in vec2 p; out vec2 vUV; void main() { vUV = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5); gl_Position = vec4(p, 0.0, 1.0); }`;
 const LY_COMMON = `#version 300 es
@@ -172,18 +178,33 @@ vec3 tile(int k, vec2 uv) { vec2 cr = vec2(float(k % int(uGrid.x)), float(k / in
 `;
 const LY_COMPOSITE = LY_COMMON + `
 uniform sampler2D uText, uSign; uniform vec2 uSize; uniform int uL, uSigns;
-uniform vec4 uPaint[8]; uniform float uShow[8], uHue[8], uSat[8], uMain[8], uTextOn[8], uLight[8], uTextA[8], uSignA[4];
+uniform vec4 uPaint[8], uMat[8]; uniform float uPaintTile[8],  uShow[8], uHue[8], uSat[8], uMain[8], uTextOn[8], uLight[8], uTextA[8], uSignA[4];
 uniform vec4 uFollow[8], uPlace[8]; uniform mat3 uSignH[4];
 vec3 rgb2hsv(vec3 c) { float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), d = mx - mn, h = 0.0;
   if (d > 1e-6) { if (mx == c.r) h = mod((c.g - c.b) / d, 6.0); else if (mx == c.g) h = (c.b - c.r) / d + 2.0; else h = (c.r - c.g) / d + 4.0; h *= 60.0; }
   return vec3(h, mx > 1e-6 ? d / mx : 0.0, mx); }
+// Lab (D65), the same formulas as layers_core.py's torch_lab and torch_rgb: a swatch recolours the layer's material
+vec3 lab(vec3 c) { vec3 l = mix(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, step(c, vec3(0.04045)));
+  vec3 x = mat3(0.4124564, 0.2126729, 0.0193339, 0.3575761, 0.7151522, 0.1191920, 0.1804375, 0.0721750, 0.9503041) * l / vec3(0.95047, 1.0, 1.08883);
+  vec3 f = mix(7.787 * x + 16.0 / 116.0, pow(max(x, vec3(1e-9)), vec3(1.0 / 3.0)), step(vec3(0.008856), x));
+  return vec3(116.0 * f.y - 16.0, 500.0 * (f.x - f.y), 200.0 * (f.y - f.z)); }
+vec3 rgbOfLab(vec3 v) { float fy = (v.x + 16.0) / 116.0; vec3 f = vec3(fy + v.y / 500.0, fy, fy - v.z / 200.0);
+  vec3 x = mix((f - 16.0 / 116.0) / 7.787, f * f * f, step(vec3(0.008856), f * f * f)) * vec3(0.95047, 1.0, 1.08883);
+  vec3 l = max(mat3(3.2404542, -0.9692660, 0.0556434, -1.5371385, 1.8760108, -0.2040259, -0.4985314, 0.0415560, 1.0572252) * x, 0.0);
+  return clamp(mix(1.055 * pow(max(l, vec3(1e-9)), vec3(1.0 / 2.4)) - 0.055, 12.92 * l, step(l, vec3(0.0031308))), 0.0, 1.0); }
 vec3 hsv2rgb(vec3 c) { vec3 k = mod(vec3(5.0, 3.0, 1.0) + c.x / 60.0, 6.0); return c.z - c.z * c.y * max(min(min(k, 4.0 - k), 1.0), 0.0); }
 void main() {
   vec3 c = tile(0, vUV), plate = tile(2, vUV); vec2 px = vUV * uSize; float keep = 0.0;
   for (int i = 0; i < 8; i++) { if (i >= uL) break; if (uShow[i] > 0.5) keep = max(keep, tile(3 + i, vUV).r); }
   for (int i = 0; i < 8; i++) { if (i >= uL) break; float a = tile(3 + i, vUV).r;
     if (uShow[i] < 0.5) { c = mix(c, plate, a * (1.0 - keep)); continue; }
-    if (uPaint[i].a > 0.5) { float r = dot(c, vec3(0.299, 0.587, 0.114)) / max(uLight[i], 0.05);
+    if (uPaint[i].a > 0.5 && uMat[i].a > 0.5) { vec3 v = lab(c), w = lab(uPaint[i].rgb), m = uMat[i].xyz;
+      float d = length(vec3((v.x - m.x) * ${LY_MAT[0]}, v.y - m.y, v.z - m.z)), on = 1.0 - smoothstep(${LY_MAT[1]}, ${LY_MAT[2]}, d);
+      float L = clamp(v.x + (w.x - m.x) * ${LY_MAT[3]}, 0.0, 100.0), keep = smoothstep(2.0, 16.0, L) * (1.0 - smoothstep(90.0, 99.0, L));
+      keep *= clamp(L / max(w.x, 1.0), 0.3, 1.0);
+      float pa = uPaintTile[i] >= 0.0 ? tile(int(uPaintTile[i]), vUV).r : a;  // a person: without hair, face and hands
+      c = mix(c, rgbOfLab(vec3(L, w.yz * keep + (v.yz - m.yz) * ${LY_MAT[4]})), pa * on); }
+    else if (uPaint[i].a > 0.5) { float r = dot(c, vec3(0.299, 0.587, 0.114)) / max(uLight[i], 0.05);
       c = mix(c, clamp(uPaint[i].rgb * clamp(r, 0.0, 1.6), 0.0, 1.0), a * (1.0 - smoothstep(2.2, 3.5, r))); }
     if (uHue[i] != 0.0 || uSat[i] != 1.0) { vec3 hsv = rgb2hsv(c); float w = a;
       if (uMain[i] >= 0.0) { float d = abs(hsv.x - uMain[i]); d = min(d, 360.0 - d); w *= (1.0 - smoothstep(${LY_TOL * 0.5}.0, ${LY_TOL}.0, d)) * smoothstep(0.06, 0.18, hsv.y); }
@@ -260,6 +281,8 @@ function layersGL(info, edits) {
     gl.uniform4fv(loc(P1, "uFollow"), v4((l, I) => I.follow[f] || [1, 0, 0, 0]));
     gl.uniform4fv(loc(P1, "uPlace"), v4(l => l.text ? [l.text.x, l.text.y, l.text.w, l.text.h] : [0, 0, 1, 1]));
     gl.uniform4fv(loc(P1, "uPaint"), v4(l => l.paint ? [...lyRGB(l.paint), 1] : [0, 0, 0, 0]));
+    gl.uniform1fv(loc(P1, "uPaintTile"), arr((l, I) => I.paint_tile ?? -1));
+    gl.uniform4fv(loc(P1, "uMat"), v4((l, I) => I.material ? [I.material[0], I.material[1], I.material[2], 1] : [0, 0, 0, 0]));
     const S = Math.min(4, edits.signs.length), hs = new Float32Array(36), sa = new Float32Array(4);
     for (let j = 0; j < S; j++) { const q = edits.signs[j].corners[f], h = layersHomography(q); hs.set([h[0], h[3], h[6], h[1], h[4], h[7], h[2], h[5], h[8]], j * 9); sa[j] = edits.signs[j].opacity ?? 1; }
     gl.uniform1i(loc(P1, "uSigns"), S); gl.uniformMatrix3fv(loc(P1, "uSignH"), false, hs); gl.uniform1fv(loc(P1, "uSignA"), sa);

@@ -11,14 +11,17 @@ Credits: SAM 3.1 by Meta (SAM License), Depth Anything 3 by ByteDance Seed (Apac
 the remover is Akatz Labs' H3 Relay with their Person Remover LoRA on MiniMax H3 (MiniMax H3 Community License)."""
 from __future__ import annotations
 
+import colorsys
 import json
 import math
 import os
+import re
 import sys
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
 
+import remake  # noqa: E402  (a colour swatch's final is drawn again by Remake, edit mode)
 import take_names  # noqa: E402  (a take's readable folder and file names, issue #257)
 
 KINDS = ("layers", "layers-clean", "layers-render")
@@ -35,6 +38,94 @@ LICENCE = "SAM 3.1 (Meta): SAM License. Depth Anything 3 (ByteDance Seed): Apach
 FIND_S = {480: 105, 768: 115, 1080: 125}
 CLEAN_WINDOW_S = {480: 80, 768: 250, 1080: 250}   # one window of 22 frames of the remover
 RENDER_S = {480: 6, 768: 8, 1080: 14}
+# A colour swatch on the final. The instant recolour (layers_core) can only shift the colours of the pixels there are,
+# which never looks like new cloth; so the final draws it again: the clip with every other edit is rendered first, the
+# picture editor recolours its first frame, and Remake (remake.py, edit mode) carries that frame through the clip, the
+# new colour as real fabric with its own folds and light. About four minutes for five seconds on a Spark (RECAST_SIZE,
+# Remake's short edge). "instant": true on the job keeps the quick recolour; so does a clip shorter than Remake takes.
+RECAST_SIZE = 480
+RECAST_EDIT_S = 30
+PERSON = re.compile(r"\b(man|men|woman|women|person|people|guy|guys|girl|girls|boy|boys|child|children|kid|kids|lady|"
+                    r"gentleman|actor|actress|someone|pedestrians?|player|dancer|soldier|officer|driver|worker|he|she|"
+                    r"him|her|they|figure|character|businessman|businesswoman|cop|policeman|rider|cyclist|runner)\b", re.I)
+HUES = ((12, "red"), (40, "orange"), (66, "yellow"), (160, "green"), (195, "teal"), (255, "blue"), (290, "purple"),
+        (335, "pink"), (361, "red"))
+
+
+def hex_rgb(value: str) -> tuple[float, float, float] | None:
+    text = str(value or "").strip().lstrip("#")
+    if not re.fullmatch(r"[0-9a-fA-F]{6}", text):
+        return None
+    return tuple(int(text[i:i + 2], 16) / 255 for i in (0, 2, 4))
+
+
+def lab_rgb(lab) -> tuple[float, float, float]:
+    """sRGB 0..1 of a CIE Lab (D65) colour, clipped: the inverse of layers_core.lab_of."""
+    fy = (float(lab[0]) + 16) / 116
+    f = (fy + float(lab[1]) / 500, fy, fy - float(lab[2]) / 200)
+    xyz = [(v ** 3 if v ** 3 > 0.008856 else (v - 16 / 116) / 7.787) * w for v, w in zip(f, (0.95047, 1.0, 1.08883))]
+    m = ((3.2404542, -1.5371385, -0.4985314), (-0.9692660, 1.8760108, 0.0415560), (0.0556434, -0.2040259, 1.0572252))
+    lin = [max(0.0, sum(r[k] * xyz[k] for k in range(3))) for r in m]
+    return tuple(min(1.0, 12.92 * v if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055) for v in lin)
+
+
+def colour_name(rgb) -> str:
+    """A plain name an image model reads for an sRGB colour (0..1): "deep red", "navy blue", "light grey"."""
+    hue, light, sat = colorsys.rgb_to_hls(*rgb)
+    if sat < 0.15 or max(rgb) - min(rgb) < 0.07:
+        return ("black" if light < 0.12 else "charcoal grey" if light < 0.3 else "grey" if light < 0.62
+                else "light grey" if light < 0.86 else "white")
+    name = next(n for top, n in HUES if hue * 360 < top)
+    if name == "orange" and light < 0.4:
+        return "brown" if light > 0.15 else "dark brown"
+    if name == "red" and light > 0.68:
+        return "pale pink" if light > 0.85 else "pink"
+    if name == "blue" and light < 0.3:
+        return "navy blue"
+    if name == "yellow" and light < 0.35:
+        return "olive"
+    shade = "deep " if light < 0.3 else "dark " if light < 0.4 else "pale " if light > 0.82 else "light " if light > 0.68 else ""
+    return shade + name
+
+
+def painted(info: dict, edits: dict) -> list[dict]:
+    """The shown layers the edits give a colour swatch: index, word, swatch and the material it was (layers.json)."""
+    found = []
+    for i, (layer, edit) in enumerate(zip(info.get("layers") or [], (edits or {}).get("layers") or [])):
+        if isinstance(edit, dict) and hex_rgb(edit.get("paint")) and edit.get("show", True) is not False:
+            found.append({"index": i, "word": str(layer.get("word") or "the layer"), "paint": str(edit["paint"]),
+                          "material": layer.get("material")})
+    return found
+
+
+def without_paint(edits: dict, items: list[dict]) -> dict:
+    """The edits with the swatches the picture editor and Remake draw taken out."""
+    gone = {item["index"] for item in items}
+    return {**edits, "layers": [({k: v for k, v in edit.items() if k != "paint"} if i in gone and isinstance(edit, dict) else edit)
+                                for i, edit in enumerate(edits.get("layers") or [])]}
+
+
+def recast_words(items: list[dict]) -> tuple[str, str, str]:
+    """(the picture editor's prompt, Remake's change, what Remake keeps) for the painted layers: a person's swatch
+    recolours the clothing of the colour measured (their material), never their skin or hair."""
+    asks, changes = [], []
+    for item in items:
+        colour = colour_name(hex_rgb(item["paint"]))
+        was = colour_name(lab_rgb(item["material"])) if item.get("material") else ""
+        if PERSON.search(item["word"]):
+            thing, made = f"the {was + ' ' if was else ''}clothing worn by the {item['word']}", "fabric, folds, shading and light"
+        else:
+            thing, made = f"the {item['word']}", "material, texture, shading and light"
+        asks.append(f"Change the colour of {thing} to {colour}, with the same {made}")
+        changes.append(f"{thing} is {colour}")
+    keep = "every face, skin and hair, clothing of other colours, the setting, the light and the framing"
+    return ". ".join(asks) + f". Keep everything else exactly the same: {keep}.", "; ".join(changes), keep
+
+
+def recast_frames(info: dict) -> int | None:
+    """Remake's frame count for the clip of the bundle, None when it is shorter than Remake takes."""
+    seconds = info.get("frames", 0) / max(float(info.get("fps") or 24), 1.0)
+    return remake.frames_for(seconds) if seconds >= remake.FRAMES[0] / remake.FPS - 0.01 else None
 
 
 SUGGEST = ("These are three frames of the same shot at different moments, left to right, so the same things appear in each. List the distinct main things in the shot that someone might "
@@ -354,8 +445,14 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds,
             if kind == "layers-clean":
                 frames = json.loads((folder / "layers.json").read_text())["frames"]
                 return band(short, CLEAN_WINDOW_S) * (math.ceil((frames + 8) / 21) + 1)     # the windows and the clean first frame
-            return band(short, RENDER_S) * (6 if kind == "layers-render" and params.get("resolve") else 1)
+            quick = band(short, RENDER_S) * (6 if kind == "layers-render" and params.get("resolve") else 1)
+            info = json.loads((folder / "layers.json").read_text())
+            frames = recast_frames(info)
+            if params.get("instant") or not frames or not painted(info, params.get("edits") or {}):
+                return quick
+            return quick + RECAST_EDIT_S + (remake.estimate(frames, RECAST_SIZE) or 0)
         except (HTTPException, KeyError, OSError, ValueError, TypeError):
             return None
 
+    build.bundle_of = bundle_of  # the bundle a final is drawn from, for a swatch's Remake (server.layers_recast)
     return router, build, title, source_of, guess

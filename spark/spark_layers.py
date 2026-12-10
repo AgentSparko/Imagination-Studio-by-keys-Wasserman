@@ -96,6 +96,8 @@ def find(args) -> None:
     W, H = clip["size"]
     timing["prepare_s"] = round(time.time() - t, 2)
     say(f"{clip['frames']} frames of {W}x{H}; finding " + ", ".join(f"“{w['word']}”" for w in words))
+    # a person's hair, face, neck and hands, found in the same pass and kept out of their colour (paint_<i>.mkv)
+    helpers = [{"word": w, "most": 8, "new": False} for w in core.PROTECT_WORDS] if any(core.PERSON.search(w["word"]) for w in words) else []
     # ComfyUI: SAM 3.1 and Depth Anything 3, with the studio's own two nodes
     sg.ensure_server("layers")
     have = sg.call("/object_info")
@@ -114,7 +116,7 @@ def find(args) -> None:
          "2": {"class_type": "GetVideoComponents", "inputs": {"video": ["1", 0]}},
          "3": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": SAM}},
          "4": {"class_type": "StudioLayersFind", "inputs": {"images": ["2", 0], "model": ["3", 0], "clip": ["3", 1],
-                                                            "words": json.dumps(words), "threshold": args.threshold,
+                                                            "words": json.dumps(words + helpers), "threshold": args.threshold,
                                                             "interval": args.interval, "folder": folder}}}
     if depth_model:
         w["5"] = {"class_type": "LoadDA3Model", "inputs": {"model_name": depth_model, "weight_dtype": "default"}}
@@ -139,9 +141,20 @@ def find(args) -> None:
     t = time.time()
     source = core.read_video(bundle / "source.mp4", W, H)
     mattes = [np.load(work / f"matte_{i}.npy") for i in range(len(words))]
+    kept = [np.load(work / f"matte_{len(words) + k}.npy") for k in range(len(helpers)) if (work / f"matte_{len(words) + k}.npy").is_file()]
     near = np.load(work / "depth.npy").astype(np.float32) if depth_model else np.full((clip["frames"], H, W), 0.5, np.float32)
-    count = min(len(source), *(len(m) for m in mattes), len(near))
+    count = min(len(source), *(len(m) for m in mattes + kept), len(near))
     source, mattes, near = source[:count], [m[:count] for m in mattes], near[:count]
+    protect = np.max(np.stack([m[:count] for m in kept]), 0) if kept else None
+    paints = []
+    for word, matte in zip(words, mattes):
+        if protect is None or not core.PERSON.search(word["word"]):
+            paints.append(None)
+            continue
+        # the person without their hair, face, neck and hands, a little grown so no edge of skin takes the colour
+        import cv2
+        grown = np.stack([cv2.dilate(m, np.ones((5, 5), np.uint8)) for m in protect])
+        paints.append((matte.astype(np.uint16) * (255 - grown) // 255).astype(np.uint8))
     layers = []
     small = 2 if W > 1000 else 1
     for i, (word, matte, seen) in enumerate(zip(words, mattes, found["layers"])):
@@ -150,12 +163,15 @@ def find(args) -> None:
         entry = {"word": word["word"], "most": word["most"], "new": word["new"], "objects": seen["objects"],
                  "scores": seen["scores"], "frames_seen": seen["frames_seen"], "cover": seen["mean_cover"], "start": start}
         if start is None:
-            entry.update(hue=0.0, hue_share=0.0, follow=[[1, 0, 0, 0]] * count, light=[0.5] * count, place=None)
+            entry.update(hue=0.0, hue_share=0.0, material=None, material_share=0.0, follow=[[1, 0, 0, 0]] * count, light=[0.5] * count, place=None)
         else:
             hue, share = core.main_hue(source, matte)
+            material, material_share = core.main_material(source, matte)
             moves = core.follow(source[:, ::small, ::small], matte[:, ::small, ::small], start)
-            entry.update(hue=hue, hue_share=share, follow=[[a, b, x * small, y * small] for a, b, x, y in moves],
+            entry.update(hue=hue, hue_share=share, material=material, material_share=material_share, follow=[[a, b, x * small, y * small] for a, b, x, y in moves],
                          light=core.layer_light(source[:, ::2, ::2], matte[:, ::2, ::2]), place=core.placement(matte, start))
+        if paints[i] is not None:
+            core.write_video(paints[i], bundle / f"paint_{i}.mkv", W, H, "gray")
         layers.append(entry)
     timing["layer_info_s"] = round(time.time() - t, 2)
     t = time.time()
@@ -165,7 +181,9 @@ def find(args) -> None:
     core.write_video(plate, bundle / "plate_quick.mkv", W, H)
     timing["plate_s"] = round(time.time() - t, 2)
     t = time.time()
-    layout = core.write_atlas(bundle / "atlas.mp4", source, near, plate, mattes)
+    layout = core.write_atlas(bundle / "atlas.mp4", source, near, plate, mattes, paints)
+    for i, tile in layout.get("paint_tiles", {}).items():
+        layers[int(i)]["paint_tile"] = tile
     timing["atlas_s"] = round(time.time() - t, 2)
     focus = 0.7
     if layers and layers[0]["start"] is not None:
@@ -188,6 +206,14 @@ def load_bundle(bundle: Path) -> tuple[dict, np.ndarray, list, np.ndarray]:
     mattes = [core.read_video(bundle / f"matte_{i}.mkv", W, H, "gray")[:info["frames"]] for i in range(len(info["layers"]))]
     near = core.read_video(bundle / "near.mkv", W, H, "gray16le")[:info["frames"]].astype(np.float32) / 65535
     return info, source, mattes, near
+
+
+def load_paints(bundle: Path, info: dict) -> list:
+    """Each layer's paint matte (a person without hair, face and hands), None for a layer without one."""
+    W, H = info["size"]
+    return [core.read_video(bundle / f"paint_{i}.mkv", W, H, "gray")[:info["frames"]]
+            if layer.get("paint_tile") is not None and (bundle / f"paint_{i}.mkv").is_file() else None
+            for i, layer in enumerate(info["layers"])]
 
 
 def clean(args) -> None:
@@ -233,7 +259,7 @@ def clean(args) -> None:
     info["plates"]["rebuilt"] = "plate_rebuilt.mkv"
     info["rebuilt_layers"] = chosen
     info["plate"] = "rebuilt"
-    layout = core.write_atlas(bundle / "atlas.mp4", source, near, plate, mattes)
+    layout = core.write_atlas(bundle / "atlas.mp4", source, near, plate, mattes, load_paints(bundle, info))
     info["atlas"] = {"file": "atlas.mp4", **layout}
     info.setdefault("timing", {})["clean_s"] = round(time.time() - started, 2)
     (bundle / "layers.json").write_text(json.dumps(info))
@@ -248,6 +274,7 @@ def render(args) -> None:
     bundle = Path(args.bundle)
     edits = json.loads(Path(args.edits).read_text())
     info, source, mattes, near = load_bundle(bundle)
+    paints = load_paints(bundle, info)
     W, H = info["size"]
     name = info["plates"].get(edits.get("plate") or info.get("plate", "quick")) or info["plates"]["quick"]
     plate = core.read_video(bundle / name, W, H)[:info["frames"]]
@@ -265,11 +292,12 @@ def render(args) -> None:
         pl = to(plate[i]).permute(2, 0, 1).float() / 255
         mt = torch.stack([to(m[i]).float() / 255 for m in mattes]) if mattes else torch.zeros((0, H, W), device=device)
         nr = to(near[i])
+        pt = {k: to(m[i]).float() / 255 for k, m in enumerate(paints) if m is not None}
         if pack:
-            out, colour, alpha = renderer.frame(i, src, pl, mt, nr, overlay=True)
+            out, colour, alpha = renderer.frame(i, src, pl, mt, nr, overlay=True, paints=pt)
             overlays[i] = (torch.cat([colour, alpha[None]]).permute(1, 2, 0) * 255 + 0.5).clamp(0, 255).byte().cpu().numpy()
         else:
-            out = renderer.frame(i, src, pl, mt, nr)
+            out = renderer.frame(i, src, pl, mt, nr, paints=pt)
         final[i] = (out.permute(1, 2, 0) * 255 + 0.5).clamp(0, 255).byte().cpu().numpy()
         if i % 24 == 0:
             say(f"step {i + 1}/{len(source)}")

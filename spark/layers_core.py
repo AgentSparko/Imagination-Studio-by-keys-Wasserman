@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import subprocess
 from pathlib import Path
 
@@ -76,6 +77,20 @@ H264_WEB = ["-vf", "scale=out_color_matrix=bt709:out_range=tv", "-c:v", "libx264
 # ------------------------------------------------------------------------------------------------- what a layer is
 PAINT_MOST = 1.6                      # a painted layer's brightest shade, against the layer's own light
 PAINT_LEAVE = (2.2, 3.5)              # what is this much brighter than the layer keeps its own colour: a highlight, or sky seen through rotor blades
+# A swatch recolours the layer's material: the colour most of the layer is made of (a suit's grey, a car's paint),
+# measured in Lab when the layers are found. A point counts as that material by its distance in Lab, lightness
+# counted at MATERIAL_L_WEIGHT (shade changes lightness, not what a thing is made of): within MATERIAL_NEAR fully, past
+# MATERIAL_FAR not at all, so skin, a white shirt or a tie inside a person keep their own colour.
+MATERIAL_L_WEIGHT = 0.5
+# A person's colour is their clothes': hair, face, neck and hands are found with them (SAM, the same pass) and kept out
+# of the paint matte, so a swatch on "the man" recolours his suit and never his skin or hair.
+PERSON = re.compile(r"\b(man|men|woman|women|person|people|guy|guys|girl|girls|boy|boys|child|children|kid|kids|lady|"
+                    r"gentleman|actor|actress|someone|pedestrians?|player|dancer|soldier|officer|driver|worker|he|she|"
+                    r"him|her|they|figure|character|businessman|businesswoman|cop|policeman|rider|cyclist|runner)\b", re.I)
+PROTECT_WORDS = ("hair", "face", "neck", "hand")
+MATERIAL_NEAR, MATERIAL_FAR = 7.0, 15.0
+PAINT_LIGHT = 0.55                    # how far the material's lightness moves to the swatch's (shade and texture stay)
+PAINT_TEXTURE = 0.6                   # how much of the material's own colour variation stays under the new colour
 
 
 def hue_of(rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -90,6 +105,43 @@ def hue_of(rgb: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     h = np.where(d > 1e-6, h * 60.0, 0.0)
     s = np.where(mx > 1e-6, d / np.where(mx > 1e-6, mx, 1.0), 0.0)
     return h, s, mx
+
+
+def lab_of(rgb: np.ndarray) -> np.ndarray:
+    """CIE Lab (D65) of uint8 or float 0..1 sRGB, [..., 3]; the same formula as torch_lab and the shader's lab()."""
+
+    c = rgb.astype(np.float32) / (255.0 if rgb.dtype == np.uint8 else 1.0)
+    lin = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+    xyz = lin @ np.array(SRGB_TO_XYZ, np.float32).T / np.array(D65, np.float32)
+    f = np.where(xyz > 0.008856, np.cbrt(np.maximum(xyz, 1e-9)), 7.787 * xyz + 16.0 / 116.0)
+    return np.stack([116.0 * f[..., 1] - 16.0, 500.0 * (f[..., 0] - f[..., 1]), 200.0 * (f[..., 1] - f[..., 2])], -1)
+
+
+def main_material(frames: np.ndarray, matte: np.ndarray, step: int = 4) -> tuple[list[float] | None, float]:
+    """The colour most of a layer is made of, in Lab: the peak of an (a, b) histogram over the matte's points every
+    `step`th frame, then the median lightness and mean colour of the points near it. Returns ([L, a, b], the share of
+    the layer's points that are that material); (None, 0) when the layer has too few points."""
+
+    picked = frames[::step, ::2, ::2]
+    use = matte[::step, ::2, ::2] > 200
+    if use.sum() < 50:
+        return None, 0.0
+    lab = lab_of(picked[use])
+    lab = lab[(lab[:, 0] > 4) & (lab[:, 0] < 97)]  # crushed shadows and blown highlights say nothing of the material
+    if len(lab) < 50:
+        return None, 0.0
+    bins, ea, eb = np.histogram2d(lab[:, 1], lab[:, 2], bins=40, range=[[-80, 80], [-80, 80]])
+    smooth = bins.copy()
+    for axis in (0, 1):
+        smooth = 2 * smooth + np.roll(smooth, 1, axis) + np.roll(smooth, -1, axis)
+    ia, ib = np.unravel_index(int(smooth.argmax()), smooth.shape)
+    centre = np.array([(ea[ia] + ea[ia + 1]) / 2, (eb[ib] + eb[ib + 1]) / 2], np.float32)
+    near = np.hypot(lab[:, 1] - centre[0], lab[:, 2] - centre[1]) < MATERIAL_NEAR
+    chosen = lab[near]
+    light = float(np.median(chosen[:, 0]))
+    same = near & (np.abs(lab[:, 0] - light) * MATERIAL_L_WEIGHT < MATERIAL_FAR)
+    material = [round(light, 2), round(float(chosen[:, 1].mean()), 2), round(float(chosen[:, 2].mean()), 2)]
+    return material, round(float(same.mean()), 3)
 
 
 def main_hue(frames: np.ndarray, matte: np.ndarray, step: int = 4) -> tuple[float, float]:
@@ -259,14 +311,18 @@ def atlas_layout(count: int, width: int, height: int) -> dict:
     return {"tile": [tw, th], "cols": cols, "rows": rows, "size": [tw * cols, th * rows]}
 
 
-def write_atlas(path: Path, source: np.ndarray, near: np.ndarray, plate: np.ndarray, mattes: list[np.ndarray]) -> dict:
+def write_atlas(path: Path, source: np.ndarray, near: np.ndarray, plate: np.ndarray, mattes: list[np.ndarray],
+                paints: list | None = None) -> dict:
     """The preview the browser plays: one video whose frames are tiles side by side, so every pass stays on the same
-    frame: the clip, its nearness, the clean plate, then one matte a layer."""
+    frame: the clip, its nearness, the clean plate, one matte a layer, then the paint matte of each person layer
+    (``paints``, None for a layer without one; a layer's tile number is in layout["paint_tiles"])."""
+
+    extra = [(i, m) for i, m in enumerate(paints or []) if m is not None]
 
     import cv2
 
     N, H, W = source.shape[:3]
-    layout = atlas_layout(3 + len(mattes), W, H)
+    layout = atlas_layout(3 + len(mattes) + len(extra), W, H)
     tw, th = layout["tile"]
     cols = layout["cols"]
 
@@ -275,13 +331,15 @@ def write_atlas(path: Path, source: np.ndarray, near: np.ndarray, plate: np.ndar
             canvas = np.zeros((layout["size"][1], layout["size"][0], 3), np.uint8)
             tiles = [source[t], np.repeat((near[t].astype(np.float32) * 255).clip(0, 255).astype(np.uint8)[..., None], 3, -1), plate[t]]
             tiles += [np.repeat(m[t][..., None], 3, -1) for m in mattes]
+            tiles += [np.repeat(m[t][..., None], 3, -1) for _, m in extra]
             for k, tile in enumerate(tiles):
                 r, c = divmod(k, cols)
                 canvas[r * th:(r + 1) * th, c * tw:(c + 1) * tw] = cv2.resize(tile, (tw, th), interpolation=cv2.INTER_AREA)
             yield canvas
 
     write_video(frames(), path, layout["size"][0], layout["size"][1], codec=H264_WEB)
-    layout["order"] = ["source", "near", "plate"] + [f"matte_{i}" for i in range(len(mattes))]
+    layout["order"] = ["source", "near", "plate"] + [f"matte_{i}" for i in range(len(mattes))]+ [f"paint_{i}" for i, _ in extra]
+    layout["paint_tiles"] = {str(i): 3 + len(mattes) + k for k, (i, _) in enumerate(extra)}
     return layout
 
 
@@ -383,7 +441,7 @@ class Renderer:
         grid = torch.stack([u * 2 - 1, v * 2 - 1], -1)[None]
         return torch.nn.functional.grid_sample(picture, grid, mode="bilinear", padding_mode=padding, align_corners=False)[0]
 
-    def frame(self, t: int, source, plate, mattes, near, overlay: bool = False):
+    def frame(self, t: int, source, plate, mattes, near, overlay: bool = False, paints: dict | None = None):
         """source, plate: float [3, H, W] in 0..1; mattes: float [L, H, W]; near: float [H, W]. Returns [3, H, W];
         with `overlay`, also the text and signs alone ([3, H, W] colour, [H, W] alpha, straight)."""
 
@@ -404,7 +462,12 @@ class Renderer:
                 out = out * (1 - a) + plate * a
                 continue
             paint = hex_colour(layer.get("paint"))
-            if paint is not None:  # the layer in one colour, its own light and shade kept: anything takes it, white and black too
+            material = (self.info["layers"][i].get("material") if i < len(self.info.get("layers") or []) else None)
+            if paint is not None and material:  # the layer's material in the new colour, its light, shade and texture kept
+                pa = paints[i] if paints and paints.get(i) is not None else a  # a person: without hair, face and hands
+                changed, weight = paint_material(torch, out, torch.tensor(paint, dtype=out.dtype, device=out.device), material)
+                out = out * (1 - pa * weight)[None] + changed * (pa * weight)[None]
+            elif paint is not None:  # layers found before materials were measured: the layer in one colour, as before
                 colour = torch.tensor(paint, dtype=out.dtype, device=out.device)[:, None, None]
                 ratio = (0.299 * out[0] + 0.587 * out[1] + 0.114 * out[2]) / max(self.info["layers"][i]["light"][t], 0.05)
                 changed = (colour * ratio.clamp(0, PAINT_MOST)).clamp(0, 1)
@@ -486,6 +549,53 @@ class Renderer:
             tint = torch.tensor(WARM, dtype=torch.float32, device=self.device)[:, None, None]
             out = out * (1 + k * tint) + k * 0.03
         return out.clamp(0, 1)
+
+
+SRGB_TO_XYZ = ((0.4124564, 0.3575761, 0.1804375), (0.2126729, 0.7151522, 0.0721750), (0.0193339, 0.1191920, 0.9503041))
+XYZ_TO_SRGB = ((3.2404542, -1.5371385, -0.4985314), (-0.9692660, 1.8760108, 0.0415560), (0.0556434, -0.2040259, 1.0572252))
+D65 = (0.95047, 1.0, 1.08883)
+
+
+def torch_lab(torch, c):
+    """CIE Lab of float [3, H, W] sRGB in 0..1, as [3, H, W] (L, a, b)."""
+
+    lin = torch.where(c <= 0.04045, c / 12.92, ((c.clamp(min=0) + 0.055) / 1.055) ** 2.4)
+    m = torch.tensor(SRGB_TO_XYZ, dtype=c.dtype, device=c.device)
+    xyz = torch.einsum("ij,jhw->ihw", m, lin) / torch.tensor(D65, dtype=c.dtype, device=c.device)[:, None, None]
+    f = torch.where(xyz > 0.008856, xyz.clamp(min=1e-9) ** (1.0 / 3.0), 7.787 * xyz + 16.0 / 116.0)
+    return torch.stack([116.0 * f[1] - 16.0, 500.0 * (f[0] - f[1]), 200.0 * (f[1] - f[2])])
+
+
+def torch_rgb(torch, lab):
+    """sRGB in 0..1 of [3, H, W] Lab; the inverse of torch_lab, clipped to the screen's colours."""
+
+    fy = (lab[0] + 16.0) / 116.0
+    f = torch.stack([fy + lab[1] / 500.0, fy, fy - lab[2] / 200.0])
+    xyz = torch.where(f ** 3 > 0.008856, f ** 3, (f - 16.0 / 116.0) / 7.787)
+    xyz = xyz * torch.tensor(D65, dtype=lab.dtype, device=lab.device)[:, None, None]
+    lin = torch.einsum("ij,jhw->ihw", torch.tensor(XYZ_TO_SRGB, dtype=lab.dtype, device=lab.device), xyz).clamp(min=0)
+    return torch.where(lin <= 0.0031308, 12.92 * lin, 1.055 * lin.clamp(min=1e-9) ** (1.0 / 2.4) - 0.055).clamp(0, 1)
+
+
+def paint_material(torch, out, colour, material):
+    """(the recoloured picture, how much of each point is the material) for a swatch on a layer whose material was
+    measured: the material's points take the swatch's colour, keep their own light and shade (moved PAINT_LIGHT of
+    the way to the swatch's lightness) and PAINT_TEXTURE of their own colour variation; other colours stay."""
+
+    lab = torch_lab(torch, out)
+    want = torch_lab(torch, colour.reshape(3, 1, 1))[:, 0, 0]
+    ml, ma, mb = (float(v) for v in material)
+    d = torch.sqrt(((lab[0] - ml) * MATERIAL_L_WEIGHT) ** 2 + (lab[1] - ma) ** 2 + (lab[2] - mb) ** 2)
+    weight = 1 - smoothstep(torch, MATERIAL_NEAR, MATERIAL_FAR, d)
+    light = (lab[0] + (want[0] - ml) * PAINT_LIGHT).clamp(0, 100)
+    # colour fades out in the deepest shadow and the brightest highlight, as a real dyed surface does
+    keep = smoothstep(torch, 2.0, 16.0, light) * (1 - smoothstep(torch, 90.0, 99.0, light))
+    # a dyed surface in shade carries less colour than the swatch in full light: the swatch's colour scales with
+    # how light the point is against the swatch, as a deep red cloth is a darker, duller red in its folds
+    keep = keep * (light / max(float(want[0]), 1.0)).clamp(0.3, 1.0)
+    a = want[1] * keep + (lab[1] - ma) * PAINT_TEXTURE
+    b = want[2] * keep + (lab[2] - mb) * PAINT_TEXTURE
+    return torch_rgb(torch, torch.stack([light, a, b])), weight
 
 
 def smoothstep(torch, e0, e1, x):
