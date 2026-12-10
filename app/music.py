@@ -806,7 +806,8 @@ def loaded_engines() -> list:
 def guard_route(params: dict) -> str:
     """The memory guard's route for a queued song (memory_guard.music_check)."""
 
-    return getattr(engine(params.get("engine") or "music3"), "guard_route", "music")
+    one = engine(params.get("engine") or "music3")
+    return one.route_for(params) if hasattr(one, "route_for") else getattr(one, "guard_route", "music")
 
 
 def room_mb() -> int | None:
@@ -843,7 +844,10 @@ def engine_state(name: str) -> dict:
                 "licence": mod.LICENCE, "seconds": mod.SECONDS, "defaults": {}, "ranges": {}, "sections": mod.SECTIONS,
                 "caption_limit": CAPTION_LIMIT, "lyrics_limit": LYRICS_LIMIT, "rtf": one.RTF, "music_db": MUSIC_DB,
                 "duck_db": DUCK_DB, "server": one.status(), "stream": False, "stream_lead": None, "fallback": None,
-                "weights": one.weights, "rate": 48000, "installed": not one.present() if SPARK else False}
+                "weights": one.weights, "rate": 48000, "installed": not one.present() if SPARK else False,
+                # the song models installed here (music_yue2.MODELS), the default first in its own field
+                "models": [{"id": key, "label": mod.MODELS[key][1], "note": mod.MODELS[key][4]} for key in mod.models_here(one.model)],
+                "model": one.default_model(), "ftw_licence": mod.FTW_LICENCE}
     one = engine("music3")
     why = one.check()
     return {"available": not why, "why": why, "route": one.name, "label": one.label, "credit": CREDIT, "licence": LICENCE,
@@ -982,7 +986,10 @@ def perform(job: dict) -> bool:
         take.update(plan_s=measured.get("plan_s"), semantic_s=measured.get("semantic_s"), nar_s=measured.get("nar_s"),
                     vae_s=measured.get("vae_s"), tokens=measured.get("tokens"), cot=measured.get("cot"),
                     instrumental=bool(measured.get("instrumental")), truncated=measured.get("truncated"),
-                    weights=measured.get("weights"), score=relative(Path(score)) if score and Path(score).is_file() else None)
+                    weights=measured.get("weights"), yue2_model=measured.get("model") or params.get("yue2_model") or "3b",
+                    score=relative(Path(score)) if score and Path(score).is_file() else None)
+        if take["yue2_model"] == "ftw-4.6b":
+            take["credit"] = "YuE2-RS-FTW-4.6B (goldhub), from YuE2"
     if measured.get("stream"):  # played while it was made: when the first sound came and when the player was let start
         take.update(streamed=True, first_audio_s=measured.get("first_audio_s"), play_s=measured.get("play_s"), lead_s=measured.get("lead_s"))
     if params.get("asr") and sung(params["lyrics"]) and qa.ready()["transcript"]:
@@ -1151,7 +1158,9 @@ def render(body: dict) -> dict:
 
     params = checked(body)
     title = params["title"] or "Music: " + (sung(params["lyrics"])[:40] or params["caption"][:40])
-    return enqueue("music", title, params, engine(params["engine"]).estimate(params["seconds"]) + (20 if params["asr"] else 0))
+    one = engine(params["engine"])
+    seconds = one.estimate(params["seconds"], params["yue2_model"]) if params.get("yue2_model") else one.estimate(params["seconds"])
+    return enqueue("music", title, params, seconds + (20 if params["asr"] else 0))
 
 
 @router.get("/api/music/takes")

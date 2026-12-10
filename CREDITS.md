@@ -75,15 +75,18 @@ Wasserman (wassermanproductions.com). Powered by MiniMax H3.
 From 2.6.3 the hub lists twenty-one community LoRAs in seven groups, twenty for MiniMax H3 and one for Qwen-Image-2.1. Each is its author's own work, under
 that file's own licence. The pack holds only their recipes. The essential bundle first takes the LoRAs whose stated licences allow passing them
 on (14 of the 22) from one hosted copy, `huggingface.co/drowzeys/keys-studio-lora-essential`, and every other file from
-its author's page; each keeps its author's model card and licence beside it.
+its author's page; each keeps its author's model card and licence beside it. Two have come since, each from its
+author's page: Style Transfer for MiniMax H3 and Character Swap for pictures, for MiniMax-H3-Image.
 
 - **Camera & Viewpoint:** Camera Motion by Jojocodex; Head-mounted FPV by neph1; Equirectangular 360° by shamanic;
   360° Orbit by pablodawson.
 - **Transformation & Morphing:** Transformation by Ashmotv; Turnaround by matlod; Keyframe Animation by alvdansen.
-- **Character Editing:** Character Swap and Person Remover by Akatz Labs (akatz-ai); Natural Face Speech by vpakarinen.
+- **Character Editing:** Character Swap and Person Remover by Akatz Labs (akatz-ai); Character Swap for pictures, for
+  MiniMax-H3-Image, by Akatz Labs (MiniMax-H3-Image Community License); Natural Face Speech by vpakarinen.
 - **Motion & Action:** Motion Continuity Repair, Combat Base V2 and Weapon Combat by JOKER141; Spatial Physics by
   Jojocodex.
-- **Art Style:** Anime Slider by adf99; Lineart Anime by DiffSynth-Studio; Realism People
+- **Art Style:** Anime Slider by adf99; Lineart Anime by DiffSynth-Studio; Style Transfer by Ashmotv
+  (huggingface.co/Ashmotv/H3-Style-Transfer-LoRA, MiniMax H3 Community License); Realism People
   by fal (huggingface.co/fal/MiniMax-H3-Realism-People-LoRA, MiniMax H3 Community License).
 - **Support & Finishing:** Video Upscaler LoRA by dntpi (with the latent upscaler by LBH-123-AI it builds on).
 - **Fun:** VH5 Tape (VHS) by KennethFal; Wushu Action by Jojocodex; Multiple Angles, for Qwen-Image-2.1, by akhaliq.
@@ -258,6 +261,11 @@ YuE2-3B reads its words with **qwen.tiktoken**, the tokenizer vocabulary of the 
 comes in the YuE2-3B download (the installer requires it); the Qwen team released it with Qwen under their Tongyi
 Qianwen licence, and it reaches this machine as the YuE2 authors distribute it, beside their weights. It is read by
 OpenAI's **tiktoken** (MIT), installed in YuE2's environment. The pack ships no weights and no tokenizer. **YuE2.**
+
+**goldhub** made **YuE2-RS-FTW-4.6B** (huggingface.co/goldhub/YuE2-RS-FTW-4.6B), YuE2-3B grown from 28 layers to 38 and
+trained further, an early preview the Music tab offers as a second YuE2 model where it is installed
+(`spark/setup-yue2.sh --ftw`). Its weights are **CC BY-NC-SA 4.0**, without the YuE2 authors' individual creator
+permission above; it uses YuE2's own code, tokenizer and decoder.
 
 ## Sound effects and foley: Stability AI, and Ho Kei Cheng and the MMAudio authors
 

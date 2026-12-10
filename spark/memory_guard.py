@@ -793,6 +793,11 @@ MUSIC_YUE2_MEASURED: dict = {"music-yue2-bf16": ((30, 30.0, 12_193), (60, 60.0, 
                              "music-yue2-int8": ((30, 30.0, 13_495), (60, 60.0, 17_031), (120, 120.0, 19_149),
                                                  (65, 65.0, 16_752), (70, 70.0, 17_079)),
                              "music-yue2-blocks": ((30, 30.0, 17_048), (60, 60.0, 19_930), (120, 120.0, 21_035))}
+# YuE2-RS-FTW-4.6B (goldhub, app/music_yue2.py MODELS): YuE2-3B grown from 28 layers to 38, the same shapes. Its
+# weights are 2.0 GB more in bf16 (9.27 GB against 7.26) and every per-layer table grows by 38/28: the route of each
+# 3B line with "-ftw" after it, 2.6 GB more fixed and the per-second cost scaled by the layers.
+MUSIC_YUE2_FTW_ESTIMATE = {route + "-ftw": (fixed + 2_600, round(per_second * 38 / 28))
+                           for route, (fixed, per_second) in MUSIC_YUE2_ESTIMATE.items()}
 
 
 @_relaxable
@@ -808,8 +813,9 @@ def music_check(seconds: float, available_mb: int | None = None, total_mb: int |
         return {"fits": True, "reason": "", "route": None}
     measured_here = available_mb is None and not card
     available_mb, floor, on_card = _pool(available_mb, total_mb, card)
-    fixed, per_second = MUSIC_CUDA_ESTIMATE.get(route) or MUSIC_YUE2_ESTIMATE.get(route) or MUSIC_ESTIMATE
-    route = route if route in MUSIC_CUDA_ESTIMATE or route in MUSIC_YUE2_ESTIMATE else "music"
+    fixed, per_second = (MUSIC_CUDA_ESTIMATE.get(route) or MUSIC_YUE2_ESTIMATE.get(route) or MUSIC_YUE2_FTW_ESTIMATE.get(route)
+                         or MUSIC_ESTIMATE)
+    route = route if route in MUSIC_CUDA_ESTIMATE or route in MUSIC_YUE2_ESTIMATE or route in MUSIC_YUE2_FTW_ESTIMATE else "music"
     need = int(fixed + per_second * float(seconds))
     left = available_mb - need - ERROR_MB
     out = {"fits": left >= floor, "reason": "", "need_mb": need, "error_mb": ERROR_MB, "left_mb": left, "floor_mb": floor,

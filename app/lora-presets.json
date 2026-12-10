@@ -298,6 +298,35 @@
   "tested": "Mac, DGX Spark"
  },
  {
+  "id": "h3-image-character-swap",
+  "name": "Character Swap (picture)",
+  "author": "Akatz Labs (akatz-ai)",
+  "url": "https://huggingface.co/akatz-ai/MiniMax-H3-Image-Character-Swap-LoRA/resolve/main/h3_image_character_swap_v1.safetensors",
+  "page": "huggingface.co/akatz-ai/MiniMax-H3-Image-Character-Swap-LoRA",
+  "sha256": "68378574bede5ca9d7d69df8bb8f8d9f7860d07ea45b26d9c67a7babf50d330f",
+  "size": 155110448,
+  "trigger": "",
+  "styles": {},
+  "strength": 1.0,
+  "range": [
+   0.6,
+   1.2
+  ],
+  "base": "MiniMax-H3-Image",
+  "licence": "The weights are under the MiniMax-H3-Image Community License Agreement, with its territory limits and separate authorization requirements. Read the licence and NOTICE on the LoRA's page before downloading.",
+  "licence_tag": "H3 Image Community",
+  "category": [
+   "character"
+  ],
+  "needs": "image",
+  "what": "Puts the character from a second picture into a picture in place of a person, costume and all, keeping the scene.",
+  "status": "ready",
+  "notes": "Works in Create, Edit a picture, on MiniMax-H3-Image: the picture to change is Picture 1, the character (a sheet or a portrait) the picture beside it, Picture 2. Say who is replaced by where they are or what they wear: Replace the woman in the dark jacket in <Picture 1> with the character from <Picture 2>; keep her position, pose and expression; preserve the background and everyone else. Strength 1.0 at the model's 6 steps. Made for people and humanoid creatures; check hands near props and small figures. Measured here: it carries a stylised costume over that plain H3 Image leaves behind; on a realistic person the two are close.",
+  "target": "image",
+  "image_model": "h3-image",
+  "tested": "DGX Spark"
+ },
+ {
   "id": "person-remover",
   "name": "Person Remover",
   "author": "Akatz Labs (akatz-ai)",
@@ -511,6 +540,36 @@
    "photographic",
    "2D anime"
   ]
+ },
+ {
+  "id": "style-transfer",
+  "name": "Style Transfer",
+  "author": "Ashmotv",
+  "url": "https://huggingface.co/Ashmotv/H3-Style-Transfer-LoRA/resolve/main/Style_transfer_DS_step1080.safetensors",
+  "page": "huggingface.co/Ashmotv/H3-Style-Transfer-LoRA",
+  "sha256": "2756c68141ebf396cd21613825df0aa8497e8ee292047caa5f71337f9871f66e",
+  "size": 155106568,
+  "trigger": "Styl3_transf3r",
+  "styles": {},
+  "strength": 1.0,
+  "range": [
+   0.6,
+   1.3
+  ],
+  "base": "MiniMax H3",
+  "licence": "The weights are a Model Derivative of MiniMax H3 under the MiniMax H3 Community License Agreement, with its territory limits and Acceptable Use Policy. Read the licence on the LoRA's page before downloading.",
+  "licence_tag": "H3 Community",
+  "category": [
+   "style"
+  ],
+  "needs": "reference",
+  "what": "A new clip in the look of one picture: a print, a painting, a frame from a film. The look is taken, not what the picture shows.",
+  "status": "ready",
+  "why": "",
+  "notes": "Works on a clip from references with the style picture as Picture 1 and no other reference. Describe the new content only, in Scene, Action and Camera; under Picture 1 name the style in a few words (linocut print, bold black linework), which the author says grounds it. Runs 28 passes on the full model, the author's setting (fewer weakened the style): about 2.7 minutes for 3 seconds at 672x384 on a DGX Spark. The author's DiffSynth file (DS-1080) at 1.0. It can still copy shapes or patterns from the picture.",
+  "flow": "style-transfer",
+  "comma": true,
+  "tested": "DGX Spark"
  },
  {
   "id": "lineart-anime",

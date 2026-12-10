@@ -7,7 +7,8 @@ Adapters, the LoRA Hub and training recipes. Model licences and supported backen
 #### Keys and Wasserman LoRA Hub
 
 A library of LoRAs for MiniMax H3 that a clip can be rendered with: Sam Wasserman's 80s Horror LoRA and, from 2.6.3,
-twenty-one community LoRAs in seven groups (six by kind, and Fun). It is in the video settings of Create (step 1), on the Production board and in
+twenty-one community LoRAs in seven groups (six by kind, and Fun), and since then Style Transfer and Character Swap
+(picture). It is in the video settings of Create (step 1), on the Production board and in
 the Slate film settings. Each LoRA is its author's own work under its own licence; the page on its card is the
 author's, for credit.
 
@@ -51,6 +52,7 @@ author's, for credit.
 | Character Swap | Akatz Labs (akatz-ai) | Replaces a person in a source clip with the person in a reference picture, keeping the scene. | a source video | H3 Community | Mac (285 s), DGX Spark (215 s) |
 | Person Remover | Akatz Labs (akatz-ai) | Removes a chosen person from a video and rebuilds the background. | the Library's *Remove a person* action | H3 Community | DGX Spark (about 11 min for 5 s) |
 | Natural Face Speech | vpakarinen | More natural face muscles and clearer English speech for a person talking to the camera. | text or a first frame | Apache-2.0 | Mac (84 s), DGX Spark (150 s) |
+| Character Swap (picture) | Akatz Labs (akatz-ai) | Puts the character from a second picture into a picture in place of a person, costume and all. Used in Create, *Edit a picture*, on MiniMax-H3-Image. | a picture to edit and a picture of the character | H3 Image Community | DGX Spark (77 s for a 1408x768 picture, the model loaded included) |
 
 **04 Motion & Action**
 
@@ -67,6 +69,7 @@ author's, for credit.
 |---|---|---|---|---|---|
 | Anime Slider | adf99 | A slider between flat 2D anime (plus) and photorealism (minus). | text or a first frame | None stated | Mac (90 s), DGX Spark (150 s) |
 | Lineart Anime | DiffSynth-Studio | Colours a line-art video into finished anime. | a source video | Apache-2.0 | Mac (280 s), DGX Spark (205 s) |
+| Style Transfer | Ashmotv | A new clip in the look of one picture (a print, a painting, a film frame); the look is taken, not what the picture shows. | one style picture, as a reference | H3 Community | DGX Spark (167 s for 3 s at 672x384, 28 passes) |
 
 **06 Support & Finishing**
 
@@ -88,7 +91,23 @@ author's, for credit.
 "Not usable yet" means the hub lists the LoRA and the bundle holds its file, but the LoRA needs something a clip does
 not have in this version. Its card says which. Three LoRAs are not for a clip at all and have a job of their own,
 which the Library runs as an action (see *Library actions*): Turnaround, Person Remover and Video Upscaler LoRA.
-Multiple Angles is a LoRA for the image model: it is used in *Edit a picture*, not on a clip.
+Multiple Angles and Character Swap (picture) are LoRAs for picture models, used in *Edit a picture*, not on a clip:
+Multiple Angles on Qwen 2.1 Turbo, Character Swap on MiniMax-H3-Image (on a DGX Spark). Each picture model takes only
+the LoRAs made for it, and picking the card opens *Edit a picture* on the right one.
+
+**Style Transfer.** Give the clip one reference picture, the style, and no other reference. Describe only the new
+content in Scene, Action and Camera, and name the style in a few words under the picture ("linocut print, bold black
+linework"): the prompt is written in the caption form the LoRA was trained on, and the clip runs the author's 28 passes
+on the full reference model (fewer weakened the style in the author's tests). Measured here with three styles
+(linocut, watercolour, neon noir), against the same clip without it: without the LoRA the linocut came out as an
+ordinary photo, and the other two as weaker versions of the look. It can still copy shapes or patterns from the
+picture.
+
+**Character Swap (picture).** In *Edit a picture* on MiniMax-H3-Image, the picture to change is Picture 1 and the
+character (a sheet or a portrait) is the further picture, Picture 2. Say who is replaced by where they are or what
+they wear: "Replace the woman in the dark jacket in <Picture 1> with the character from <Picture 2>. Keep her position,
+pose and expression; preserve the background and everyone else." Measured here: on a stylised character it carries the
+whole costume over where plain MiniMax-H3-Image kept the original clothes; on a realistic person the two are close.
 
 **What a picked LoRA asks for.** A LoRA that needs more than a prompt says so in its own row and again in the Render
 step, each with a button to the step that takes it, and "Queue this clip" waits until nothing is missing: a last frame

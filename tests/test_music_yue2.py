@@ -404,6 +404,50 @@ def test_a_yue2_song_runs_on_its_server_holds_the_lock_and_gives_way(tmp_path):
             music.qa.ready = had_ready
 
 
+def test_a_song_can_ask_for_the_4_6b_and_the_server_is_swapped_for_it(tmp_path):
+    """YuE2-RS-FTW-4.6B beside the 3B (spark/setup-yue2.sh --ftw): offered where its weights are, one model loaded at a
+    time, the take says which made it, and the memory guard sizes it above the 3B."""
+
+    import memory_guard
+
+    had_ready = music.qa.ready
+    with Linux(tmp_path) as here:
+        one = music_yue2.engine()
+        one.NEED_GB, one.known = 0, (time.time(), "")
+        one.comfy_holds = lambda: ""
+        try:
+            music.qa.ready = lambda: {"transcript": False, "runs": True, "missing": []}
+            state = client.get("/api/music/state").json()["engines"]["yue2"]
+            assert [m["id"] for m in state["models"]] == ["3b"] and state["model"] == "3b"
+            with pytest.raises(HTTPException) as refused:
+                music.checked({"caption": "Warm pop", "lyrics": "[Verse]\nla", "seconds": 30, "engine": "yue2", "yue2_model": "ftw-4.6b"})
+            assert "not installed here" in refused.value.detail and "--ftw" in refused.value.detail
+            for name in ("model.safetensors", "qwen.tiktoken"):
+                (here.folder / "yue2/weights/YuE2-RS-FTW-4.6B" / name).parent.mkdir(parents=True, exist_ok=True)
+                (here.folder / "yue2/weights/YuE2-RS-FTW-4.6B" / name).write_bytes(b"0")
+            state = client.get("/api/music/state").json()["engines"]["yue2"]
+            assert [m["id"] for m in state["models"]] == ["3b", "ftw-4.6b"] and "CC BY-NC-SA 4.0" in state["ftw_licence"]
+            assert "music-yue2" in one.route_for({}) and one.route_for({"yue2_model": "ftw-4.6b"}) == one.guard_route + "-ftw"
+            fixed, per_second = memory_guard.MUSIC_YUE2_FTW_ESTIMATE[one.guard_route + "-ftw"]
+            assert fixed > memory_guard.MUSIC_YUE2_ESTIMATE[one.guard_route][0] and one.estimate(60, "ftw-4.6b") > one.estimate(60, "3b")
+            job = client.post("/api/music/takes", json={"caption": "Folk", "lyrics": "[Verse]\nRiver", "seconds": 20, "yue2_model": "ftw-4.6b"}).json()
+            assert job["params"]["yue2_model"] == "ftw-4.6b"
+            done = wait(job["id"])
+            assert done["status"] == "done", (done.get("error"), done.get("log", "")[-400:])
+            assert done["music"]["yue2_model"] == "ftw-4.6b" and "goldhub" in done["music"]["credit"]
+            started = [r["argv"] for r in requests_of(here.folder) if "argv" in r]
+            assert started[-1][started[-1].index("--model") + 1].endswith("YuE2-RS-FTW-4.6B")
+            pid = one.process.pid
+            back = wait(client.post("/api/music/takes", json={"caption": "Folk", "lyrics": "[Verse]\nRiver", "seconds": 20}).json()["id"])
+            assert back["status"] == "done" and back["music"]["yue2_model"] == "3b" and back["music"]["credit"] == "YuE2"
+            started = [r["argv"] for r in requests_of(here.folder) if "argv" in r]
+            assert one.process.pid != pid and started[-1][started[-1].index("--model") + 1].endswith("YuE2-3B")
+            with pytest.raises(HTTPException):
+                music.checked({"caption": "x", "lyrics": "", "seconds": 30, "engine": "yue2", "yue2_model": "7b"})
+        finally:
+            music.qa.ready = had_ready
+
+
 def test_a_song_on_one_engine_unloads_the_other_first(tmp_path):
     with Linux(tmp_path):
         one = music_yue2.engine()

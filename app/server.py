@@ -1969,6 +1969,9 @@ def build(kind: str, params: dict, job_id: str, room: bool = True) -> tuple[list
             if params.get("ref_turbo"):
                 env["REF_TURBO"] = "1"
         env.update(passes(chosen, SPARK or (fast_h3 and not pictures)))  # Ref2VA runs on MiniMax H3
+        flow_passes = lora_flows.passes(params.get("loras")) if pictures and styles and not params.get("ref_turbo") else None
+        if flow_passes and "STEPS" not in env and "POINTS" not in env:  # the LoRA author's own passes (Style Transfer: 28)
+            env.update(passes({"STEPS": str(flow_passes)}, SPARK))
         fits = memory_of(params, env, frames, bool(styles), pictures) if room else {"fits": True}
         if not fits["fits"]:
             raise HTTPException(400, fits["reason"])

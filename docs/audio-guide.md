@@ -367,6 +367,12 @@ which YuE2 does not run on). Each engine's licence line shows under the picker.
 - **Install.** `bash oneshot-setup-spark.sh --yue2` (in `--all`, and ticked in the install checklist): about 14 GB,
   the YuE2-3B model and its YuE2-Vae decoder at pinned revisions with their checksums, in an environment of their own
   under `$PREFIX/yue2` (`spark/setup-yue2.sh`, safe to run again). The studio's own environment is not touched.
+- **A second model, YuE2 FTW 4.6B.** `bash spark/setup-yue2.sh --ftw` adds goldhub's YuE2-RS-FTW-4.6B (9.3 GB), YuE2-3B
+  grown from 28 layers to 38 and trained further, an early preview. Where it is installed, a second picker under the
+  engine picker chooses *YuE2 3B* (the default) or *YuE2 FTW 4.6B* for each song; `YUE2_MODEL=ftw-4.6b` makes it the
+  default. One is loaded at a time: a song on the other stops the server first. It uses the same tokenizer, decoder
+  and settings. On a DGX Spark with the TensorFold engine a 100-second song takes about 73 s against the 3B's 54 s, and about 2 GB more memory. Its weights are CC BY-NC-SA 4.0 and carry no permission for creators to sell
+  the songs they make, which YuE2-3B's do: for a song you mean to sell, use YuE2 3B.
 - **Lyrics.** The same section tags as the tab's buttons: `[Intro]`, `[Verse]`, `[Pre-Chorus]`, `[Chorus]`,
   `[Bridge]`, `[Interlude]`, `[Outro]`, `[Instrumental]`. Others are read as the nearest of those (`[Verse 2]` as
   `[Verse]`, `[Hook]` and `[Post-Chorus]` as `[Chorus]`, `[Solo]` and `[Break]` as `[Interlude]`).

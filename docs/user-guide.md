@@ -237,7 +237,9 @@ latents, and the model draws the picture again as the prompt describes it.
   **FLUX3-K Fast** and **FLUX3-K Full**. FLUX3-K edits from words, with further pictures too; BFL's upsampler looks
   at the pictures and writes the caption of the result first, so a short request is enough. It follows "switch the
   neon off" where Qwen left the signs lit, and is slower: an edit took 24 s with Qwen, 37 s with Fast and 139 s with
-  Full on a DGX Spark, and 10, 37 and 240 s on an M5 Ultra, where Full is too slow for edits (427 s with two pictures). The LoRAs, the camera ring and the 40-step choice are Qwen's and are hidden for FLUX3-K.
+  Full on a DGX Spark, and 10, 37 and 240 s on an M5 Ultra, where Full is too slow for edits (427 s with two pictures). The camera ring and the 40-step choice are Qwen's and are hidden for FLUX3-K. Image LoRAs show for the model they
+  were made for: Qwen's for Qwen 2.1 Turbo, and on a DGX Spark Akatz Labs' Character Swap (picture) for
+  MiniMax-H3-Image, which puts the character of a further picture into the picture in place of a person.
 - **Several pictures.** The model takes several pictures at once, so two references need no side-by-side montage
   made elsewhere. Under the picture, *Further pictures* adds up to nine more. The first picture is the one that is
   edited and is image 1 to the model; the others are image 2, image 3, … in the order listed. Name them that way:

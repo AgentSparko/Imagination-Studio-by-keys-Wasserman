@@ -1,11 +1,13 @@
 "use strict";
 /* Edit a picture, the third thing a prompt can go to in Create (app/picture_edit.py).
    The picture model re-draws a picture you give it: Qwen-Image-2.1, or FLUX3-K Fast or Full where they are installed.
-   Image LoRAs from the hub apply to Qwen here and nowhere else; with akhaliq's Multiple Angles LoRA the step becomes
-   a camera: pick directions and heights, get one picture each. FLUX3-K takes neither: it edits from words. */
+   Image LoRAs from the hub apply to the picture model they were made for: Qwen's (with akhaliq's Multiple Angles LoRA
+   the step becomes a camera: pick directions and heights, get one picture each) or, on a DGX Spark, MiniMax-H3-Image's
+   (Akatz Labs' Character Swap). FLUX3-K takes none: it edits from words. */
 const ED = { state: null, image: null, more: [], prompt: "", seed: 1, size: "source", base: false, loras: [], way: "words", picking: false, model: "qwen",
   angles: [{ direction: "front-right-quarter", height: "eye", close: false }], job: null, busy: false, lib: null };
-const edImageLoras = () => LORAS.filter(r => r.target === "image");
+// the hub's image LoRAs for the model this edit goes to, where that model takes LoRAs here (/api/edit/state lora_models)
+const edImageLoras = () => LORAS.filter(r => r.target === "image" && (r.image_model || "qwen") === edModel() && ((ED.state && ED.state.lora_models) || ["qwen"]).includes(edModel()));
 const edAngleLora = () => ED.state && LORAS.find(r => r.id === ED.state.angle_lora);
 const edHas = id => ED.loras.some(p => p.id === id);
 // the model an edit goes to: one the server offers (/api/edit/state models), Qwen when it is there
@@ -16,6 +18,7 @@ const edSame = (a, b) => a.direction === b.direction && a.height === b.height &&
 async function edLoad() { try { ED.state = await api("/api/edit/state"); } catch (e) { ED.state = { ready: false, why: e.message, directions: [], heights: [], sets: {}, limit: 12 }; } if (tab === "Create" && C.goes === "edit") render(); }
 // from the hub, or a Library tile: open the step on this LoRA or this picture
 function edUse(r) { if (!edHas(r.id)) ED.loras.push({ id: r.id, strength: r.strength || 1 }); if (ED.state && r.id === ED.state.angle_lora) ED.way = "angles";
+  if (r.image_model) ED.model = r.image_model;  // a LoRA for MiniMax-H3-Image opens the step on that model
   C.goes = "edit"; C.step = 0; tab = "Create"; history.replaceState(null, "", "#Create"); render(); }
 function edOpen(path, way) { ED.image = path; ED.more = ED.more.filter(p => p !== path); ED.way = way || "words"; C.goes = "edit"; C.step = 0; tab = "Create"; history.replaceState(null, "", "#Create"); render(); }
 function edWants() { const out = [];
@@ -59,7 +62,7 @@ function edCamera() { const st = ED.state, on = a => ED.angles.some(b => edSame(
     el("label", { style: "margin-top:10px" }, ED.angles.length ? ED.angles.length + (ED.angles.length === 1 ? " picture" : " pictures") + " to make" : "Nothing picked yet: click a direction"),
     el("div", { class: "row", id: "editangles" }, ED.angles.map(a => el("button", { type: "button", class: "fit small lora on", title: "Take this angle out", onclick: () => flip(a) }, name(a) + " ✕")),
       ED.angles.length > 1 ? el("button", { type: "button", class: "fit small", onclick: () => { ED.angles = []; render(); } }, "Clear the list") : null, el("span"))); }
-function edLoras() { const list = edImageLoras(); if (!list.length || !edQwen()) return null;
+function edLoras() { const list = edImageLoras(); if (!list.length) return null;
   return el("div", { class: "group", id: "editloras" }, el("h3", {}, "Image LoRAs"),
     el("div", { class: "note" }, "LoRAs for the image model. They apply to this step only; a clip's LoRAs are chosen in the clip's own step."),
     list.map(r => { const p = ED.loras.find(x => x.id === r.id), range = r.range || [0.1, 2], st = r.installing, busy = st && st.stage !== "failed";
@@ -68,7 +71,7 @@ function edLoras() { const list = edImageLoras(); if (!list.length || !edQwen())
         : !r.installed ? el("button", { type: "button", class: "fit small", onclick: async () => { if (!confirm("Download “" + r.name + "”" + (r.author ? " by " + r.author : "") + " to this machine?\n\n" + (r.licence || "") + (r.page ? "\n\n" + r.page : ""))) return;
             try { typeof loraInstallOne === "function" ? await loraInstallOne(r) : await api("/api/loras/" + r.id + "/install", {}); await loadLoras(); hubWatch(render); render(); } catch (e) { toast(e.message); } } }, "⤓ Install")
         : el("button", { type: "button", class: "fit small lora" + (p ? " on" : ""), "aria-pressed": p ? "true" : "false", onclick: () => { if (p) { ED.loras = ED.loras.filter(x => x.id !== r.id); if (ED.state && r.id === ED.state.angle_lora) ED.way = "words"; } else ED.loras.push({ id: r.id, strength: r.strength || 1 }); render(); } }, p ? "✓ On this picture" : "Use on this picture"),
-        p ? el("div", { class: "fit", style: "width:120px" }, el("label", {}, "Strength"), bind(p, "strength", el("input", { type: "number", step: 0.05, min: 0.1, max: 2, title: "Made for " + (r.strength || 1) + "; the author's range is " + range[0] + " to " + range[1] + ". Lower it if the result copies your picture instead of moving the camera." }))) : null,
+        p ? el("div", { class: "fit", style: "width:120px" }, el("label", {}, "Strength"), bind(p, "strength", el("input", { type: "number", step: 0.05, min: 0.1, max: 2, title: "Made for " + (r.strength || 1) + "; the author's range is " + range[0] + " to " + range[1] + "." + (ED.state && r.id === ED.state.angle_lora ? " Lower it if the result copies your picture instead of moving the camera." : "") }))) : null,
         el("span")); })); }
 function viewEdit(goes) { const body = el("div"), st = ED.state;
   if (!st) { edLoad(); put(body, el("h2", {}, "Edit a picture"), goes, el("div", { class: "note" }, "Looking at what is installed…")); return el("section", { class: "card" }, body); }
@@ -97,11 +100,11 @@ function viewEdit(goes) { const body = el("div"), st = ED.state;
       el("div", { class: "fit", style: "width:300px" }, el("label", {}, "Size of the result"), bind(ED, "size", el("select", {}, [["source", "Same as the picture"], ["768", "About 768 × 768 pixels (faster)"], ["1024", "About 1024 × 1024 pixels"], ["1280", "About 1280 × 1280 pixels (slower)"]].map(([v, t]) => el("option", { value: v }, t))))),
       el("div", { class: "fit", style: "width:110px" }, el("label", {}, "Seed"), bind(ED, "seed", el("input", { type: "number", min: 0 }))),
       st.base && qwen ? el("div", { class: "fit", style: "min-width:340px" }, el("label", {}, "Steps"), choice(ED, "base", { false: ["8 steps", "Turbo"], true: ["40 steps", "base model, slower"] }, () => { ED.base = ED.base === "true" || ED.base === true; render(); }, true)) : null, el("span")),
-    el("div", { class: "note" }, (qwen ? st.note : (edModels().find(m => m.id === edModel()) || {}).label + ", " + (edModels().find(m => m.id === edModel()) || {}).note + "; it sees all the pictures and writes the caption of the result itself") + ". “Same as the picture” returns the picture's own width and height (a 1280 × 736 picture comes back 1280 × 736); the other sizes keep its shape at about that many pixels. Results go to the Library, where a picture can open a clip, end one, or be a reference."),
+    el("div", { class: "note" }, (qwen ? st.note : (edModels().find(m => m.id === edModel()) || {}).label + ", " + (edModels().find(m => m.id === edModel()) || {}).note + (/^flux/.test(edModel()) ? "; it sees all the pictures and writes the caption of the result itself" : "")) + ". “Same as the picture” returns the picture's own width and height (a 1280 × 736 picture comes back 1280 × 736); the other sizes keep its shape at about that many pixels. Results go to the Library, where a picture can open a clip, end one, or be a reference."),
     wants.length ? el("div", { class: "note lorawant", style: "color:var(--warn)" }, el("b", {}, "Needs: "), wants.join("; ") + ".") : null,
     el("div", { class: "row", style: "margin-top:10px" }, el("button", { class: "hot fit", disabled: wants.length > 0 || ED.busy, onclick: async () => { if (ED.busy) return; ED.busy = true; render();   // the queue takes a moment to answer: a second click before it does must not make a second edit
         try { if (ED.way !== "angles" && !ED.prompt.trim()) throw new Error("Say what is different in the new picture first");
-        const params = { image: ED.image, seed: Number(ED.seed) || 0, ...(ED.size === "source" ? { size: "source" } : { size: "model", resolution: Number(ED.size) || 1024 }), ...(ED.way === "words" && ED.more.length ? { images: ED.more } : {}), image_model: edModel(), ...(qwen ? { base: ED.base === true || ED.base === "true", loras: ED.loras.filter(p => { const r = LORAS.find(x => x.id === p.id); return r && r.installed; }) } : {}) };
+        const params = { image: ED.image, seed: Number(ED.seed) || 0, ...(ED.size === "source" ? { size: "source" } : { size: "model", resolution: Number(ED.size) || 1024 }), ...(ED.way === "words" && ED.more.length ? { images: ED.more } : {}), image_model: edModel(), ...(qwen ? { base: ED.base === true || ED.base === "true" } : {}), loras: ED.loras.filter(p => edImageLoras().some(r => r.id === p.id && r.installed)) };
         if (ED.way === "angles") params.angles = ED.angles; else params.prompt = ED.prompt;
         const j = await api("/api/jobs", { kind: "edit", title: ED.way === "angles" ? "Angles: " + ED.angles.length + (ED.angles.length === 1 ? " view" : " views") : "Edit: " + ED.prompt.slice(0, 40), params });
         ED.job = j.id; await poll(); ED.busy = false; render(); } catch (e) { ED.busy = false; toast(e.message); } } }, ED.way === "angles" ? "Make " + (ED.angles.length === 1 ? "this view" : "these " + ED.angles.length + " views") : "Edit the picture"), el("span")));

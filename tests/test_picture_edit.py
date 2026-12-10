@@ -151,10 +151,18 @@ def test_the_hub_tells_a_picture_lora_from_a_clip_lora():
             assert "not a LoRA for" in str(error)
         else:
             raise AssertionError("the wrong model's LoRA passed the check")
+    # a LoRA for MiniMax-H3-Image names its blocks as the video model's do: the recipe says which picture model it is for
+    h3 = folder / "h3.safetensors"
+    lora_file(h3, ["diffusion_model.blocks.0.attn.qkv_proj.lora_A.weight", "diffusion_model.blocks.0.attn.qkv_proj.lora_B.weight"])
+    assert loras.check(h3, "image", "h3-image") == 1
+    with pytest.raises(ValueError, match="MiniMax-H3-Image"):
+        loras.check(picture, "image", "h3-image")
     presets = json.loads((ROOT / "app/lora-presets.json").read_text())
-    pictures = [r for r in presets if r.get("target") == "image"]
-    assert [r["id"] for r in pictures] == [E.ANGLE_LORA] and pictures[0]["status"] == "ready" and pictures[0]["needs"] == "image"
-    assert "non-commercial" in pictures[0]["licence"]  # the model it runs on is under the Qwen Research License
+    pictures = {r["id"]: r for r in presets if r.get("target") == "image"}
+    assert sorted(pictures) == ["h3-image-character-swap", E.ANGLE_LORA]
+    assert all(r["status"] == "ready" and r["needs"] == "image" for r in pictures.values())
+    assert "non-commercial" in pictures[E.ANGLE_LORA]["licence"]  # the model it runs on is under the Qwen Research License
+    assert pictures["h3-image-character-swap"]["image_model"] == "h3-image" and "image_model" not in pictures[E.ANGLE_LORA]
 
 
 def test_a_job_refuses_the_other_models_lora():
@@ -195,6 +203,39 @@ def further_pictures(home, build):
     assert "size is" in refused(lambda: build({"image": "uploads/cat.png", "prompt": "x", "size": "huge"}, "j7"))
     assert "outside" in refused(lambda: build({"image": "uploads/cat.png", "prompt": "x", "width": 4096, "height": 4096}, "j8"))
     assert "a width and a height" in refused(lambda: build({"image": "uploads/cat.png", "prompt": "x", "width": 1024}, "j9"))
+
+
+SWAP = {"id": "h3-image-character-swap", "name": "Character Swap (picture)", "path": "/loras/swap.safetensors", "strength": 1.0,
+        "trigger": "", "lead": "", "image_model": "h3-image"}
+
+
+def test_h3_image_takes_the_loras_made_for_it_on_a_spark():
+    from PIL import Image
+
+    offered = [{"id": name, "label": name, "note": ""} for name in ("qwen", "h3-image")]
+    angles = {**ANGLES, "image_model": "qwen"}
+    for spark in (True, False):
+        home = Path(tempfile.mkdtemp())
+        env = models(home)
+        (home / "uploads").mkdir()
+        Image.new("RGB", (64, 64)).save(home / "uploads/a.png")
+        Image.new("RGB", (64, 64)).save(home / "uploads/b.png")
+
+        def resolve(asked, target="video"):
+            return [dict(p) for p in (SWAP, angles) if any(a.get("id") == p["id"] for a in asked or [])]
+
+        _, build = E.attach(home, ROOT, spark, resolve, lambda path: home / path, lambda path: str(path.relative_to(home)), lambda: offered)
+        swap = {"image": "uploads/a.png", "images": ["uploads/b.png"], "image_model": "h3-image", "loras": [{"id": SWAP["id"]}],
+                "prompt": "Replace the man in <Picture 1> with the character from <Picture 2>."}
+        if spark:
+            _, job_env, _ = with_env(env, lambda: build(swap, "j1"))
+            assert job_env["IMAGE_MODEL"] == "h3-image" and job_env["LORA"] == "/loras/swap.safetensors:1"
+        else:  # MiniMax-H3-Image on a Mac takes no LoRAs yet
+            assert "runs on a DGX Spark" in with_env(env, lambda: refused(lambda: build(swap, "j1")))
+        # each picture model refuses the other's LoRAs (Qwen's edit is set up here on the Spark only)
+        assert "for Qwen 2.1 Turbo" in with_env(env, lambda: refused(lambda: build({**swap, "loras": [{"id": ANGLES["id"]}]}, "j2")))
+        if spark:
+            assert "for MiniMax-H3-Image" in with_env(env, lambda: refused(lambda: build({**swap, "image_model": "qwen"}, "j3")))
 
 
 if __name__ == "__main__":

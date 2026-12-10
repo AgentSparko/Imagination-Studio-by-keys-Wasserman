@@ -100,12 +100,18 @@ def token() -> str:
     return hf_gate.token()
 
 
-def check(path: Path, target: str = "video") -> int:
+def check(path: Path, target: str = "video", image_model: str = "qwen") -> int:
     """The number of adapted modules, after making sure the file is a low-rank LoRA for MiniMax H3's transformer, in
     any of the layouts LoRAs are published in (lora_layout.py). An image LoRA (`target: image`) is one for
-    Qwen-Image-2.1's transformer, whose blocks are named transformer_blocks.N."""
+    Qwen-Image-2.1's transformer, whose blocks are named transformer_blocks.N, or with `image_model: h3-image` one for
+    MiniMax-H3-Image's, whose blocks are named blocks.N as the video model's are (ComfyUI's diffusion_model. layout)."""
 
     names = list(lora_layout.header(path)[0])
+    if target == "image" and image_model == "h3-image":
+        pairs = [name for name in names if re.search(r"(^|\.)blocks\.\d+\.(attn|mlp)\..*lora_(A|down)", name)]
+        if not pairs:
+            raise ValueError("not a LoRA for MiniMax-H3-Image's transformer (no lora_A tensors on blocks.N.attn / blocks.N.mlp)")
+        return len(pairs)
     if target == "image":
         pairs = [name for name in names if re.search(r"(^|\.)transformer_blocks\.\d+\..*lora_(A|down)", name)]
         if not pairs:
@@ -248,7 +254,7 @@ def download(recipe: dict, target: Path, state: dict) -> None:
                 state["done"] += len(chunk)
         if recipe.get("sha256") and digest.hexdigest() != recipe["sha256"]:
             raise RuntimeError("the downloaded file does not match the recipe's sha256")
-        check(part, recipe.get("target", "video"))
+        check(part, recipe.get("target", "video"), recipe.get("image_model", "qwen"))
         part.replace(target)
     finally:
         part.unlink(missing_ok=True)
@@ -516,7 +522,7 @@ def attach(home: Path, pack: Path, spark: bool):
             phrase = (recipe.get("styles") or {}).get(str(item.get("style") or ""), "")
             lead = ", ".join(part for part in (recipe.get("trigger", ""), phrase) if part)
             out.append({"id": recipe["id"], "name": recipe["name"], "path": str(ready(recipe["id"])), "strength": strength, "trigger": recipe.get("trigger", ""), "lead": lead,
-                        "comma": bool(recipe.get("comma"))})
+                        "comma": bool(recipe.get("comma")), **({"image_model": recipe.get("image_model", "qwen")} if target == "image" else {})})
         if len(out) > LIMIT:
             raise HTTPException(400, f"at most {LIMIT} LoRAs on one clip")
         return out

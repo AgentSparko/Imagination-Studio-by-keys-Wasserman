@@ -65,6 +65,7 @@ const APPS = () => [
     words: "layers object remove delete move drag cut out shot mask track sam recolor recolour colour color hue hide text depth fog defocus sign resolve prores alpha", off: apLayerLabReady, run: () => apPick("video", "Layer Lab", path => actOpen("layerlab", path)) },
   { id: "speech", cat: "people", title: "Talking faces", one: "Natural face muscles and clear speech for a person on camera", art: "look-natural-face-speech", sign: "cast", lora: "natural-face-speech" },
   { id: "realism", cat: "people", title: "Realistic people", one: "Faces that hold up in close-up, with real skin texture", src: "art/looks/realism-people.webp", sign: "cast", lora: "realism-people" },
+  { id: "swap-picture", cat: "people", title: "Character swap in a picture", one: "Put the character from one picture into another, costume and all", src: "art/looks/h3-image-character-swap.webp", sign: "image", lora: "h3-image-character-swap" },
   { id: "turnaround", cat: "people", title: "Turnaround sheet", one: "Five views of a character from one picture", art: "look-turnaround", sign: "image",
     off: () => apActReady("turnaround"), run: apAct("turnaround", "image", "Turnaround sheet") },
 
@@ -89,6 +90,7 @@ const APPS = () => [
   { id: "physics", cat: "style", title: "Real physics", one: "Things that collide, stack and fall believably", art: "look-spatial-physics", sign: "video", lora: "spatial-physics" },
   { id: "anime", cat: "style", title: "Anime slider", one: "Dial from flat 2D anime to photoreal", art: "look-anime-slider", sign: "looks", lora: "anime-slider" },
   { id: "lineart", cat: "style", title: "Line art to anime", one: "Colour a line-art video into finished anime", art: "look-lineart-anime", sign: "looks", lora: "lineart-anime" },
+  { id: "style-transfer", cat: "style", title: "Style transfer", one: "A new clip in the look of one picture: a print, a painting, a film frame", src: "art/looks/style-transfer.webp", sign: "looks", lora: "style-transfer" },
   { id: "keyframes", cat: "style", title: "Hand-drawn animation", one: "Key drawings and inbetweens on held frames", art: "look-keyframe-animation", sign: "looks", lora: "keyframe-animation" },
   { id: "vhs", cat: "style", title: "VHS tape", one: "1980s home video, with a dial for the tape damage", art: "look-vh5tape-vhs", sign: "looks", lora: "vh5tape-vhs" },
   { id: "all-looks", cat: "style", title: "Every look", one: "The whole LoRA library, and your own", art: "vault-looks", sign: "looks", run: () => go("Looks") },
