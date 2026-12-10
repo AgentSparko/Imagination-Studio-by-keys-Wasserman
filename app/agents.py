@@ -152,7 +152,7 @@ SYSTEM = ("You are working for a filmmaker inside Imagination Studio. Save every
           "summary that lists the files you made.")
 
 # what the Agent room adds: a conversation that may need the user, and the Studio's own tools by name
-STUDIO_TOOLS = ("studio_state (call first), list_library, search_library, queue_still, queue_edit, queue_clip (references for Ref2VA), queue_long, "
+STUDIO_TOOLS = ("studio_state (call first), list_library, search_library, write_picture_prompt (a MiniMax-H3-Image prompt by MiniMax's guide, before queue_still or queue_edit with h3-image), queue_still, queue_edit, queue_clip (references for Ref2VA), queue_long, "
                 "restyle_clip, extend_clip, fix_clip (work on a Library clip), swap_character (a character from a picture in place of the person in a clip), queue_voice, queue_song, queue_sound (sfx, foley), queue_soundtrack, "
                 "music_beats, rough_cut (a film or clips cut to a song on the beat, for Resolve), rough_cut_status, check_clip (the QA gate), motion_previs, "
                 "job_status, wait_for_jobs, cancel_job, list_jobs, list_projects, add_to_timeline, export_timeline, upload_file, "

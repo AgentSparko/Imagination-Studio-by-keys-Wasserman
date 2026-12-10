@@ -57,6 +57,13 @@ TOOLS = [
                                  "width": {"type": "integer", "description": "with height: a size of its own, multiples of 16, 256 to 2048"},
                                  "height": {"type": "integer"}, "seed": {"type": "integer"},
                                  "image_model": {"type": "string", "description": "an id from studio_state's image_models"}}, ("prompt",))},
+    {"name": "write_picture_prompt", "description": "Before queue_still or queue_edit with image_model h3-image: Slate's brain writes the "
+                                                    "complete MiniMax-H3-Image prompt from an idea with MiniMax's prompt guide (every word on the picture quoted), "
+                                                    "and a width and height. Pass its prompt, width and height on as they are.",
+     "inputSchema": text_schema({"idea": {"type": "string", "description": "what the picture is, in the filmmaker's words"},
+                                 "edit": {"type": "boolean", "description": "an edit of Library pictures (then say what is in them)"},
+                                 "pictures": {"type": "integer", "description": "with edit: how many pictures, 1 to 16"},
+                                 "context": {"type": "string", "description": "what the picture is for (optional)"}}, ("idea",))},
     {"name": "queue_clip", "description": "Queue a video clip with sound. Give first_frame (a Library picture) to start from it, or "
                                           "image_prompt to make the first frame and the clip in one job, or neither for text to video. "
                                           "These three run on FastH3 (TensorFold, 8 passes at the sharp preset, about 4 minutes for 5 s): "
@@ -566,6 +573,10 @@ def run(name: str, args: dict):
         params = {k: args[k] for k in ("prompt", "count", "preset", "width", "height", "seed", "image_model") if args.get(k) not in (None, "")}
         params.setdefault("count", 1)  # a picture asked of an agent is one picture; the page's scout of four is for browsing
         return job_summary(call("POST", "/api/jobs", {"kind": "scout", "title": "agent: still", "params": params}))
+    if name == "write_picture_prompt":
+        body = {k: args[k] for k in ("idea", "edit", "pictures", "context") if args.get(k) not in (None, "")}
+        made = call("POST", "/api/slate/picture-prompt", body)
+        return {k: made.get(k) for k in ("prompt", "aspect", "width", "height", "model")}
     if name == "queue_clip":
         params = {k: args[k] for k in ("prompt", "preset", "quality", "seconds", "seed", "text_encoder") if args.get(k) not in (None, "")}
         if "quality" not in params and not call("GET", "/api/state").get("turbo"):

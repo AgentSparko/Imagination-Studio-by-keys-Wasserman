@@ -3977,6 +3977,8 @@ def slate_room(plan: dict, lora: bool) -> dict:
 
 
 app.include_router(review.attach(HOME, inside, media_seconds))
+import slate_pictures  # noqa: E402  (Slate's picture brain: MiniMax-H3-Image prompts by MiniMax's own guide)
+app.include_router(slate_pictures.router)
 app.include_router(slate.attach(HOME, DURATIONS, compose, compose_references, REFERENCE_LIMIT,
                                 lambda: {"ref2va": ref2va_ready(), "ref2va_turbo": ref2va_turbo_ready()}, slate_room, within=inside))
 import director  # noqa: E402  (the Director: a logline to a checked, cut film, beside this file)

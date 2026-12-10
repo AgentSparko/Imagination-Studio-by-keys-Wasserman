@@ -55,7 +55,7 @@ const startShown = (look, id) => (look.start_cards || []).includes(id) || (START
 const homePrefs = () => typeof prefs === "function" ? prefs() : { appearance: { start_cards: ["clip", "scout", "still", "sharp", "long", "voice"], poster: true }, presets: { recipe: "quick", mode: "clip", seconds: 5, seed: "fixed", qa_gate: true, image_model: "qwen" } };
 
 /* ---------- the composer: one box, four kinds of take, one Generate ---------- */
-const HC = { text: "", mode: null, recipe: null, seconds: null, est: {}, estInfo: {}, estAdmission: {}, estPending: {}, made: [], busy: false, image: null };
+const HC = { text: "", h3: null, mode: null, recipe: null, seconds: null, est: {}, estInfo: {}, estAdmission: {}, estPending: {}, made: [], busy: false, image: null };
 const hcSpan = sec => sec == null ? "" : sec < 90 ? Math.round(sec) + " s" : sec < 5400 ? Math.round(sec / 60) + " min" : Math.floor(sec / 3600) + " h " + Math.round(sec % 3600 / 60) + " min";
 const HC_MODES = { clip: ["Clip with sound", "minimax", "MiniMax H3", "Describe the shot: who is there, what happens, what is heard."],
   picture: ["Picture", "qwen", "Qwen 2.1", "Describe the picture: the subject, the place, the light, the lens."],
@@ -133,8 +133,9 @@ async function hcRequest(mode, text, seed, retake) {
       : ["/api/jobs", { kind: "video", title: hcTitle(text), params: { ...params, seconds } }]; }
   if (mode === "picture") {
     const model = hcPictureModel(), checked = typeof imageCheckedRecipe === "function" ? imageCheckedRecipe(model) : null;
+    const sized = model === "h3-image" && HC.h3 && HC.h3.prompt === text ? { width: HC.h3.width, height: HC.h3.height } : null;  // Slate's picture brain chose it
     const params = { prompt: text, count: 1, seed, image_model: model,
-      ...(checked ? { width: checked.width, height: checked.height } : { preset: "2k" }) };
+      ...(sized || (checked ? { width: checked.width, height: checked.height } : { preset: "2k" })) };
     return ["/api/jobs", { kind: "scout", title: "Still: " + hcTitle(text).slice(0, 40),
       params: typeof stillParams === "function" ? stillParams(params) : params }];
   }
@@ -194,6 +195,11 @@ function homeComposer() {
       mode === "clip" ? el("button", { type: "button", class: "small cmp-recipe", title: "The render recipe: click for the next one (Settings → Presets sets the default)",
         onclick: () => { HC.recipe = ids[(ids.indexOf(rec) + 1) % ids.length]; render(); } }, el("span", { class: "eyebrow" }, "Recipe"), recipes[rec]) : null,
       mode === "clip" ? hcLength() : null,
+      mode === "picture" && hcPictureModel() === "h3-image" ? el("button", { type: "button", class: "small cmp-h3", disabled: HC.busy || !HC.text.trim(),
+        title: "Slate's brain rewrites this as the complete description MiniMax-H3-Image reads best (MiniMax's prompt guide), with every word on the picture quoted, and picks its shape",
+        onclick: async () => { HC.busy = true; render();
+          try { const r = await api("/api/slate/picture-prompt", { idea: HC.text, context: "A picture made in the Create box" }); HC.text = r.prompt; HC.h3 = r; toast("Written for MiniMax-H3-Image" + (r.aspect ? ", " + r.aspect : "") + ": " + r.width + " × " + r.height); }
+          catch (e) { toast(e.message, 6000); } HC.busy = false; render(); } }, "Write it for H3 Image") : null,
       el("button", { type: "button", class: "ghost cmp-agent", onclick: hcAgent }, "Ask your agent instead"),
       typeof suitePromptPicker === "function" ? el("button", { type: "button", class: "ghost cmp-suite", onclick: () => suitePromptPicker(hcFromSuite) }, "From the suite") : null,
       mode === "clip" && HC.image ? el("span", { class: "tag2", title: HC.image }, "First frame: " + HC.image.split("/").pop(), el("button", { type: "button", class: "small ghost", "aria-label": "Take the first frame off", onclick: () => { HC.image = null; render(); } }, "Remove")) : null,

@@ -86,6 +86,11 @@ function viewEdit(goes) { const body = el("div"), st = ED.state;
     el("div", { class: "group", id: "editwhat" }, el("h3", {}, "2 · What changes"), Object.keys(ways).length > 1 ? choice(ED, "way", ways, render, true) : null,
       ED.way === "angles" && angle ? (angle.installed ? edCamera() : el("div", { class: "note", style: "color:var(--warn)" }, el("b", {}, "Needs: "), "the Multiple Angles LoRA installed. Press Install under Image LoRAs below."))
         : field("Say what is different in the new picture", bind(ED, "prompt", el("textarea", { placeholder: "The same statue at night under a full moon, wet paving stones, a lantern on the wall behind it." }))),
+      ED.way === "words" && edModel() === "h3-image" ? el("div", { class: "row" }, el("button", { class: "small fit", disabled: ED.busy || !ED.prompt.trim(),
+        title: "Slate's brain rewrites your words as a MiniMax-H3-Image edit prompt (MiniMax's prompt guide): each picture named, what changes and what stays. It reads your words, not the pictures, so say what is in them.",
+        onclick: async () => { ED.busy = true; render();
+          try { const r = await api("/api/slate/picture-prompt", { idea: ED.prompt, edit: true, pictures: 1 + ED.more.length }); ED.prompt = r.prompt; toast("Written for MiniMax-H3-Image"); }
+          catch (e) { toast(e.message, 6000); } ED.busy = false; render(); } }, "Write it for H3 Image")) : null,
       ED.way === "words" ? el("div", { class: "note" }, "Describe the result, not the steps. What you do not mention is meant to stay; small things still shift, so compare with the picture you gave.") : null),
     edLoras(),
     el("div", { class: "row" },
