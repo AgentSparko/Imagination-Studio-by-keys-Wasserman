@@ -1105,8 +1105,35 @@ button.ll-del { color:var(--red); }
 .ly-sizer { display:flex; align-items:center; gap:6px; margin:6px 0; } .ly-sizer input[type=range] { flex:1; min-width:60px; } .ly-sizer button { min-width:30px; min-height:28px; padding:0 8px; } .ly-pct { min-width:44px; text-align:right; }
 .ly-off { min-height:24px; padding:1px 9px; font-size:13px; }
 .ly-side { max-height:640px; overflow:auto; min-width:0; padding-right:4px; }
+/* Layer Lab's picture is worked on directly: the chosen thing's box, its name and a grip at each corner */
+.ly-stage { position:relative; overflow:hidden; border:1px solid var(--line2); border-radius:var(--r2); background:#000; touch-action:none; user-select:none; -webkit-user-select:none; }
+.ly-stage canvas:focus-visible { outline:2px solid var(--blue); outline-offset:-2px; }
+.ly-box { position:absolute; border:1px dashed var(--ly,#fff); pointer-events:none; }
+.ly-box[hidden] { display:none; }
+.ly-tag { position:absolute; left:-1px; bottom:100%; margin-bottom:5px; padding:2px 8px; border-radius:4px; background:var(--ly,#fff); color:#10141c; font:600 12.5px/1.35 var(--sans); white-space:nowrap; }
+.ly-tag.in { bottom:auto; top:5px; left:5px; margin:0; }
+.ly-grip { position:absolute; width:14px; height:14px; border-radius:50%; background:#fff; border:2px solid var(--ly,#3b82f6); box-shadow:0 1px 3px rgba(0,0,0,.5); pointer-events:auto; touch-action:none; }
+.ly-grip.nw { left:-8px; top:-8px; cursor:nwse-resize; } .ly-grip.ne { right:-8px; top:-8px; cursor:nesw-resize; }
+.ly-grip.se { right:-8px; bottom:-8px; cursor:nwse-resize; } .ly-grip.sw { left:-8px; bottom:-8px; cursor:nesw-resize; }
+.ly-clip { display:block; width:100%; border:1px solid var(--line2); border-radius:var(--r2); background:#000; }
+.ly-rows { display:flex; flex-direction:column; gap:2px; margin:4px 0 10px; }
+.ly-row { display:flex; align-items:center; gap:6px; border:1px solid transparent; border-radius:var(--r1); padding-right:4px; }
+.ly-row.on { border-color:var(--blue); background:var(--raise2); }
+button.ly-name { flex:1; min-width:0; display:flex; align-items:center; justify-content:flex-start; gap:8px; min-height:36px; padding:6px 8px; border:0; background:none; box-shadow:none; text-align:left; font:400 15px/1.25 var(--sans); }
+button.ly-name:hover:not(:disabled) { background:none; }
+.ly-name b { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+.ly-name .note { white-space:nowrap; }
+.ly-row.off .ly-name b { color:var(--dim); text-decoration:line-through; }
+.ly-dot { display:inline-block; width:12px; height:12px; flex:0 0 12px; border-radius:3px; }
+.ly-dot.ly-tint { border-radius:50%; border:1px solid var(--line3); }
+.ly-chosen { border-color:var(--ly,var(--line)); }
+.ly-chosen .ly-sizer input[type=range]:disabled { opacity:.4; }
+.ly-hint { margin:0 0 10px; padding:10px 12px; border:1px dashed var(--line2); border-radius:var(--r2); }
+.ly-fold { margin-top:8px; border-top:1px solid var(--line); padding-top:4px; }
+.ly-fold > summary { cursor:pointer; padding:6px 0; color:var(--dim); font-size:14px; }
+.ly-fold[open] > summary { color:var(--text); }
 .ll-bar input[type=range] { flex:1; min-width:80px; }
-@media (max-width:860px) { .ll-wrap { grid-template-columns:1fr; } }
+@media (max-width:860px) { .ll-wrap { grid-template-columns:1fr; } .ly-side { max-height:none; overflow:visible; padding-right:0; } .ly-final { flex-direction:column; align-items:stretch; } }
 
 /* the picker (picker.js): everything in the Library, a search and an upload */
 dialog.pm { width:min(1120px,94vw); height:min(820px,88vh); padding:18px 20px; flex-direction:column; gap:12px; overflow:hidden; }

@@ -177,7 +177,7 @@ def find(args) -> None:
     t = time.time()
     core.write_video(((np.clip(n, 0, 1) * 65535 + 0.5).astype(np.uint16) for n in near), bundle / "near.mkv", W, H, "gray16le")
     union = np.max(np.stack(mattes), 0) if mattes else np.zeros((count, H, W), np.uint8)
-    plate = core.quick_plate(source, union)
+    plate = core.quick_plate(source, union, mattes=mattes)
     core.write_video(plate, bundle / "plate_quick.mkv", W, H)
     timing["plate_s"] = round(time.time() - t, 2)
     t = time.time()
@@ -335,7 +335,8 @@ def resolve_pack(target: Path, info, source, mattes, near, plate, final, overlay
         folder = Path(scratch) / target.stem
         folder.mkdir()
         core.write_video(plate, folder / "01 clean plate.mov", W, H, codec=PRORES_444)
-        renderer = core.Renderer(info, {**edits, "depth": {}, "signs": []})
+        # each layer goes to Resolve where it is in the clip: a move made here is Resolve's to make again
+        renderer = core.Renderer(info, {**edits, "depth": {}, "signs": [], "layers": [{**layer, "move": None} for layer in edits.get("layers") or []]})
         for i, (layer, matte) in enumerate(zip(info["layers"], mattes)):
             word = "".join(c if c.isalnum() or c in " -" else "_" for c in layer["word"])[:40]
 

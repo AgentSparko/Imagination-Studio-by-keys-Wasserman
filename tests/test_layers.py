@@ -280,6 +280,35 @@ def test_the_quick_plate_takes_a_hidden_point_from_another_frame_when_the_camera
     assert (plate[0, 12:18, 12:18] == (200, 30, 30)).all()       # seen again once the thing walked on
 
 
+def test_the_quick_plate_fills_a_small_thing_from_what_is_round_it_not_from_beyond_the_big_layer_under_it():
+    pytest.importorskip("cv2")
+    frames = np.full((3, 60, 80, 3), 235, np.uint8)             # a white wall ...
+    frames[:, 30:, :] = (120, 80, 40)                           # ... a brown table under it ...
+    frames[:, 42:52, 34:46] = (20, 40, 200)                     # ... and a mug that never moves
+    table, mug = np.zeros((3, 60, 80), np.uint8), np.zeros((3, 60, 80), np.uint8)
+    table[:, 30:, :] = 255
+    table[:, 42:52, 34:46] = 0
+    mug[:, 42:52, 34:46] = 255
+    union = np.maximum(table, mug)
+    plate = core.quick_plate(frames, union, mattes=[table, mug])
+    assert np.abs(plate[1, 44:50, 36:44].astype(int) - (120, 80, 40)).max() <= 12      # the table, where the mug stood
+    together = core.quick_plate(frames, union)                                           # one fill for both: the wall's white runs in
+    assert together[1, 44:50, 36:44].astype(int).mean() > plate[1, 44:50, 36:44].astype(int).mean() + 40
+
+
+def test_the_quick_plate_never_takes_what_passes_in_front_of_a_thing_that_stands_still():
+    pytest.importorskip("cv2")
+    frames = np.full((12, 40, 80, 3), 120, np.uint8)            # a grey wall ...
+    mug = np.zeros((12, 40, 80), np.uint8)
+    for t in range(12):
+        frames[t, 10:30, 40:60] = (20, 40, 200)                 # ... a blue mug that never moves ...
+        mug[t, 10:30, 40:60] = 255
+    frames[5:7, 12:28, 30:52] = (220, 20, 20)                   # ... and a red ball that passes in front of it for two frames
+    mug[5:7, 12:28, 40:52] = 0                                  # (the mug's matte is what is seen of it)
+    plate = core.quick_plate(frames, mug, mattes=[mug])
+    assert plate[2, 14:26, 44:50, 0].max() < 170                # where the mug stood: the wall from its edges, no red of the ball
+
+
 def test_the_final_does_the_shaders_arithmetic():
     torch = pytest.importorskip("torch")
     info = {"size": [8, 4], "frames": 1, "hues": [0.0], "focus": 0.5,
@@ -401,3 +430,93 @@ def test_a_painted_person_is_drawn_again_by_remake_keeping_skin_and_other_clothe
     assert plain["fog"] == 10 and "paint" not in plain["layers"][0] and plain["layers"][2]["paint"] == "#111111"
     assert layers.recast_frames(info) == 124
     assert layers.recast_frames({**info, "frames": 60}) is None  # shorter than Remake takes: the quick colour
+
+
+# ------------------------------------------------------------------------------- worked on the picture itself
+def _block(torch):
+    """A green block on blue (16 by 8), its matte, and the blue plate behind it."""
+    blue, green = torch.tensor([0.1, 0.2, 0.8]), torch.tensor([0.1, 0.8, 0.2])
+    source = blue[:, None, None].repeat(1, 8, 16)
+    source[:, 2:6, 4:8] = green[:, None, None]
+    matte = torch.zeros(1, 8, 16)
+    matte[0, 2:6, 4:8] = 1
+    info = {"size": [16, 8], "frames": 1, "hues": [0.0], "focus": 0.5,
+            "layers": [{"word": "block", "follow": [[1, 0, 0, 0]], "light": [0.5], "place": {"x": 6.0, "y": 4.0, "w": 4, "h": 1}}]}
+    return info, source, blue[:, None, None].repeat(1, 8, 16), matte, torch.full((8, 16), 0.5), blue, green
+
+
+def test_a_moved_layer_leaves_where_it_was_and_is_drawn_where_it_is_put():
+    torch = pytest.importorskip("torch")
+    info, source, plate, matte, near, blue, green = _block(torch)
+    moved = core.Renderer(info, {"layers": [{"show": True, "move": {"x": 6, "y": 0, "s": 1}}]}, "cpu").frame(0, source, plate, matte, near)
+    assert torch.allclose(moved[:, 3, 5], blue, atol=1e-4)                                   # the background where it was
+    assert torch.allclose(moved[:, 3, 11], green, atol=1e-4) and torch.allclose(moved[:, 3, 13], green, atol=1e-4)
+    assert torch.allclose(moved[:, 3, 15], blue, atol=1e-4) and torch.allclose(moved[:, 0, 11], blue, atol=1e-4)
+    # bigger about its own middle (kept with the move): twice the size covers columns 2 to 9 and every row
+    big = core.Renderer(info, {"layers": [{"show": True, "move": {"x": 0, "y": 0, "s": 2, "px": 6.0, "py": 4.0}}]}, "cpu").frame(0, source, plate, matte, near)
+    assert torch.allclose(big[:, 1, 3], green, atol=1e-4) and torch.allclose(big[:, 6, 8], green, atol=1e-4)
+    assert torch.allclose(big[:, 3, 0], blue, atol=1e-4) and torch.allclose(big[:, 3, 12], blue, atol=1e-4)
+    # a move too small to see, or of a hidden layer, is no move
+    same = core.Renderer(info, {"layers": [{"show": True, "move": {"x": 0.2, "y": 0, "s": 1}}]}, "cpu").frame(0, source, plate, matte, near)
+    assert torch.allclose(same, source)
+    hidden = core.Renderer(info, {"layers": [{"show": False, "move": {"x": 6, "y": 0, "s": 1}}]}, "cpu").frame(0, source, plate, matte, near)
+    assert torch.allclose(hidden[:, 3, 11], blue, atol=1e-4) and torch.allclose(hidden[:, 3, 5], blue, atol=1e-4)
+    assert "layer 0 moved" in core.edits_summary({"layers": [{"show": True, "move": {"x": 6, "y": 0, "s": 1}}]})
+
+
+def test_a_moved_layer_keeps_its_new_colour():
+    torch = pytest.importorskip("torch")
+    info, source, plate, matte, near, blue, green = _block(torch)
+    edits = {"layers": [{"show": True, "hue": 120, "sat": 1, "main_only": False, "move": {"x": 6, "y": 0, "s": 1}}]}
+    out = core.Renderer(info, edits, "cpu").frame(0, source, plate, matte, near)
+    still = core.Renderer(info, {"layers": [{**edits["layers"][0], "move": None}]}, "cpu").frame(0, source, plate, matte, near)
+    assert torch.allclose(out[:, 3, 11], still[:, 3, 5], atol=1e-4) and not torch.allclose(still[:, 3, 5], green, atol=0.05)
+
+
+def test_what_is_taken_out_is_a_little_wider_than_its_matte():
+    torch = pytest.importorskip("torch")
+    info, source, plate, matte, near, blue, green = _block(torch)
+    source[:, 2:6, 8] = green[:, None]                                                          # a rim of the thing its matte missed
+    hidden = core.Renderer(info, {"layers": [{"show": False}]}, "cpu").frame(0, source, plate, matte, near)
+    assert torch.allclose(hidden[:, 3, 8], blue, atol=1e-4) and torch.allclose(hidden[:, 3, 5], blue, atol=1e-4)
+    js = (ROOT / "app/static/layers.js").read_text()
+    assert f"LY_GROW = {core.GROW:g}" in js and "float grown(int k, vec2 uv)" in js
+
+
+def test_the_amount_is_how_much_of_the_new_colour_shows():
+    torch = pytest.importorskip("torch")
+    info = {"size": [8, 4], "frames": 1, "hues": [0.0], "focus": 0.5, "layers": [{"follow": [[1, 0, 0, 0]], "light": [0.5]}]}
+    red = torch.zeros(3, 4, 8); red[0] = 0.8; red[1] = 0.1; red[2] = 0.1
+    matte, near = torch.ones(1, 4, 8), torch.full((4, 8), 0.5)
+    one = lambda amount: core.Renderer(info, {"layers": [{"show": True, "hue": 120, "sat": 1, "main_only": True, "amount": amount}]}, "cpu").frame(0, red, red, matte, near)[:, 0, 0]  # noqa: E731
+    full, half, none = one(1), one(0.5), one(0)
+    assert torch.allclose(full, torch.tensor([0.1, 0.8, 0.1]), atol=1e-4) and torch.allclose(none, red[:, 0, 0], atol=1e-4)
+    assert torch.allclose(half, (full + none) / 2, atol=1e-4)
+    assert torch.allclose(_painted_at(torch, 0.5), (_painted_at(torch, 1) + _painted_at(torch, 0)) / 2, atol=1e-4)
+
+
+def _painted_at(torch, amount):
+    info = {"size": [2, 2], "frames": 1, "fps": 24, "layers": [{"word": "cup", "hue": 0.0, "hue_share": 0.0, "follow": [[1, 0, 0, 0]], "light": [0.5], "place": None}]}
+    r = core.Renderer(info, {"layers": [{"show": True, "paint": "#d92020", "amount": amount, "hue": 0, "sat": 1, "main_only": True}], "depth": {}, "signs": []}, "cpu")
+    grey = torch.full((3, 2, 2), 0.5)
+    return r.frame(0, grey, grey.clone(), torch.ones((1, 2, 2)), torch.zeros((2, 2)))[:, 0, 0]
+
+
+def test_only_a_swatch_at_its_full_amount_is_drawn_again_by_remake():
+    info = {"frames": 124, "fps": 24, "layers": [{"word": "red car", "material": None}, {"word": "blue mug", "material": None}, {"word": "lamp"}]}
+    edits = {"layers": [{"show": True, "paint": "#2a5bd4", "amount": 0.6}, {"show": True, "paint": "#d42a2a", "amount": 1}, {"show": True, "paint": "#d42a2a"}]}
+    assert [i["index"] for i in layers.painted(info, edits)] == [1, 2]
+    assert layers.amount_of({"amount": True}) == 1 and layers.amount_of({"amount": 7}) == 1 and layers.amount_of({"amount": -1}) == 0
+
+
+def test_the_picture_is_worked_on_directly():
+    js = (ROOT / "app/static/layers.js").read_text()
+    for name in ("uAmount[8]", "uMove[8]", "uCentre[8]", "uSel", "uHover"):       # the shader takes each layer's amount and move, and the chosen thing
+        assert name in js
+    for event in ('canvas.addEventListener("pointerdown"', 'canvas.addEventListener("pointermove"', 'canvas.addEventListener("keydown"', 'g.addEventListener("pointerdown"'):
+        assert event in js                                                          # a press chooses, a drag moves, a grip resizes, the keys nudge
+    assert "amount: 1" in js and "move: null" in js and '"aria-label": "How much of the new colour"' in js
+    assert "if (!canvas.isConnected)" in js                                         # the preview stops when its picture leaves the page
+    lab = (ROOT / "app/static/layerlab.js").read_text()
+    assert "const llWhy = () =>" in lab and "if (first && LL_MOVE_DELETE) llOpen(o.path)" in lab and "if (first) setTimeout(" in lab
+    assert "Move & delete" not in js                                                # no word of the side that is switched off

@@ -88,11 +88,19 @@ def colour_name(rgb) -> str:
     return shade + name
 
 
+def amount_of(edit: dict) -> float:
+    """How much of its new colour a layer's edit asks for, 0 to 1 (1 when it does not say)."""
+    value = edit.get("amount")
+    return 1.0 if isinstance(value, bool) or not isinstance(value, (int, float)) else min(1.0, max(0.0, float(value)))
+
+
 def painted(info: dict, edits: dict) -> list[dict]:
-    """The shown layers the edits give a colour swatch: index, word, swatch and the material it was (layers.json)."""
+    """The shown layers the edits give a colour swatch at its full amount: index, word, swatch and the material it was
+    (layers.json). A swatch at part of its amount is the quick colour's alone: only that can be mixed with the layer's own."""
     found = []
     for i, (layer, edit) in enumerate(zip(info.get("layers") or [], (edits or {}).get("layers") or [])):
-        if isinstance(edit, dict) and hex_rgb(edit.get("paint")) and edit.get("show", True) is not False:
+        if (isinstance(edit, dict) and hex_rgb(edit.get("paint")) and edit.get("show", True) is not False
+                and amount_of(edit) >= 0.995):
             found.append({"index": i, "word": str(layer.get("word") or "the layer"), "paint": str(edit["paint"]),
                           "material": layer.get("material")})
     return found

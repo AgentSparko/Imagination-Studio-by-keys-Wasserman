@@ -11,9 +11,11 @@ const SCALE_LL = [.3, 2.5];
 const LL_MOVE_DELETE = false;
 function llEdit(o, op, extra) { return llQueue({ op, layer: o.id, label: o.label, ...extra }); }
 async function llLoad() { try { LL.state = await api("/api/layerlab"); } catch { LL.state = { ready: false, why: "" }; } if (typeof layersLoad === "function") await layersLoad(); }
+// why Layer Lab cannot open here ("" when it can). Without Move & delete only the live editor's own parts are needed
+const llWhy = () => { const st = (LL_MOVE_DELETE ? LL.state : LAYERS.state) || {}; return st.ready || !st.why ? "" : st.why; };
 function llButtons(m) { if (m.kind !== "video") return [];
   if (!LL.state) { LL.state = { ready: false, why: "" }; llLoad().then(() => { if (tab === "Library") render(); }); }
-  return [el("button", { class: "small", title: LL.state.ready ? "Recolour, hide or write on the things in this shot, add depth looks and signs" + (LL_MOVE_DELETE ? ", or delete or move one" : "") : LL.state.why || "Layer Lab",
+  return [el("button", { class: "small", title: llWhy() || "Click the things in this shot to move, resize, recolour or hide them, write on them, and add depth looks and signs",
     onclick: () => actOpen("layerlab", m.path) }, "Layer Lab")]; }
 const llHere = () => tab === "Library" && ACT.open && ACT.open.kind === "layerlab";
 const llFile = p => file("layerlab/" + LL.shot + "/" + p);
@@ -133,6 +135,8 @@ function llDraw() { if (!LL.root || !llHere()) return; const st = LL.state || {}
     el("div", { class: "note" }, `Edits repaint the first and last frame, then re-render only what changes. The prompt is written by ${st.writer || "the studio"}. ${st.credit || ""}`)); llLive(); }
 // a new node each time the page redraws: the page lets go of the media in every node it took down (shell.js: releaseMedia)
 function layerlabPanel(o) { LL.root = el("div", { class: "seg", id: "actpanel", style: "margin-top:12px" });
-  if (LL.path !== o.path) llOpen(o.path); else if (LL.shot) llSync();
-  llDraw(); setTimeout(() => { if (LL.root && LL.root.isConnected) LL.root.scrollIntoView({ block: "start" }); }, 0);  // the Library refills after a redraw, which loses the page's place
+  const first = LL.path !== o.path;
+  // Move & delete keeps a copy of the clip of its own (llOpen); the live editor reads the clip where it is
+  if (first && LL_MOVE_DELETE) llOpen(o.path); else if (first) Object.assign(LL, { path: o.path, shot: null, data: null, opening: false, failed: "" }); else if (LL.shot) llSync();
+  llDraw(); if (first) setTimeout(() => { if (LL.root && LL.root.isConnected) LL.root.scrollIntoView({ block: "start" }); }, 0);  // once, when it opens: later redraws leave the page where it is
   return LL.root; }

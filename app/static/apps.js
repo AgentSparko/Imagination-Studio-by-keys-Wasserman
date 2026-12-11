@@ -37,7 +37,7 @@ const apRemakeReady = () => { if (typeof REMAKE === "undefined") return "Remake 
   return REMAKE.state.ready || !REMAKE.state.why ? "" : REMAKE.state.why; };
 const apLayerLabReady = () => { if (typeof LL === "undefined") return "Layer Lab is not in this build";
   if (!LL.state) { LL.state = { ready: false, why: "" }; llLoad().then(() => { if (tab === "Apps") render(); }); return ""; }
-  return LL.state.ready || !LL.state.why ? "" : LL.state.why; };
+  return llWhy(); };
 
 // the apps: [id, category, title, one line, art slot (or {src}), sign, what it opens]; `lora` apps are the hub's LoRAs
 const APPS = () => [
@@ -61,8 +61,8 @@ const APPS = () => [
     off: apSwapReady, run: () => apPick("video", "Character Swap", path => actOpen("swap", path)) },
   { id: "remake", cat: "people", title: "Remake", one: "Re-shoot a clip: recast the people or change things in it, camera, motion and sound kept", art: apArt("app-remake", "look-character-swap"), sign: "cast",
     words: "viggle recast replace edit weather remove object", off: apRemakeReady, run: () => apPick("video", "Remake", path => actOpen("remake", path)) },
-  { id: "layerlab", cat: "vfx", title: "Layer Lab", one: "Recolour, hide or write on what's in a finished shot, add depth looks and signs, or delete or move a thing", art: apArt("app-layerlab", "look-character-swap"), sign: "cast",
-    words: "layers object remove delete move drag cut out shot mask track sam recolor recolour colour color hue hide text depth fog defocus sign resolve prores alpha", off: apLayerLabReady, run: () => apPick("video", "Layer Lab", path => actOpen("layerlab", path)) },
+  { id: "layerlab", cat: "vfx", title: "Layer Lab", one: "Click the things in a finished shot to move, resize, recolour or hide them, write on them, and add depth looks and signs", art: apArt("app-layerlab", "look-character-swap"), sign: "cast",
+    words: "layers object remove move drag resize cut out shot mask track sam recolor recolour colour color hue hide text depth fog defocus sign resolve prores alpha", off: apLayerLabReady, run: () => apPick("video", "Layer Lab", path => actOpen("layerlab", path)) },
   { id: "speech", cat: "people", title: "Talking faces", one: "Natural face muscles and clear speech for a person on camera", art: "look-natural-face-speech", sign: "cast", lora: "natural-face-speech" },
   { id: "realism", cat: "people", title: "Realistic people", one: "Faces that hold up in close-up, with real skin texture", src: "art/looks/realism-people.webp", sign: "cast", lora: "realism-people" },
   { id: "swap-picture", cat: "people", title: "Character swap in a picture", one: "Put the character from one picture into another, costume and all", src: "art/looks/h3-image-character-swap.webp", sign: "image", lora: "h3-image-character-swap" },

@@ -28,6 +28,8 @@ TAPS = [(-0.613392, 0.617481), (0.170019, -0.040254), (-0.299417, 0.791925), (0.
         (-0.098422, -0.295755), (-0.885922, 0.215369), (0.566637, 0.605213), (0.039766, -0.396100)]
 DEFOCUS_MOST = 0.014     # the largest blur radius, as a share of the picture's width
 WARM = (0.22, 0.08, -0.12)
+PLATE_OPEN = 0.25        # the quick plate takes a point from another frame only where its layer is away this share of the clip
+GROW = 0.0015            # what is taken out (a hidden layer, a moved one from where it was) is this share of the width wider
 
 
 # --------------------------------------------------------------------------------------------------- reading, writing
@@ -253,15 +255,22 @@ def placement(matte: np.ndarray, frame: int) -> dict:
 
 
 # --------------------------------------------------------------------------------------------- the quick clean plate
-def quick_plate(frames: np.ndarray, union: np.ndarray, reach: int = 24) -> np.ndarray:
+def quick_plate(frames: np.ndarray, union: np.ndarray, reach: int = 24, mattes: list | None = None) -> np.ndarray:
     """A clean plate without a model, the way a browser editor would make one: each hidden point takes the nearest
-    frame (within `reach`) where the same point is not covered, when the camera holds still; what no frame shows is
-    filled in from its edges (OpenCV's Telea inpainting). A moving camera gets the inpainting alone."""
+    frame (within `reach`) where the same point is not covered, when the camera holds still and the layer leaves the
+    point open for a good part of the clip (PLATE_OPEN); what no frame shows is filled in from its edges (OpenCV's
+    Telea inpainting). A moving camera gets the inpainting alone.
+
+    With `mattes` (one a layer) each layer's place is filled by itself, the smallest layer first: a mug on a table is
+    filled from the table round it, where one fill for everything at once would reach past the whole table. A bigger
+    layer's place is filled after, from the picture with the smaller ones already gone, and leaves their fill alone."""
 
     import cv2
 
     N, H, W = union.shape
-    covered = np.stack([cv2.dilate((u > 64).astype(np.uint8), np.ones((9, 9), np.uint8)) > 0 for u in union])
+    grow = np.ones((9, 9), np.uint8)
+    cover = lambda matte: np.stack([cv2.dilate((m > 64).astype(np.uint8), grow) > 0 for m in matte])  # noqa: E731
+    covered = cover(union)
     step = max(1, min(H, W) // 90)
     small = luminance(frames[:, ::step, ::step])
     open_ = ~covered[:, ::step, ::step]
@@ -271,28 +280,42 @@ def quick_plate(frames: np.ndarray, union: np.ndarray, reach: int = 24) -> np.nd
         if both.sum() >= 20:
             moves.append(float(np.abs(small[i][both] - small[i - 1][both]).mean()))
     still = bool(moves) and float(np.median(moves)) < 0.02
+    scale = max(1, W // 480)              # a fill from the edges is soft anyway: worked out at about 480 wide
     out = frames.copy()
-    for t in range(N):
-        hole = covered[t].copy()
-        if not hole.any():
-            continue
-        if still:
-            for d in range(1, reach + 1):
-                for u in (t - d, t + d):
-                    if 0 <= u < N:
-                        take = hole & ~covered[u]
-                        if take.any():
-                            out[t][take] = frames[u][take]
-                            hole &= ~take
-                if not hole.any():
-                    break
-        if hole.any():
-            scale = max(1, W // 480)          # a fill from the edges is soft anyway: worked out at about 480 wide
-            small_f = cv2.resize(out[t], (W // scale, H // scale), interpolation=cv2.INTER_AREA)
-            small_h = cv2.resize(hole.astype(np.uint8) * 255, (W // scale, H // scale), interpolation=cv2.INTER_NEAREST)
-            filled = cv2.inpaint(small_f, small_h, 5, cv2.INPAINT_TELEA)
-            filled = cv2.resize(filled, (W, H), interpolation=cv2.INTER_LINEAR)
-            out[t][hole] = filled[hole]
+    each = sorted(mattes, key=lambda m: float((m > 64).mean())) if mattes else [None]
+    blocked = np.zeros((N, H, W), bool)   # the layers whose places are filled so far: never what another place is filled from
+    for matte in each:
+        holes = covered if matte is None else cover(matte) & ~blocked   # a smaller layer's place keeps its own fill
+        blocked |= holes
+        # another frame shows what is behind a point only where the layer is away from it for a good part of the clip.
+        # A point it nearly always covers is open only while something passes in front of it (a ball before a mug) or
+        # its matte flickers: taking that would stamp the passer-by into the plate, so the edges fill it instead
+        seen = (1 - holes.mean(0)) >= PLATE_OPEN
+        for t in range(N):
+            hole = holes[t].copy()
+            if not hole.any():
+                continue
+            if still:
+                for d in range(1, reach + 1):
+                    for u in (t - d, t + d):
+                        if 0 <= u < N:
+                            take = hole & ~blocked[u] & seen
+                            if take.any():
+                                out[t][take] = frames[u][take]
+                                hole &= ~take
+                    if not hole.any():
+                        break
+            if hole.any():  # only the part of the picture round the hole is worked on
+                ys, xs = np.nonzero(hole)
+                y0, y1 = max(0, ys.min() - 16 * scale) // scale * scale, min(H, ys.max() + 17 * scale)
+                x0, x1 = max(0, xs.min() - 16 * scale) // scale * scale, min(W, xs.max() + 17 * scale)
+                part, gap = out[t][y0:y1, x0:x1], hole[y0:y1, x0:x1]
+                size = (max(1, part.shape[1] // scale), max(1, part.shape[0] // scale))
+                small_f = cv2.resize(part, size, interpolation=cv2.INTER_AREA)
+                small_h = cv2.resize(gap.astype(np.uint8) * 255, size, interpolation=cv2.INTER_NEAREST)
+                filled = cv2.inpaint(small_f, small_h, 5, cv2.INPAINT_TELEA)
+                filled = cv2.resize(filled, (part.shape[1], part.shape[0]), interpolation=cv2.INTER_LINEAR)
+                part[gap] = filled[gap]
     return out
 
 
@@ -441,6 +464,79 @@ class Renderer:
         grid = torch.stack([u * 2 - 1, v * 2 - 1], -1)[None]
         return torch.nn.functional.grid_sample(picture, grid, mode="bilinear", padding_mode=padding, align_corners=False)[0]
 
+    def move(self, i: int, t: int):
+        """(dx, dy, scale, cx, cy) for a layer the edits move or resize, None for one left where it is. The move is in
+        the clip's pixels; the layer turns about its own middle (px, py on its first frame, kept with the move),
+        followed to this frame."""
+
+        m = self.layers[i].get("move") if i < len(self.layers) else None
+        if not isinstance(m, dict):
+            return None
+        dx, dy, s = float(m.get("x") or 0), float(m.get("y") or 0), min(4.0, max(0.2, float(m.get("s") or 1)))
+        if abs(dx) <= 0.5 and abs(dy) <= 0.5 and abs(s - 1) <= 0.005:
+            return None
+        layer = self.info["layers"][i]
+        place = layer.get("place") or {"x": self.W / 2, "y": self.H / 2}
+        x, y = float(m.get("px", place["x"])), float(m.get("py", place["y"]))
+        a, b, tx, ty = layer["follow"][t]
+        return dx, dy, s, a * x - b * y + tx, b * x + a * y + ty
+
+    def grown(self, a):
+        """A matte a little wider (GROW of the width) and full sooner: what is taken out leaves no rim of itself."""
+
+        torch = self.torch
+        r = max(1, round(GROW * self.W))
+        wide = torch.nn.functional.pad(a[None, None], (r, r, r, r))[0, 0]
+        H, W = a.shape
+        most = torch.stack([a, wide[r:r + H, :W], wide[r:r + H, 2 * r:], wide[:H, r:r + W], wide[2 * r:, r:r + W]]).amax(0)
+        return (most * 2).clamp(0, 1)
+
+    def styled(self, i: int, t: int, out, a, pa, xs, ys):
+        """Layer i's own edits on the picture `out` ([3, H, W]) where the layer covers `a`: its swatch and hue, as much
+        as its amount says, and its text. xs, ys: the clip's point each pixel of `out` shows. Returns the picture and
+        the text alone (colour, alpha) or None."""
+
+        torch = self.torch
+        layer, info = self.layers[i], self.info["layers"][i]
+        amount = min(1.0, max(0.0, float(layer.get("amount", 1) if layer.get("amount") is not None else 1)))
+        paint = hex_colour(layer.get("paint"))
+        material = info.get("material")
+        if paint is not None and material:  # the layer's material in the new colour, its light, shade and texture kept
+            changed, weight = paint_material(torch, out, torch.tensor(paint, dtype=out.dtype, device=out.device), material)
+            out = out * (1 - pa * weight * amount)[None] + changed * (pa * weight * amount)[None]
+        elif paint is not None:  # layers found before materials were measured: the layer in one colour, as before
+            colour = torch.tensor(paint, dtype=out.dtype, device=out.device)[:, None, None]
+            ratio = (0.299 * out[0] + 0.587 * out[1] + 0.114 * out[2]) / max(info["light"][t], 0.05)
+            changed = (colour * ratio.clamp(0, PAINT_MOST)).clamp(0, 1)
+            weight = (a * (1 - smoothstep(torch, PAINT_LEAVE[0], PAINT_LEAVE[1], ratio)) * amount)[None]
+            out = out * (1 - weight) + changed * weight
+        hue, sat = float(layer.get("hue", 0)), float(layer.get("sat", 1))
+        if hue != 0 or sat != 1:
+            h, s, v = rgb_to_hsv(torch, out)
+            weight = a * amount
+            hues = self.info.get("hues") or []
+            if layer.get("main_only") and i < len(hues) and info.get("hue_share", 1):
+                d = torch.abs(h - hues[i])
+                d = torch.minimum(d, 360 - d)
+                weight = weight * (1 - smoothstep(torch, HUE_TOLERANCE * 0.5, HUE_TOLERANCE, d)) * smoothstep(torch, 0.06, 0.18, s)
+            changed = hsv_to_rgb(torch, torch.remainder(h + hue, 360.0), (s * sat).clamp(0, 1), v)
+            out = out * (1 - weight) + changed * weight
+        if i not in self.text:
+            return out, None
+        text = layer.get("text") or {}
+        ta, tb, tx, ty = info["follow"][t]
+        # the point in the layer's own first frame that lands here: the similarity's inverse
+        px, py = xs - tx, ys - ty
+        k = ta * ta + tb * tb
+        qx, qy = (ta * px + tb * py) / k, (-tb * px + ta * py) / k
+        u = (qx - float(text["x"])) / float(text["w"]) + 0.5
+        v = (qy - float(text["y"])) / float(text["h"]) + 0.5
+        picture = self.sample(self.text[i], u, v)
+        lum = 0.299 * out[0] + 0.587 * out[1] + 0.114 * out[2]
+        shade = (lum / max(info["light"][t], 0.05)).clamp(0.35, 1.5)
+        alpha = picture[3] * a * float(text.get("opacity", 1))
+        return out * (1 - alpha) + picture[:3] * shade * alpha, (picture[:3] * shade, alpha)
+
     def frame(self, t: int, source, plate, mattes, near, overlay: bool = False, paints: dict | None = None):
         """source, plate: float [3, H, W] in 0..1; mattes: float [L, H, W]; near: float [H, W]. Returns [3, H, W];
         with `overlay`, also the text and signs alone ([3, H, W] colour, [H, W] alpha, straight)."""
@@ -448,58 +544,36 @@ class Renderer:
         torch = self.torch
         out = source.clone()
         ov_c, ov_a = torch.zeros_like(source), torch.zeros_like(near)
-        hues = self.info.get("hues") or []
-        # what a hidden layer takes away never takes a layer that is shown with it (the woman stays when the
-        # pedestrians, her among them, are hidden)
-        shown = [i for i, layer in enumerate(self.layers[:mattes.shape[0]]) if layer.get("show", True)]
-        keep = mattes[shown].amax(0) if shown else torch.zeros_like(near)
-        for i, layer in enumerate(self.layers):
-            if i >= mattes.shape[0]:
-                break
-            a = mattes[i]
-            if not layer.get("show", True):
-                a = a * (1 - keep)
-                out = out * (1 - a) + plate * a
+        count = min(len(self.layers), mattes.shape[0], len(self.info.get("layers") or []))
+        shown = [bool(self.layers[i].get("show", True)) for i in range(count)]
+        moves = [self.move(i, t) if shown[i] else None for i in range(count)]
+        # what stays where it is, the shown layers that have not been moved, is never taken away with another layer
+        # (the woman stays when the pedestrians, her among them, are hidden)
+        still = [i for i in range(count) if shown[i] and moves[i] is None]
+        keep = mattes[still].amax(0) if still else torch.zeros_like(near)
+        for i in range(count):  # taken out: the hidden layers, and the moved ones from where they were
+            if not shown[i] or moves[i] is not None:
+                gone = self.grown(mattes[i]) * (1 - keep)
+                out = out * (1 - gone) + plate * gone
+        for i in range(count):  # each shown layer's edits where it is; a moved one drawn where it was put
+            if not shown[i]:
                 continue
-            paint = hex_colour(layer.get("paint"))
-            material = (self.info["layers"][i].get("material") if i < len(self.info.get("layers") or []) else None)
-            if paint is not None and material:  # the layer's material in the new colour, its light, shade and texture kept
-                pa = paints[i] if paints and paints.get(i) is not None else a  # a person: without hair, face and hands
-                changed, weight = paint_material(torch, out, torch.tensor(paint, dtype=out.dtype, device=out.device), material)
-                out = out * (1 - pa * weight)[None] + changed * (pa * weight)[None]
-            elif paint is not None:  # layers found before materials were measured: the layer in one colour, as before
-                colour = torch.tensor(paint, dtype=out.dtype, device=out.device)[:, None, None]
-                ratio = (0.299 * out[0] + 0.587 * out[1] + 0.114 * out[2]) / max(self.info["layers"][i]["light"][t], 0.05)
-                changed = (colour * ratio.clamp(0, PAINT_MOST)).clamp(0, 1)
-                weight = (a * (1 - smoothstep(torch, PAINT_LEAVE[0], PAINT_LEAVE[1], ratio)))[None]
-                out = out * (1 - weight) + changed * weight
-            hue, sat = float(layer.get("hue", 0)), float(layer.get("sat", 1))
-            if hue != 0 or sat != 1:
-                h, s, v = rgb_to_hsv(torch, out)
-                weight = a
-                shares = [l.get("hue_share", 1) for l in self.info.get("layers") or []]
-                if layer.get("main_only") and i < len(hues) and (shares[i] if i < len(shares) else 1):
-                    d = torch.abs(h - hues[i])
-                    d = torch.minimum(d, 360 - d)
-                    weight = weight * (1 - smoothstep(torch, HUE_TOLERANCE * 0.5, HUE_TOLERANCE, d)) * smoothstep(torch, 0.06, 0.18, s)
-                changed = hsv_to_rgb(torch, torch.remainder(h + hue, 360.0), (s * sat).clamp(0, 1), v)
-                out = out * (1 - weight) + changed * weight
-            text = layer.get("text") or {}
-            if i in self.text:
-                ta, tb, tx, ty = self.info["layers"][i]["follow"][t]
-                # the point in the layer's own first frame that lands here: the similarity's inverse
-                px, py = self.xs - tx, self.ys - ty
-                k = ta * ta + tb * tb
-                qx, qy = (ta * px + tb * py) / k, (-tb * px + ta * py) / k
-                u = (qx - float(text["x"])) / float(text["w"]) + 0.5
-                v = (qy - float(text["y"])) / float(text["h"]) + 0.5
-                picture = self.sample(self.text[i], u, v)
-                light = self.info["layers"][i]["light"][t]
-                lum = 0.299 * out[0] + 0.587 * out[1] + 0.114 * out[2]
-                shade = (lum / max(light, 0.05)).clamp(0.35, 1.5)
-                alpha = picture[3] * a * float(text.get("opacity", 1))
-                out = out * (1 - alpha) + picture[:3] * shade * alpha
-                ov_c, ov_a = ov_c * (1 - alpha) + picture[:3] * shade * alpha, ov_a * (1 - alpha) + alpha
+            pa = paints[i] if paints and paints.get(i) is not None else None  # a person: without hair, face and hands
+            if moves[i] is None:
+                out, text = self.styled(i, t, out, mattes[i], mattes[i] if pa is None else pa, self.xs, self.ys)
+                if text is not None:
+                    ov_c, ov_a = ov_c * (1 - text[1]) + text[0] * text[1], ov_a * (1 - text[1]) + text[1]
+                continue
+            dx, dy, scale, cx, cy = moves[i]
+            qx, qy = cx + (self.xs - cx - dx) / scale, cy + (self.ys - cy - dy) / scale
+            u, v = qx / self.W, qy / self.H
+            a = self.sample(mattes[i][None, None], u, v)[0]
+            piece, text = self.styled(i, t, self.sample(source[None], u, v, "border"), a,
+                                      a if pa is None else self.sample(pa[None, None], u, v)[0], qx, qy)
+            out = out * (1 - a) + piece * a
+            if text is not None:
+                alpha = text[1] * a
+                ov_c, ov_a = ov_c * (1 - alpha) + text[0] * alpha, ov_a * (1 - alpha) + alpha
         for picture, homographies, opacity in self.signs:
             m = torch.tensor(homographies[t], dtype=torch.float32, device=self.device)
             w = m[2, 0] * self.xs + m[2, 1] * self.ys + m[2, 2]
@@ -640,6 +714,9 @@ def edits_summary(edits: dict) -> str:
             parts.append(f"layer {i} hidden")
         elif layer.get("paint") or layer.get("hue") or layer.get("sat", 1) != 1:
             parts.append(f"layer {i} recoloured")
+        m = layer.get("move") if layer.get("show", True) else None
+        if isinstance(m, dict) and (abs(float(m.get("x") or 0)) > 0.5 or abs(float(m.get("y") or 0)) > 0.5 or abs(float(m.get("s") or 1) - 1) > 0.005):
+            parts.append(f"layer {i} moved")
         if (layer.get("text") or {}).get("png"):
             parts.append(f"text on layer {i}")
     d = edits.get("depth") or {}
