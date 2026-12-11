@@ -85,7 +85,13 @@ const trashButton = (label, onclick, title = "Delete: move this file to trash") 
 const MARKS = { qwen: ["brand/qwen.svg", "Qwen"], flux: ["brand/bfl-white.svg", "FLUX3-K"], minimax: ["brand/minimax.svg", "MiniMax H3"], music3: ["brand/minimax.svg", "MiniMax-Music3"], yue: ["brand/yue.png", "YuE2"],
   fish: ["brand/fish-audio.svg", "Fish Audio Drama 3"], comfy: ["brand/comfyui.svg", "ComfyUI"], tensorfold: ["brand/tensorfold.webp", "TensorFold"],
   claude: ["brand/claude.svg", "Claude"], openai: ["brand/openai.svg", "ChatGPT"], codex: ["brand/codex.svg", "Codex"], gemini: ["brand/gemini.svg", "Gemini"], grok: ["brand/grok.svg", "Grok"],
-  hermes: ["brand/hermes-agent.png", "Hermes Agent"], nvidia: ["brand/nvidia.svg", "NVIDIA"] };
+  hermes: ["brand/hermes-agent.png", "Hermes Agent"], nvidia: ["brand/nvidia.svg", "NVIDIA"],
+  h3image: ["brand/minimax.svg", "MiniMax-H3-Image"], moss: ["brand/moss-image.svg", "MOSS-Image"] };
+// a picture model's mark (MARKS) by its id, null for one without a mark (SD-Turbo)
+const imageMark = id => /^flux/.test(id) ? "flux" : /^qwen/.test(id) ? "qwen" : id === "h3-image" ? "h3image" : /^moss/.test(id) ? "moss" : null;
+// the marks of this machine's picture models, one each: Qwen, FLUX3-K, MiniMax-H3-Image, MOSS-Image
+const imageMarks = () => [...new Set((typeof imageModels === "function" ? imageModels() : [{ id: "qwen" }, { id: "flux3k-fast" }])
+  .map(m => imageMark(m.id)).filter(Boolean))].map(id => mark(id, id === "qwen" ? "Qwen 2.1" : undefined));
 const mark = (id, label, big) => { const m = MARKS[id]; if (!m) return label || null; return el("span", { class: "mk" + (big ? " big" : "") }, el("img", { src: m[0], alt: "", width: big ? 40 : 18, height: big ? 40 : 18 }), label === "" ? null : label || m[1]); };
 // every change of page goes on the app's own stack (Back) and the browser's (its Back and Forward); a page reached
 // by the browser's Back (hashchange, opts.fromHash) is taken off the stack, not pushed again
@@ -405,7 +411,7 @@ function takeSheet() {
 }
 // what the prompt goes to, as one small control over Create: the Image and Video rooms open it already set
 function intentBar() { const opts = { video: "Video with sound", image: "Image", edit: "Edit a picture" };
-  const marks = C.goes === "video" ? [mark("minimax"), S && S.platform === "spark" ? mark("comfy") : null, mark("tensorfold")] : [mark("qwen", "Qwen 2.1"), mark("flux")];
+  const marks = C.goes === "video" ? [mark("minimax"), S && S.platform === "spark" ? mark("comfy") : null, mark("tensorfold")] : imageMarks();
   return el("div", { class: "createbar" }, el("span", { class: "eyebrow" }, "The prompt goes to"),
     el("div", { class: "seg-ctl", role: "tablist", "aria-label": "The prompt goes to" }, Object.entries(opts).map(([k, label]) => el("button", { type: "button", role: "tab", "aria-selected": C.goes === k ? "true" : "false", class: C.goes === k ? "on" : "",
       onclick: () => { if (C.goes === k) return; C.goes = k; C.step = 0; changed(); } }, label))),

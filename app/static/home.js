@@ -179,7 +179,7 @@ function homeComposer() {
   return el("section", { class: "composer", id: "composer" },
     el("div", { class: "cmp-modes", role: "tablist", "aria-label": "What to make" }, Object.entries(HC_MODES).map(([id, [label, mk, model]]) =>
       el("button", { type: "button", role: "tab", "data-mode": id, "aria-selected": mode === id ? "true" : "false", class: "cmp-mode" + (mode === id ? " on" : ""), onclick: () => { HC.mode = id; render(); } },
-        el("b", {}, label), typeof mark === "function" ? mark(id === "picture" && /^flux/.test(hcPictureModel()) ? "flux" : mk, id === "picture" && /^flux/.test(hcPictureModel()) ? "FLUX3-K" : model) : model))),
+        el("b", {}, label), typeof mark === "function" ? (id === "picture" && imageMark(hcPictureModel()) ? mark(imageMark(hcPictureModel()), { qwen: "Qwen 2.1", flux: "FLUX3-K" }[imageMark(hcPictureModel())]) : mark(mk, model)) : model))),
     area, el("div", { class: "cmp-hint" }, hint),
     S?.platform === "windows" && mode === "picture" && typeof imageModels === "function" ? el("div", { class: "row" },
       el("select", { "aria-label": "Picture model", value: hcPictureModel(),

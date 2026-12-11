@@ -32,6 +32,10 @@ function pageHead(eyebrow, title, line, right) {
 const slateMode = (mode, view) => { SL.mode = mode; try { localStorage.setItem("production-mode", mode); } catch {} if (view && SL.p) SL.view = view; go("Production"); };
 const longFirst = () => S && S.long ? Object.keys(S.long)[0] : null;
 // each engine: its cover, one line, the marks it shows, its one amber action, and its cards
+// this machine's picture models by name, one per family, as the marks show them: "Qwen 2.1, FLUX3-K or MOSS-Image"
+const imagesOn = () => { const names = [...new Set((typeof imageModels === "function" ? imageModels() : []).map(m => ({ qwen: "Qwen 2.1", flux: "FLUX3-K",
+  h3image: "MiniMax-H3-Image", moss: "MOSS-Image" })[imageMark(m.id)]).filter(Boolean))];
+  return names.length > 1 ? names.slice(0, -1).join(", ") + " or " + names[names.length - 1] : names[0] || "Qwen 2.1 or FLUX3-K"; };
 const ENGINE_PAGES = {
   story: () => ({ line: "Plan the film: the board, the bible, the shots. Wasserman Slate and the First AD lay it out with you.", marks: [],
     primary: ["Open the film", () => go("Production")], cards: [
@@ -39,7 +43,7 @@ const ENGINE_PAGES = {
       { art: "act-story-slate", sign: "story", title: "Wasserman Slate", one: "Bible, studios and shots for a whole film", run: () => slateMode("slate") },
       { art: "act-story-firstad", sign: "story", title: "First AD", one: "Say what you are making; it lays out scenes and shots", run: () => slateMode("slate", "ad") },
       { art: "act-story-import", sign: "suite", title: "Bring in a script", one: "ScriptBreak, Fountain or Final Draft", run: () => go("Import") }] }),
-  image: () => ({ line: "Stills, scouts and picture edits on Qwen 2.1 or FLUX3-K, at any size the models take.", marks: [mark("qwen", "Qwen 2.1"), mark("flux")],
+  image: () => ({ line: "Stills, scouts and picture edits on " + imagesOn() + ", at any size the models take.", marks: imageMarks(),
     primary: ["Make a still", () => startCreate({ goes: "image" })], cards: [
       { art: "start-still", sign: "image", title: "A still", one: "One picture or several, any size", run: () => startCreate({ goes: "image" }) },
       { art: "act-image-scouts", sign: "image", title: "Scouts", one: "Six candidates in one load; pick one", run: () => startCreate({ goes: "image", count: 6 }) },
@@ -59,7 +63,7 @@ const ENGINE_PAGES = {
     primary: ["Ask your agent", () => go("Agent")], cards: [
       { art: "act-previs-motion", sign: "previs", title: "Motion Previs", one: "Pose, depth and camera from a clip", run: () => go("Motion Previs") },
       { art: "start-agent", sign: "previs", title: "Ask your agent", one: "Claude or Codex drive Blender or Blockout", run: () => go("Agent") }] }),
-  sound: () => ({ line: "Voices, score and sound effects, made on this machine.", marks: [mark("fish"), mark("music3")],
+  sound: () => ({ line: "Voices, score and sound effects, made on this machine.", marks: [mark("fish"), mark("yue"), mark("music3")],
     primary: ["Record a voice line", () => go("Voice")], cards: [
       { art: "start-voice", sign: "sound", title: "A voice line", one: "Fish Audio Drama 3: cast a voice, or clone one", run: () => go("Voice") },
       { art: "start-song", sign: "sound", title: "A song", one: "YuE2 or MiniMax-Music3: lyrics and a style into a track", run: () => go("Music") },

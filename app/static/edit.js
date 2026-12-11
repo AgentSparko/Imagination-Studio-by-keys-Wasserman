@@ -82,7 +82,7 @@ function viewEdit(goes) { const body = el("div"), st = ED.state;
   if (!qwen) ED.way = "words";  // the camera is Qwen's Multiple Angles LoRA
   ED.model = edModel();
   const models = edModels().length > 1 ? el("div", { id: "editmodel" }, el("label", {}, "Picture model"),
-    choice(ED, "model", Object.fromEntries(edModels().map(m => [m.id, [mark(/^flux/.test(m.id) ? "flux" : "qwen", m.label), m.note]])), render, true)) : null;
+    choice(ED, "model", Object.fromEntries(edModels().map(m => [m.id, [imageMark(m.id) ? mark(imageMark(m.id), m.label) : m.label, m.note]])), render, true)) : null;
   if (angle && qwen) ways.angles = ["Move the camera", "Multiple Angles LoRA" + (angle.installed ? "" : ": not installed yet")];
   if (ED.way === "angles" && angle && angle.installed && !edHas(angle.id)) ED.loras.push({ id: angle.id, strength: angle.strength || 1 });
   put(body, models, edPicture(),

@@ -150,7 +150,7 @@ function viewApps() {
   const bar = el("div", { class: "looksbar" }, search,
     el("div", { class: "seg-ctl", role: "tablist", "aria-label": "Kinds of app" }, cats.map(c => el("button", { type: "button", role: "tab", "aria-selected": AP.cat === c.id ? "true" : "false", class: AP.cat === c.id ? "on" : "",
       onclick: () => { AP.cat = c.id; render(); } }, c.name))));
-  const marks = el("div", { class: "ap-built" }, el("span", { class: "eyebrow" }, "Runs on"), ["comfy", "tensorfold", "minimax", "qwen", "flux", "fish", "yue"].map(id => mark(id)));
+  const marks = el("div", { class: "ap-built" }, el("span", { class: "eyebrow" }, "Runs on"), ["comfy", "tensorfold", "minimax", "h3image", "qwen", "flux", "moss", "fish", "yue", "music3"].map(id => mark(id)));
   const usable = all.filter(a => !apState(a).off).length;
   const head = pageHead("Imagination Studio", "Apps", "Every tool of a hosted AI studio, and more, on your own machine. Each app opens the Studio's own form with the model and settings chosen.",
     el("div", { class: "ap-count" }, [[all.length, "apps"], [usable, "ready here"], [0, "credits to spend"]].map(([n, what], i) => [i ? el("i") : null, el("span", { class: "ap-n" }, el("b", {}, String(n)), " ", el("span", {}, what))])));

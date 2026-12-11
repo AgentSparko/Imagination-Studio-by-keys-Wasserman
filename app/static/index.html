@@ -377,7 +377,7 @@ const imageModelPick = after => {
           el("button", { type: "button", role: "radio", "aria-checked": String(m.id === imageModel()),
             class: "picture-model-card" + (m.id === imageModel() ? " on" : "") + (badge ? " has-badge" : ""),
             onclick: () => { C.imageModel = m.id; (after || render)(); } },
-            el("b", {}, /^(qwen|flux)/.test(m.id) ? mark(/^flux/.test(m.id) ? "flux" : "qwen", label) : label),
+            el("b", {}, imageMark(m.id) ? mark(imageMark(m.id), label) : label),
             el("span", { class: "note m-flat" }, descriptions[m.id] || "Picture model")),
           badge);
       })),
