@@ -51,6 +51,25 @@ def test_a_box_works_dragged_in_every_direction():
     assert out["tiny"] == 0  # a click with the box tool draws nothing
 
 
+def test_the_pointer_pins_on_a_click_and_boxes_on_a_drag():
+    out = run("""const d = rvBlank(); rvStart(d, "point", "magenta", {x:0.4,y:0.4}); rvEnd(d, {x:0.4004,y:0.4003}); out.pin = d.anchor; out.none = d.shapes.length;
+      rvStart(d, "point", "cyan", {x:0.2,y:0.3}); rvMove(d, {x:0.4,y:0.5}); rvEnd(d, {x:0.6,y:0.7}); out.box = d.shapes[0]; out.kept = d.anchor; out.order = d.order.length;
+      rvStart(d, "point", "cyan", {x:0.8,y:0.8}); rvEnd(d, {x:0.8,y:0.8}); out.moved = d.anchor; out.pins = d.order.filter(k => k === "pin").length;""")
+    assert out["none"] == 0 and round(out["pin"]["x"], 3) == 0.4                       # a click leaves a pin and no box
+    assert out["box"]["tool"] == "rect" and round(out["box"]["width"], 5) == 0.4 and "point" not in out["box"]
+    assert round(out["kept"]["x"], 3) == 0.4 and out["order"] == 2                    # the box did not take the pin away
+    assert out["moved"] == {"x": 0.8, "y": 0.8} and out["pins"] == 1                  # a note has one pin: a second click moves it
+
+
+def test_a_place_on_the_bar_is_a_clip_and_a_time_in_it_and_a_sent_note_is_known():
+    out = run("""const tl = [{ id: "a", in: 1, out: 3, duration: 5 }, { id: "b", in: 0, out: 0, duration: 4 }];
+      out.first = rvAtSequence(tl, 0.5); out.second = rvAtSequence(tl, 3); out.end = rvAtSequence(tl, 99); out.back = rvSequence(tl, 1, 1);
+      out.sent = [{ sentAt: "2026-01-01T10:00:00Z", updatedAt: "2026-01-01T09:00:00Z" }, { sentAt: "2026-01-01T10:00:00Z", updatedAt: "2026-01-01T11:00:00Z" }, { sentAt: null, updatedAt: "2026-01-01T09:00:00Z" }, {}].map(rvSent);""")
+    assert out["first"] == {"index": 0, "seconds": 1.5} and out["second"] == {"index": 1, "seconds": 1} and out["end"] == {"index": 1, "seconds": 4}
+    assert out["back"] == 3                                                           # and back again: the same place
+    assert out["sent"] == [True, False, False, False]                                 # changed after it went out: not sent as it stands
+
+
 def test_freehand_keeps_at_least_two_points_and_at_most_the_limit():
     out = run("""const d = rvBlank(); rvStart(d, "freehand", "amber", {x:0.1,y:0.1}); for (let i = 0; i < 2000; i++) rvMove(d, {x: 0.1 + i / 2200, y: 0.1 + (i % 7) / 300}); rvEnd(d, {x:0.95,y:0.5}); out.n = d.shapes[0].points.length; out.first = d.shapes[0].points[0]; out.last = d.shapes[0].points[d.shapes[0].points.length-1];
       const s = rvBlank(); rvStart(s, "freehand", "cyan", {x:0.5,y:0.5}); rvEnd(s, {x:0.6,y:0.6}); out.short = s.shapes[0].points.length;""")

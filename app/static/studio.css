@@ -1150,3 +1150,18 @@ dialog.pm.over { outline:2px dashed var(--amber); outline-offset:-8px; }
 .pm-what { padding:0 12px 4px; color:var(--dim); font-size:12.5px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 .pm-when { padding:0 12px 9px; color:var(--faint); font:400 12px var(--mono); }
 .pm-foot { display:flex; align-items:center; gap:10px; flex-wrap:wrap; min-height:32px; } .pm-foot input { width:110px; height:32px; }
+
+/* a clip's actions as a sheet of cards (actions.js: actTidy, actSheet) */
+button.act-all { background:var(--blue); color:#fff; border-color:transparent; font-weight:600; }
+dialog.am { width:min(820px,94vw); max-height:88vh; padding:18px 20px; overflow:auto; }
+.am-head { display:flex; gap:14px; align-items:center; }
+.am-head video, .am-head img { width:150px; aspect-ratio:16/9; object-fit:cover; border-radius:var(--r1); background:#000; flex:none; }
+.am-title { display:flex; flex-direction:column; gap:4px; flex:1; min-width:0; }
+.am-title b { font-size:19px; }
+.am-title span { font:500 12.5px var(--mono); color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.am-group { font:600 11.5px var(--mono); letter-spacing:.1em; text-transform:uppercase; color:var(--dim); margin:16px 0 7px; }
+.am-cards { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:8px; }
+button.am-card { display:flex; flex-direction:column; align-items:flex-start; justify-content:flex-start; gap:5px; width:100%; height:auto; min-height:74px; text-align:left; white-space:normal; padding:11px 13px; border-radius:var(--r2); background:var(--panel); border:1px solid var(--line2); }
+button.am-card:hover:not(:disabled) { border-color:var(--blue); background:var(--raise2); }
+button.am-card b { font-size:15px; font-weight:600; }
+button.am-card span { font-size:13px; line-height:1.35; color:var(--dim); font-weight:400; }

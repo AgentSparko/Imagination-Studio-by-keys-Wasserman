@@ -20,7 +20,27 @@ function actButtons(m) { const gfx = typeof gfxButtons === "function" ? gfxButto
   return (m.kind === "video" ? [one("upscale", "Upscale", "Make this clip larger and sharper: a latent upscale, then one light re-draw guided by the clip itself"),
                                one("remove", "Remove a person", "Take one person out of this clip and rebuild the background")]
     : [one("turnaround", "Turnaround", "Five views of this picture's subject, from the front round to the side or back")])
-    .concat(typeof revButtons === "function" ? revButtons(m) : [], typeof swapButtons === "function" ? swapButtons(m) : [], typeof remakeButtons === "function" ? remakeButtons(m) : [], typeof llButtons === "function" ? llButtons(m) : [], gfx); }  // Restyle, Extend, Fix (revise.js), then Add a title, Caption this clip (graphics.js)
+    .concat(typeof revButtons === "function" ? revButtons(m) : [], typeof swapButtons === "function" ? swapButtons(m) : [], typeof remakeButtons === "function" ? remakeButtons(m) : [], typeof llButtons === "function" ? llButtons(m) : [], typeof reviewButtons === "function" ? reviewButtons(m) : [], gfx); }  // Restyle, Extend, Fix (revise.js), then Add a title, Caption this clip (graphics.js)
+// A tile's buttons, tidied: the two used most stay on the tile, and "Actions" opens all of them as a sheet of cards
+// grouped by what they are for, each with the line that says what it does (the button's own tooltip). A card presses
+// the button it stands for, so every action still has one place where it is made.
+const ACT_GROUPS = [["Change it", ["Fix", "Restyle", "Remake", "Swap the character", "Layer Lab", "Remove a person", "edit", "new angle", "Turnaround"]],
+  ["Go further", ["Extend", "continue", "Upscale", "use", "last frame"]], ["Finish it", ["Notes", "Add a title", "Caption this clip", "+ timeline"]]];
+const ACT_NAME = { "continue": "Continue from its last frame", "+ timeline": "Add to the timeline", "use": "Make a clip from it", "last frame": "End a clip on it", "edit": "Edit the picture", "new angle": "A new camera angle", "Fix": "Fix one thing", "Notes": "Leave notes", "Describe now": "Describe it for search" };
+const ACT_SAY = { "+ timeline": "Put this clip at the end of the Editor's timeline", "use": "Start a new clip on this picture", "Fix": "Change one thing in this clip and keep the rest", "Extend": "Carry this clip on from its last frame, and join the two" };
+const ACT_KEEP = { video: ["Notes", "+ timeline"], image: ["use", "edit"] };
+function actTidy(m, kids) { const flat = kids.flat(Infinity).filter(Boolean), all = flat.filter(b => b.tagName === "BUTTON" && !b.classList.contains("trash") && (b.textContent || "").trim().length > 1);
+  if (all.length < 6 || typeof document === "undefined" || !document.createElement("dialog").showModal) return kids;
+  const keep = ACT_KEEP[m.kind] || [], shown = all.filter(b => keep.includes(b.textContent)), others = flat.filter(b => !all.includes(b));
+  return [el("button", { class: "small act-all", title: "Everything you can do with this " + (m.kind === "video" ? "clip" : "picture") + ", with what each one does", onclick: () => actSheet(m, all) }, "Actions"), ...shown, ...others]; }
+function actSheet(m, all) { const d = el("dialog", { class: "am" }), used = new Set(), name = m.path.split("/").pop();
+  d.addEventListener("click", e => { if (e.target === d) d.close(); }); d.addEventListener("close", () => d.remove());
+  const card = b => { used.add(b); return el("button", { class: "am-card", disabled: b.disabled, onclick: () => { d.close(); b.click(); } }, el("b", {}, ACT_NAME[b.textContent] || b.textContent), el("span", {}, b.getAttribute("title") || ACT_SAY[b.textContent] || "")); };
+  const groups = ACT_GROUPS.map(([title, labels]) => [title, labels.map(l => all.find(b => b.textContent === l)).filter(Boolean).map(card)]); groups.push(["More", all.filter(b => !used.has(b)).map(card)]);
+  d.append(el("div", { class: "am-head" }, m.kind === "video" ? el("video", { src: file(m.path) + "#t=0.5", muted: true, preload: "metadata" }) : m.kind === "image" ? el("img", { src: file(m.path), alt: "" }) : null,
+      el("div", { class: "am-title" }, el("b", {}, "What next for this " + (m.kind === "video" ? "clip" : "picture") + "?"), el("span", {}, name)), el("button", { class: "small fit", onclick: () => d.close() }, "Close")),
+    ...groups.filter(([, cards]) => cards.length).map(([title, cards]) => el("div", {}, el("div", { class: "am-group" }, title), el("div", { class: "am-cards" }, cards))));
+  document.body.append(d); d.showModal(); }
 // a LoRA's card in the hub, when the LoRA belongs to an action: where it is used, in place of "Use on this clip"
 function actHubNote(r) { const kind = r.action, a = actOf(kind);
   return el("div", { class: "note" }, "Used by the Library’s “" + (a.title || kind) + "” action: " + (kind === "turnaround" ? "press Turnaround under a picture." : "press " + (a.title || kind) + " under a clip.")

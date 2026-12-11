@@ -103,6 +103,8 @@ const APPS = () => [
     off: () => apActReady("upscale"), run: apAct("upscale", "video", "Upscale") },
   { id: "captions", cat: "finish", title: "Captions", one: "A clip's speech burned in, word by word", art: apArt("app-captions", ""), sign: "graphics", run: () => apPick("video", "Captions", path => gfxOpen("captions", path)) },
   { id: "titles", cat: "finish", title: "Titles & motion graphics", one: "Lower thirds, title cards, slideshows and music videos", art: apArt("app-titles", ""), sign: "graphics", run: () => go("Graphics") },
+  { id: "notes", cat: "finish", title: "Notes for the agent", one: "Watch a clip, write notes on the picture at their moment, send them all: the agent redoes what they ask", art: apArt("app-notes", "act-edit-timeline"), sign: "edit",
+    words: "review comments feedback timecode frame fix revise voyager", off: () => typeof reviewClip === "function" ? "" : "Notes are not in this build", run: () => apPick("video", "Notes", path => reviewClip(path)) },
   { id: "timeline", cat: "finish", title: "Timeline editor", one: "Cut your takes together, with sound", art: "act-edit-timeline", sign: "edit", run: () => go("Editor") },
   { id: "finish", cat: "finish", title: "Finish & export", one: "The final cut and mix, out to Resolve, Premiere or After Effects", art: "act-edit-resolve", sign: "edit", run: () => go("Finish") },
 

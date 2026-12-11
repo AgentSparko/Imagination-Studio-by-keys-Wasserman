@@ -274,6 +274,16 @@ def test_a_snapshot_holds_only_the_notes_named(project):
     assert made["attachments"] == [made["path"], made["frames"][0]["path"]] and made["frames"][0]["commentId"] == "n1"
 
 
+def test_a_note_that_went_out_says_when_and_the_others_do_not(project):
+    added(project, note(project, id="n1"), note(project, id="n2", index=1))
+    assert [n.get("sentAt") for n in client.get(f"/api/projects/{project['id']}/review").json()["comments"]] == [None, None]
+    assert snapshot(project, ["n1"]).status_code == 200
+    read = client.get(f"/api/projects/{project['id']}/review").json()
+    sent = {n["id"]: n["sentAt"] for n in read["comments"]}
+    assert sent["n1"] and sent["n1"] >= read["comments"][0]["updatedAt"] and sent["n2"] is None
+    assert snapshot(project, ["n2"]).status_code == 200                               # the notes can be read and sent again at once
+
+
 def test_a_snapshot_is_not_changed_by_later_edits(project):
     added(project, note(project, shapes=[BOX]))
     frame(project, "n1")

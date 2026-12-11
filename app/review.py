@@ -350,7 +350,7 @@ def new_note(raw: dict, project: dict, spots: dict) -> dict:
             "clipId": raw["clipId"], "clipPath": clip.get("path"), "sourceHash": digest, "sourceRevision": clip.get("sourceRevision") or 1,
             "sequenceStartUs": None, "sequenceEndUs": None, "sourceStartUs": None, "sourceEndUs": None, "anchor": None, "shapes": [],
             "thumbnailPath": None, "thumbnailTimeUs": None, "createdAt": now(), "updatedAt": now(), "timelineRevision": timeline_revision(project),
-            "resolvedAt": None, "resolvedBy": None, "resolution": None, "attempts": []}
+            "resolvedAt": None, "resolvedBy": None, "resolution": None, "attempts": [], "sentAt": None}
     if scope == "video":
         if raw.get("anchor") is not None or raw.get("shapes"):
             raise ReviewError("a note on a whole clip has no marks: pick a moment to draw on")
@@ -617,7 +617,11 @@ def context_text(snapshot: dict, current: dict | None = None) -> str:
                 lines.append(f"Marked still: the attachment named {attachment_name(note)} (Library path {note['thumbnailPath']}) shows the frame of this note, [{note['id']}], at source {seconds_text(note['thumbnailTimeUs'] or 0)}, with these marks drawn on it.")
     lines += ["", "How to act: a note about trim, cut or order is a change of the timeline only. A note about sound, music, a title or captions is a finishing change. "
                   "A visual, action, camera or speech note on a placement from Slate: slate_regenerate_shot with the shot and take its origin gives, one job for all the open notes of that placement. "
-                  "One thing to change in a clip from the Library: fix_clip. The whole look: restyle_clip. Action to carry on: extend_clip. "
+                  "One thing to change in a clip from the Library (an object, a colour, the weather, a person recast): remake_clip, once for all the open notes of that clip, "
+                  "with change saying all of it as it should look, and moments holding one entry per note (at most four): at is the note's own time and change what that note "
+                  "asks for and where in the frame its marks put it, so each frame is painted at the moment its note was written on; "
+                  "fix_clip only where remake_clip says Remake is not installed. "
+                  "The whole look: restyle_clip. Action to carry on: extend_clip. "
                   "To put a new version on the timeline: replace_timeline_clip with the placement id, only when replacing was asked for or plainly follows from the note.",
               "After actually addressing a note, call review_resolve with its id and a short description of what you changed. A finished render alone does not address a note. "
               "Do not resolve notes you did not address, and say which notes you left open and why."]
@@ -685,6 +689,13 @@ def make_snapshot(project_id: str, body: dict) -> dict:
             raise ReviewError("these notes are too long to send at once: send fewer", 400)
         write_json(target, snapshot)
         target.chmod(0o444)
+        # an open note that went out says so, so the page can tell what the agent has not seen yet; a note changed
+        # afterwards (its updatedAt is later) counts as not sent again
+        sent = now()
+        for note in chosen:
+            if note["status"] == "open":
+                note["sentAt"] = sent
+        write_draft(project_id, draft, project)
         relative = target.relative_to(HOME).as_posix()
         return {"snapshotId": snapshot_id, "path": relative, "frames": frames, "attachments": [relative, *[f["path"] for f in frames]], "context": snapshot["context"], "placements": placed}
 
