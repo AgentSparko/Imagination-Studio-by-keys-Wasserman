@@ -64,7 +64,7 @@
   "what": "Camera moves the base model tends to miss: push-in, pull-back, orbit, tracking, aerial, crane, pan, macro.",
   "status": "ready",
   "why": "",
-  "notes": "Write the prompt as: subject, place, the camera move, light and style. Name the move in plain words, for example 'slow push-in with subtle lateral tracking' or 'slow pull-back combined with a gentle orbit'. 0.8 is gentle, 1.0 is definite, above 1.2 the picture can turn unstable. The author's page has a library of 55 prompts. The Camera move choices are the author's own phrases, with the author's note on how steady each is; the phrase is added to the prompt after the trigger.",
+  "notes": "Write the prompt as: subject, place, the camera move, light and style. Name the move in plain words, for example 'slow push-in with subtle lateral tracking' or 'slow pull-back combined with a gentle orbit'. 0.8 is gentle, 1.0 is definite, above 1.2 the picture can turn unstable. The author's page has a library of 55 prompts. The Camera move choices are the author's own phrases, with the author's note on how steady each is; the phrase is added to the prompt after the trigger. The model already makes a move the prompt names: this LoRA makes that move larger rather than adding one.",
   "comma": true,
   "tested": "Mac, DGX Spark",
   "choice": "Camera move"
@@ -128,7 +128,7 @@
   "what": "One photo becomes a frozen-moment 360° orbit that ends on the frame it started from.",
   "status": "ready",
   "why": "",
-  "notes": "Give the same picture as the first and the last frame (step 2, 'Same as the first frame') and use the author's prompt as it is. Author's settings: 768x768, 73 frames, 28 passes, strength 1.0, no sound. It also orbited here at the Studio's usual passes.",
+  "notes": "Give the same picture as the first and the last frame (step 2, 'Same as the first frame') and use the author's prompt as it is. Author's settings: 768x768, 73 frames, 28 passes, strength 1.0, no sound. It also orbited here at the Studio's usual passes. On the far side of the turn a small thing in a hand can change hands, and the picture is a little softer than without the LoRA.",
   "prompt": "One frozen instant. Only the camera moves. In a continuous 360 orbit. Preserve every person and object in exactly the same world position, orientation, shape and pose throughout the shot. Airborne objects remain suspended at the captured height and angle: no wobbling, shaking, spinning, drifting, falling or continued action. Keep faces, hands, clothing, liquids and the background motionless while retaining their natural appearance. Camera parallax is the only source of apparent movement. No cuts, zoom, morphing or added objects.",
   "same_first_last": true
  },
@@ -632,7 +632,7 @@
   "what": "A 1980s home-video look with a damage dial: light wear, visible tape damage, or heavy tracking errors.",
   "status": "ready",
   "why": "",
-  "notes": "Trigger first, damage level second, then the scene: the hub writes the first two for you. Period details help: wood panelling, studio lighting, 4:3, 1980s clothes. 0.7 to 0.9 softens the wear.",
+  "notes": "Trigger first, damage level second, then the scene: the hub writes the first two for you. Period details help: wood panelling, studio lighting, 4:3, 1980s clothes. 0.7 to 0.9 softens the wear. A clip sometimes opens on about a second of a VHS cassette in close-up before the scene: trim it off in the Editor.",
   "tested": "Mac, DGX Spark"
  },
  {
@@ -661,7 +661,7 @@
   "what": "Kung fu and wushu moves with weight behind them: punches, kicks, spins, staff work.",
   "status": "ready",
   "why": "",
-  "notes": "Write: who, the moves and how the force travels ('powerful hip rotation and weight transfer'), the place, the shot ('full-body shot, stable camera'). The author pairs it at 0.5 with Spatial Physics at 0.3. The page's current file sits in its 'old' folder (v5, 3000 steps).",
+  "notes": "Write: who, the moves and how the force travels ('powerful hip rotation and weight transfer'), the place, the shot ('full-body shot, stable camera'). The author pairs it at 0.5 with Spatial Physics at 0.3. The page's current file sits in its 'old' folder (v5, 3000 steps). It mutes colour, more as the strength rises, and above 0.5 a staff starts to bend: it is at its best on unarmed moves.",
   "tested": "Mac, DGX Spark"
  },
  {
