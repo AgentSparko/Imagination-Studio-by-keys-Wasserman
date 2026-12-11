@@ -322,7 +322,7 @@
   "what": "Removes a chosen person from a video and rebuilds the background.",
   "status": "action",
   "why": "Press Remove a person under a clip in the Library: the person is found from a few words (SAM 3.1), painted green, and removed in windows of 22 frames through Akatz Labs' H3 Relay.",
-  "notes": "Strength 1.0, 12 passes, windows of 22 frames, as its author set them.",
+  "notes": "Strength 1.0, 12 passes, windows of 22 frames, as its author set them. What the person holds (a lantern, a staff) stays in the picture, and the first second can still show someone: best on a person with empty hands, and trim the start if it shows.",
   "action": "remove",
   "platforms": [
    "mac",

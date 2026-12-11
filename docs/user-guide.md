@@ -355,7 +355,8 @@ worked; one whose last run failed is offered last and says so.
 Where Remake is installed, a note about one thing in a clip ("make this helicopter red") is done at its own moment: the
 frame you wrote the note on is repainted, changing what your mark points at, and the clip is re-shot through that frame
 with its camera, motion, timing and sound kept. Up to four notes of one clip go into one re-shoot, each at its moment,
-so mark the thing in the frame where it is clearest. A 14 second clip takes about a quarter of an hour on a DGX Spark at
+so mark the thing in the frame where it is clearest. A change holds through the whole clip, not only from its note on.
+A note about where a clip starts or ends ("end the clip here") trims it on the timeline: nothing is rendered for that. A 14 second clip takes about a quarter of an hour on a DGX Spark at
 480p. **Ctrl+Enter** (⌘+Enter on a Mac) saves the note you are writing and sends at once. If the agent could not work
 (it is not signed in, say), the reason shows above the button and the notes can be sent again, to another agent if you
 like. The local agent waits for the queue: while a render has this machine's memory it starts when the render is done.
