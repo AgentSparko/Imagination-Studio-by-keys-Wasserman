@@ -308,6 +308,10 @@ def test_what_a_person_holds_goes_with_them_and_another_s_stays():
     assert not W.held_by([other, far], person, reach=4).any() and not W.held_by([], person, reach=4).any()
     wide = W.spread(own, 2)
     assert wide[0, 16:22, 16:42].all() and not wide[0, 15].any() and not wide[15].any()
+    jumped = own.copy()                            # the tracker follows the person's own, then jumps to the other's
+    jumped[8:11] = False; jumped[8:11, 5:7, 40:55] = True
+    kept = W.held_by([jumped], person, reach=4)
+    assert (kept[:8] == own[:8]).all() and not kept[8:11].any() and (kept[11:] == own[11:]).all()
 
 
 def test_a_held_thing_is_followed_as_several_and_a_person_as_one(monkeypatch):
@@ -406,3 +410,19 @@ def test_a_removal_starts_from_a_first_frame_the_picture_editor_cleaned(monkeypa
     monkeypatch.setattr(server, "edit_build", edit_build)
     monkeypatch.setattr(server, "run", lambda job, command, env, label="": False)
     assert server.remove_clean(job, params) is None             # cancelled while the editor ran
+
+
+def test_a_held_thing_found_as_a_stub_does_not_count_as_found():
+    import numpy as np
+
+    sys.path.insert(0, str(PACK / "spark"))
+    import spark_workflows
+
+    held = np.zeros((10, 40, 40), bool)
+    held[:, 5:35, 20:22] = True                       # a staff, 60 points on every frame
+    assert spark_workflows.whole(held).all()
+    held[6:, :, :] = False; held[6:8, 5:12, 20:22] = True   # then a stub on two frames and nothing on two
+    assert spark_workflows.whole(held).tolist() == [True] * 6 + [False] * 4
+    held[2:6, :, :] = False; held[2:6, 5:12, 20:22] = True  # a stub on most frames: the well-found ones set the size
+    assert spark_workflows.whole(held).tolist() == [True] * 2 + [False] * 8
+    assert not spark_workflows.whole(np.zeros((4, 8, 8), bool)).any()

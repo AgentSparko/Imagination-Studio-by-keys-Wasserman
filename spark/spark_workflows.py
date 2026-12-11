@@ -750,8 +750,9 @@ THINGS = 4   # of one name, followed at once: the person's own and the others' (
 
 def held_by(things: list, person, reach: int):
     """Of `things` (each one's masks through the clip), those the person holds, as one mask: a thing that meets the
-    person on most of the frames it is seen in. The other fighter's staff only crosses; a lantern on a table never
-    meets them."""
+    person on most of the frames it is seen in, on the frames where it meets them. The other fighter's staff only
+    crosses; a lantern on a table never meets them; and when the tracker jumps from the person's staff to the other
+    fighter's for some frames, those frames are left out, so the other one keeps theirs."""
 
     import numpy as np
 
@@ -762,8 +763,19 @@ def held_by(things: list, person, reach: int):
             continue
         meets = (thing & near).reshape(len(thing), -1).sum(1) > max(4, reach)
         if meets[seen].mean() >= 0.6:
-            out |= thing
+            out |= thing & meets[:, None, None]
     return out
+
+
+def whole(held):
+    """The frames on which a held thing is found about as large as it is when it is found well (its larger frames,
+    not its middle one: a staff that blurs in most of a fight is a stub on most frames). On the others the rest of
+    it stays in the picture."""
+
+    import numpy as np
+
+    area = held.reshape(len(held), -1).sum(1)
+    return area >= 0.4 * np.percentile(area[area > 0], 80) if area.any() else area > 0
 
 
 def find_person(args, scratch: Path) -> tuple[str, dict, Path, Path]:
@@ -842,10 +854,10 @@ def find_person(args, scratch: Path) -> tuple[str, dict, Path, Path]:
                 continue
             both |= spread(held, 3)
             taken.append(thing)
-            there, with_it = person.reshape(len(person), -1).any(1), held.reshape(len(held), -1).any(1)
+            there, with_it = person.reshape(len(person), -1).any(1), whole(held & ~person)   # what the person's own mask does not cover
             if with_it[there].mean() < 0.85:   # said at the job's end, where the page reads the checks from
                 size.setdefault("checks", []).append(f"the {thing} was found on {int(with_it[there].sum())} of {int(there.sum())} frames "
-                                                     "only (it is thin, or moves fast): it can show on the others")
+                                                     "only (it is thin, or moves fast): all or part of it can show on the others")
         if taken:
             union = scratch / "union.mp4"
             white = np.repeat((both[..., None] * 255).astype(np.uint8), 3, axis=3)
