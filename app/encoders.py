@@ -17,15 +17,18 @@ import re
 HERETIC = "qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors"
 KINDS = ("video", "long")
 
-# Words for the action the regular encoder will not draw. "shot" alone is a film word (a close shot), so only a person
-# being shot counts; "shoot" is left out for the same reason (a photo shoot), its gun words are enough.
+# Words for the action the regular encoder will not draw. "shot" alone is a film word (a close shot, a wide shot in the
+# forest, a tracking shot through the corridor, an overhead shot down the stairs), so only a person being shot counts:
+# "is shot", "shot dead", or shot in or through a part of the body. "shoot" is left out for the same reason (a photo
+# shoot), and "shoots at" does not count when what is aimed at is a basket, a goal or a camera. A killer whale is a whale.
 _ACTION = re.compile(
     r"\b("
     r"guns?|gunshots?|gunfire|gunman|gunmen|pistols?|handguns?|revolvers?|rifles?|shotguns?|firearms?|"
     r"bullets?|muzzle flash|bullet wounds?|"
-    r"(?:is|was|gets|got|being|been) shot|shot (?:dead|down|in the|through)|shoots? (?:him|her|them|at)|"
+    r"(?:is|was|gets|got|being|been) shot|shot dead|shot (?:in|through) (?:the|his|her|their) (?:head|chest|back|heart|stomach|neck|face|leg|arm|shoulder)|"
+    r"shoots? (?:him|her|them|at(?! (?:the |a |an )?(?:basket|hoop|rim|goal|net|target|camera|lens|stars?|moon)\b))|"
     r"blood(?:y|ied|stained)?|bleed(?:s|ing)?|gore|gory|"
-    r"kill(?:s|ed|ing|er)?|murder(?:s|ed|ing|er)?|slaughter(?:s|ed)?|massacre|execut(?:es|ed|ion)|"
+    r"kill(?:s|ed|ing)?|killers?(?! whales?\b)|murder(?:s|ed|ing|er)?|slaughter(?:s|ed)?|massacre|execut(?:es|ed|ion)|"
     r"stab(?:s|bed|bing)?|slash(?:es|ed)? (?:his|her|their) throat|"
     r"corpses?|dead bod(?:y|ies)|wounds?|wounded|"
     r"decapitat\w*|dismember\w*|tortur\w*|"

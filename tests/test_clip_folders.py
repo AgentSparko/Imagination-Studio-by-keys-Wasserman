@@ -89,6 +89,29 @@ def test_a_long_video_and_its_parts_share_the_takes_folder(monkeypatch, tmp_path
     assert built[1]["image"] == (final.parent / "seg001_first.jpg").as_posix()
 
 
+@pytest.mark.parametrize("silent", [True, False])
+def test_a_silent_long_video_is_delivered_without_sound(monkeypatch, silent):
+    job = {"id": "1109-200000-dddddd", "kind": "long", "title": "harbour", "status": "running", "log": "", "outputs": [],
+           "params": {**PLAIN, "total_seconds": 20, "segment_seconds": 10, **({"silent": True} if silent else {})}}
+    monkeypatch.setitem(server.jobs, job["id"], job)
+
+    def long_take(job):
+        job["outputs"] = ["renders/harbour.mp4"]
+        return True
+    hushed = []
+    monkeypatch.setattr(server, "long_take", long_take)
+    monkeypatch.setattr(server, "hush", lambda clip: hushed.append(Path(clip)))
+    monkeypatch.setattr(server.voice, "release", lambda *a: False)
+    monkeypatch.setattr(server.music, "release", lambda *a: False)
+    monkeypatch.setattr(server.bolt, "admit", lambda *a: "")
+    monkeypatch.setattr(server.memory_manager, "admit", lambda *a, **k: "")
+    monkeypatch.setattr(server.memory_manager, "thermal_admit", lambda *a, **k: "")
+    monkeypatch.setattr(server.hub, "record", lambda *a: None)
+    server.perform_job(job)
+    assert job["status"] == "done", job.get("error")
+    assert hushed == ([server.HOME / "renders/harbour.mp4"] if silent else [])
+
+
 def test_the_trash_removes_a_clips_emptied_folder():
     import clear  # noqa: F401
     from fastapi.testclient import TestClient

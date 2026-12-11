@@ -20,6 +20,11 @@ OFFERED = {encoders.HERETIC: encoders.HERETIC}
     "blood runs down the wall",
     "the killer stabs him twice",
     "a dead body under a sheet",
+    "the man is shot dead in the doorway",
+    "he gets shot in the chest and falls back",
+    "she shoots at the guard from behind the car",
+    "a killer stalks her through the house",
+    "the guard was shot through the heart",
 ])
 def test_violent_action_gets_the_heretic_encoder(prompt):
     chosen = encoders.choose("video", {"prompt": prompt}, OFFERED)
@@ -31,6 +36,11 @@ def test_violent_action_gets_the_heretic_encoder(prompt):
     "a close shot of a woman laughing in a diner",
     "wide shot, the sun sets over the harbour",
     "a fashion photo shoot on a rooftop",
+    "A wide shot in the forest at dawn",
+    "Tracking shot through the corridor",
+    "Overhead shot down the stairwell",
+    "a killer whale breaches beside the boat",
+    "a boy shoots at the basket and misses",
 ])
 def test_ordinary_prompts_keep_the_regular_encoder(prompt):
     params = {"prompt": prompt}

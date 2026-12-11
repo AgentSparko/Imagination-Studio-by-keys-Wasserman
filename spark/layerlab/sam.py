@@ -45,7 +45,7 @@ def detect(frame, text, threshold=0.4):
         if m.sum() < 16: continue
         b = blist[i] if isinstance(blist, list) and i < len(blist) else None
         if b is None:
-            ys, xs = np.nonzero(m); b = {"x": int(xs.min()), "y": int(ys.min()), "width": int(xs.ptp() + 1), "height": int(ys.ptp() + 1)}
+            ys, xs = np.nonzero(m); b = {"x": int(xs.min()), "y": int(ys.min()), "width": int(np.ptp(xs) + 1), "height": int(np.ptp(ys) + 1)}
         res.append({"mask": m, "box": [int(b["x"]), int(b["y"]), int(b["width"]), int(b["height"])], "score": float(b.get("score", 0) if isinstance(b, dict) else 0)})
     return res
 def track(frames, init_masks=None, text=None, max_objects=8, detect_interval=12, threshold=0.5):

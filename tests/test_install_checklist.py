@@ -409,6 +409,6 @@ def test_layers_is_its_own_optional_row_and_counts_its_disk():
 def test_remake_is_its_own_optional_row_and_counts_its_disk():
     rows = (ROOT / "scripts/install-checklist.sh").read_text()
     remake = next(line.split("|") for line in rows.splitlines() if line.strip().startswith('"remake|'))
-    assert remake[5] == "--remake" and remake[4] == "50100" and remake[7] == ""
+    assert remake[5] == "--remake" and remake[4] == "55000" and remake[7] == ""
     cuda = (ROOT / "oneshot-setup-cuda.sh").read_text()
-    assert "--remake) REMAKE=1;;" in cuda and "NEED=$((NEED + 52))" in cuda and "--all) SWAP=1; REMAKE=1;" in cuda
+    assert "--remake) REMAKE=1;;" in cuda and "NEED=$((NEED + 57))" in cuda and "--all) SWAP=1; REMAKE=1;" in cuda

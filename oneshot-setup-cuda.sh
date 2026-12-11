@@ -2,7 +2,7 @@
 # CUDA install for Imagination Studio. oneshot-setup-spark.sh (DGX Spark) and
 # oneshot-setup-rtx-6000.sh (RTX Pro 6000) both run this file. Run one of those.
 # TensorFold Studio on NVIDIA CUDA (a DGX Spark, or an RTX Pro 6000): one-shot install.
-#   bash oneshot-setup-spark.sh --all         # every feature below in one go (about 400 GB of disk), then a test clip
+#   bash oneshot-setup-spark.sh --all         # every feature below in one go (about 480 GB of disk), then a test clip
 #   bash oneshot-setup-spark.sh               # the core (pictures and FastH3 video with sound, motion graphics, Finish, phone
 #                                             # notifications), then a 5 second test clip
 #   bash oneshot-setup-spark.sh --image-only  # Qwen-Image-2.1 only (26 GB)
@@ -13,6 +13,11 @@
 #                                             # LightX2V's 8-step Turbo LoRA, and SAM 3.1 when it is not here yet
 #                                             # (spark/setup-swap.sh). MiniMax H3 Community
 #                                             # License: not licensed for use in the EU, the UK, South Korea or the US
+#   bash oneshot-setup-spark.sh --remake      # add the Library's Remake, about 55 GB more: Viggle Remake's node pack (Apache-2.0),
+#                                             # its merged int8 swap and edit models and their bf16 LoRAs at a pinned
+#                                             # revision, and MiniMax H3's fp16 video decoder (linked when --train has it;
+#                                             # 50 GB then) (spark/setup-remake.sh). bf16 also needs --h3-base. MiniMax H3
+#                                             # Community License: not licensed for use in the EU, the UK, South Korea or the US
 #   bash oneshot-setup-spark.sh --layers      # add the Library's Layers, 3 GB more: SAM 3.1 (Meta, SAM License; shared with
 #                                             # Remove a person) and Depth Anything 3 Mono-Large (ByteDance Seed,
 #                                             # Apache-2.0) on ComfyUI's own nodes (spark/setup-layers.sh). Removing a layer
@@ -265,7 +270,7 @@ if [ "$IMAGE_ONLY" = 0 ]; then
   [ "$H3_BASE" = 0 ] || ! missing "$MODELS/MiniMax-H3-Comfy/diffusion_models/minimax_h3_fl2va_pruned_bf16.safetensors" || NEED=$((NEED + 42))
   [ "$SWAP" = 0 ] || ! missing "$MODELS/MiniMax-H3-Comfy/loras/h3_character_swap_v1.5.safetensors" || NEED=$((NEED + 4))
   [ "$SWAP" = 0 ] || ! missing "$MODELS/MiniMax-H3-Comfy/diffusion_models/minimax_h3_ref2va_pruned_int8_convrot.safetensors" || NEED=$((NEED + 22))
-  [ "$REMAKE" = 0 ] || ! missing "$MODELS/Viggle-Remake-Comfy/diffusion_models/viggle_remake_swap_pruned_int8_convrot.safetensors" || NEED=$((NEED + 52))
+  [ "$REMAKE" = 0 ] || ! missing "$MODELS/Viggle-Remake-Comfy/diffusion_models/viggle_remake_swap_pruned_int8_convrot.safetensors" || NEED=$((NEED + 57))
   [ "$LAYERS" = 0 ] || ! missing "$MODELS/Workflows-Comfy/geometry_estimation/depth_anything_3_mono_large.safetensors" || NEED=$((NEED + 4))
   [ "$IMAGE_EDIT" = 0 ] || ! missing "$MODELS/Qwen-Image-2.1-Comfy/diffusion_models/qwen_image_2.1_bf16.safetensors" || NEED=$((NEED + 15))
   [ "$FLUX3" = 0 ] || [ -s "$MODELS/FLUX3-K-Comfy/diffusion_models/flux3_image_klein_sd_bf16.safetensors" ] \
@@ -675,7 +680,7 @@ fi
 
 # The Library's Remake: Viggle Remake's node pack and its swap and edit weights, int8 and the bf16 LoRAs (spark/setup-remake.sh)
 if [ "$IMAGE_ONLY" = 0 ] && [ "$REMAKE" = 1 ]; then
-  say "Remake: Viggle Remake's node pack, its merged int8 swap and edit models and their bf16 LoRAs (50 GB) -> $MODELS"
+  say "Remake: Viggle Remake's node pack, its merged int8 swap and edit models and their bf16 LoRAs, and the fp16 video decoder (55 GB) -> $MODELS"
   PREFIX="$PREFIX" SPARK_MODELS="$MODELS" bash "$HERE/spark/setup-remake.sh" $([ "$VERIFY" = 0 ] && [ "$UPGRADE" = 0 ] || echo --verify) \
     || echo "  ! Remake is not fully set up: the Library says what is missing"
 fi

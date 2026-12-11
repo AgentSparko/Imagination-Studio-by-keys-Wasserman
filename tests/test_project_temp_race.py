@@ -18,11 +18,14 @@ def test_two_saves_in_flight_do_not_tear_the_project_file():
     file.parent.mkdir(parents=True, exist_ok=True)
     file.write_text(json.dumps({"id": "p-race", "name": "start"}))
     real = json.dumps
-    gate = threading.Barrier(2, timeout=5)
+    gate = threading.Barrier(2, timeout=0.3)
 
     def slow_dumps(data, **kw):
         text = real(data, **kw)
-        gate.wait()  # both writers reach the swap-in together
+        try:
+            gate.wait()  # both writers reach the swap-in together, where the build lets them
+        except threading.BrokenBarrierError:
+            pass         # the project's lock is held through the write: the second save waits for the first
         return text
 
     server.json.dumps = slow_dumps

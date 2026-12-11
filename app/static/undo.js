@@ -25,4 +25,6 @@ function undoPanel(box, key, read, write) { const head = box.querySelector(".seg
 const undoPick = (obj, leave) => { const out = {}; for (const k of Object.keys(obj)) if (!leave.includes(k)) out[k] = obj[k]; return out; };
 document.addEventListener("keydown", e => { if (!(e.metaKey || e.ctrlKey) || e.altKey || e.key.toLowerCase() !== "z" || document.querySelector("dialog[open]")) return;
   const at = document.activeElement; if (at && at.matches("textarea,select,[contenteditable],input:not([type=checkbox],[type=radio],[type=range],[type=color])")) return;
+  // a review note being drawn in the Editor: the keys take back its latest mark, not a step of the Timeline under it
+  if (typeof reviewBusy === "function" && reviewBusy()) { e.preventDefault(); if (!e.shiftKey) { rvUndo(RV.draft); rvRefresh(); } return; }
   const bar = document.querySelector("[data-undo]"); if (bar) { e.preventDefault(); undoGo(bar.dataset.undo, e.shiftKey ? "forward" : "back"); } });

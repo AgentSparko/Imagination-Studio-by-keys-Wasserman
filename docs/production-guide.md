@@ -119,7 +119,7 @@ Tesseract Converter is MIT. Instrument Serif and Geist are under the SIL Open Fo
 
 ## Motion graphics: titles, captions, slideshows and music videos
 
-**Motion graphics** in the sidebar (also Edit → **Graphics**) makes motion graphics from what is already in the Library and renders them to MP4 on this machine,
+**Motion graphics**, a tab in Edit (Edit → **Motion graphics**), makes motion graphics from what is already in the Library and renders them to MP4 on this machine,
 with [HyperFrames](https://github.com/heygen-com/hyperframes) (open source, Apache-2.0) and GSAP. Pick what to make,
 fill in the words, pick the clips, pictures, voice line or song, choose a size and press **Make it**:
 

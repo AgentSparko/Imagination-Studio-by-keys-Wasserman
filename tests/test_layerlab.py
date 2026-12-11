@@ -57,6 +57,8 @@ def lab(tmp_path, monkeypatch):
     shot = home / "layerlab" / SHOT
     (shot / "finds/f1").mkdir(parents=True)
     (shot / "finds/f1/find.json").write_text("{}")
+    for pick in (0, 1):
+        (shot / f"finds/f1/{pick}.npy").write_bytes(b"")
     (shot / "objects/o1").mkdir(parents=True)
     (shot / "objects/o1/object.json").write_text(json.dumps({"id": "o1", "label": "mug", "created": 1}))
     (shot / "edits/e1").mkdir(parents=True)
@@ -121,13 +123,36 @@ def test_find_writes_its_answer_in_the_shot(lab):
     assert outputs == [str(lab["shot"] / "finds/j1/find.json")] and env["LAYERLAB_HOME"] == str(lab["home"] / "layerlab")
 
 
-@pytest.mark.parametrize("params", [{"op": "find", "text": " "}, {"op": "track", "find": "f1", "picks": [], "label": "x"}, {"op": "track", "find": "f1", "picks": [99], "label": "x"},
+@pytest.mark.parametrize("params", [{"op": "find", "text": " "}, {"op": "track", "find": "f1", "picks": [], "label": "x"}, {"op": "track", "find": "f1", "picks": [99], "label": "x"}, {"op": "track", "find": "f1", "picks": [0, 5], "label": "x"},
                                     {"op": "track", "find": "nope", "picks": [0], "label": "x"}, {"op": "track", "find": "../f1", "picks": [0], "label": "x"},
                                     {"op": "delete", "layer": "nope"}, {"op": "move", "layer": "o1", "scale": 9}, {"op": "move", "layer": "o1", "dx": "far"}, {"op": "resize", "layer": "o1"}])
 def test_a_step_that_cannot_run_is_refused(lab, params):
     with pytest.raises(HTTPException) as said:
         lab["build"]("layerlab", {"shot": SHOT, **params}, "j1")
     assert said.value.status_code == 400
+
+
+def test_a_track_takes_candidates_the_find_has(lab):
+    command, env, outputs = lab["build"]("layerlab", {"op": "track", "shot": SHOT, "find": "f1", "picks": [0, 1], "label": "mug"}, "j1")
+    assert command[command.index("--find") + 1] == "f1" and command.count("--pick") == 2
+    assert outputs == [str(lab["shot"] / "objects/j1/object.json")]
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_a_held_picture_keeps_its_frames_past_the_sound(tmp_path):
+    sys.path.insert(0, str(ROOT / "spark/layerlab"))
+    import numpy as np
+    import frames
+
+    sound = tmp_path / "sound.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=s=64x64:r=24", "-f", "lavfi", "-i", "sine", "-t", "1", "-shortest", str(sound)], check=True)
+    out = tmp_path / "padded.mp4"
+    frames.write(str(out), np.zeros((48, 64, 64, 3), np.uint8), 24, audio_from=str(sound))
+    said = subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-show_entries", "stream=codec_type,nb_read_frames:format=duration", "-of", "json", str(out)], capture_output=True, text=True).stdout
+    info = json.loads(said)
+    video = next(s for s in info["streams"] if s["codec_type"] == "video")
+    assert int(video["nb_read_frames"]) == 48 and float(info["format"]["duration"]) >= 1.95
+    assert any(s["codec_type"] == "audio" for s in info["streams"])
 
 
 def test_an_edit_ends_in_the_library(lab):

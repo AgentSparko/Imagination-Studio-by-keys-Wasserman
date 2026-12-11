@@ -478,7 +478,7 @@ def save_review(project_id: str, body: dict) -> dict:
         for raw in body["comments"]:
             if not isinstance(raw, dict):
                 raise ReviewError("a note is an object")
-            note = merged_note(raw, existing[raw["id"]]) if raw.get("id") in existing else new_note(raw, project, spots)
+            note = merged_note(raw, existing[raw["id"]]) if isinstance(raw.get("id"), str) and raw["id"] in existing else new_note(raw, project, spots)
             if note["id"] in seen:
                 raise ReviewError("two notes have the same id")
             seen.add(note["id"])

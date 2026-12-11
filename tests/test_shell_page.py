@@ -138,12 +138,30 @@ def test_delete_message_links_to_the_library_trash():
       const link = find(toasts[0], n => n.tag === "a");
       out.label = text(link.kids); out.href = link.attrs.href;
       out.undo = !!button(toasts[0], "Undo");
-      let prevented = false;
+      let prevented = false, looks = 0; out.scrolled = null;
+      // the Trash box comes a moment after the Library opens: the link waits for it, then scrolls to it
+      document.querySelector = sel => sel === "#library-trash" && ++looks > 2 ? { scrollIntoView(o) { out.scrolled = o.block; } } : null;
       link.attrs.onclick({ preventDefault() { prevented = true; } });
-      out.prevented = prevented; out.tab = tab;
+      out.prevented = prevented; out.tab = tab; out.early = out.scrolled;
+      await new Promise(r => setTimeout(r, 400)); document.querySelector = () => null;
     """)
     assert out["label"] == "View trash" and out["href"] == "#Library"
     assert out["undo"] and out["prevented"] and out["tab"] == "Library"
+    assert out["early"] is None and out["scrolled"] == "start"
+
+
+def test_slate_undo_and_redo_keep_takes_that_arrived_since():
+    out = run("""
+      const shot = takes => ({ id: "s1", prompt: "p", takes });
+      const film = (prompt, takes) => ({ id: "f1", scenes: [{ id: "c1", shots: [{ ...shot(takes), prompt }] }] });
+      for (const way of ["back", "forward"]) {
+        SL.p = film("now", [{ id: "t1" }, { id: "t2" }]);   // t2 arrived after the step being gone to
+        slUndoTo(film("then", [{ id: "t1" }]), way);
+        out[way] = { prompt: SL.p.scenes[0].shots[0].prompt, takes: SL.p.scenes[0].shots[0].takes.map(t => t.id).sort() };
+      }
+    """)
+    assert out["back"] == {"prompt": "then", "takes": ["t1", "t2"]}
+    assert out["forward"] == {"prompt": "then", "takes": ["t1", "t2"]}
 
 
 def library_view_setup():
@@ -1762,3 +1780,26 @@ def test_learn_and_its_lessons_are_in_every_install():
     for name in ("oneshot-setup.sh", "oneshot-setup-cuda.sh", "oneshot-setup-rtx-spark-n1x.ps1"):
         text = (ROOT / name).read_text(encoding="utf-8", errors="replace").lower()
         assert "--no-learn" not in text and "--no-tutorial" not in text, name  # no install leaves it out
+
+
+def test_a_remake_paint_stays_with_its_picture_and_a_new_clip_drops_the_old_jobs():
+    need_node()
+    with tempfile.TemporaryDirectory() as scratch:
+        (Path(scratch) / "harness.js").write_text(HARNESS)
+        (Path(scratch) / "test.js").write_text("""
+          globalThis.ACT = { jobs: {}, busy: false }; globalThis.queued = [];
+          globalThis.actQueue = (kind, params, slot) => { queued.push(slot); ACT.jobs[slot] = "job-" + queued.length; };
+          globalThis.actShow = (slot, made) => ACT.jobs[slot] ? el("div", { "data-slot": slot }, made({ outputs: ["painted.png"] })) : null;
+          globalThis.bind = (o, k, n) => n; globalThis.media = p => el("img", { src: p });
+          REMAKE.state = { ready: true }; const o = { path: "a.mp4" }; remakePanel(o);
+          remakeAddPicture("one.png"); remakeAddPicture("two.png"); REMAKE.f.change = "snow";
+          remakePaint(1); const slot = queued[0];
+          let box = remakePanel(o); button(box, "Remove").attrs.onclick();   // the first picture goes
+          box = remakePanel(o); button(box, "Use the painted frame").attrs.onclick();
+          out.paths = REMAKE.f.pictures.map(p => p.path); out.slotKept = slot === "remake-paint-" + REMAKE.f.pictures[0].id;
+          remakePaint(0); ACT.jobs.remake = "job-r"; remakePanel({ path: "b.mp4" }); out.left = Object.keys(ACT.jobs);""")
+        done = subprocess.run(["node", str(Path(scratch) / "harness.js"), str(Path(scratch) / "test.js"), str(ROOT / "app/static/remake.js")], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr[-2000:]
+    out = json.loads(done.stdout.strip().splitlines()[-1])
+    assert out["paths"] == ["painted.png"] and out["slotKept"]
+    assert out["left"] == []

@@ -384,12 +384,23 @@ def word_of(platform: str | None) -> str:
     return {"mac": "Mac", "windows": "Windows PC"}.get(platform, "Spark")
 
 
+def as_asked(params: dict) -> dict:
+    """A job's settings without a text encoder this machine chose by itself when the clip was queued (encoders.choose,
+    "text_encoder_chosen": "auto"): nobody asked for that file, so a worker is never refused for lacking it, and a worker
+    given the clip chooses again from its own files. A text encoder the person or the agent named is kept."""
+
+    if params.get("text_encoder_chosen") != "auto":
+        return params
+    return {key: value for key, value in params.items() if key not in ("text_encoder", "text_encoder_chosen")}
+
+
 def capable(kind: str, params: dict, info: dict | None, spark: bool = True) -> str:
     """Why a worker cannot render this job ("" when it can), from what its app says it has (/api/spark/self).
     ``spark`` False: the job was queued on a Mac. A worker of the other kind (a Spark for a Mac, a Mac for a Spark) is
     handed only what it renders with its own settings: the two run different engines and read different files."""
 
     info = info or {}
+    params = as_asked(params)
     theirs, mine = family(platform_of(info)), "spark" if spark else "mac"
     if kind not in KINDS:
         return "only single clips are handed to another Spark"
@@ -1496,6 +1507,7 @@ class Hub:
         # upload: do not create its job. A job already accepted is cancelled from the poll below.
         if job["status"] != "running":
             return False
+        params = as_asked(params)  # an encoder chosen here by itself is chosen again there, from the worker's own files
         address, name = worker["address"], worker.get("name") or worker["address"]
         say = lambda text: job.update(log=(job["log"] + f"[sparks] {self.said(text)}\n")[-20000:])
         try:

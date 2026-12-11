@@ -8,7 +8,7 @@ Adapters, the LoRA Hub and training recipes. Model licences and supported backen
 
 A library of LoRAs for MiniMax H3 that a clip can be rendered with: Sam Wasserman's 80s Horror LoRA and, from 2.6.3,
 twenty-one community LoRAs in seven groups (six by kind, and Fun), and since then Style Transfer and Character Swap
-(picture). It is in the video settings of Create (step 1), on the Production board and in
+(picture). It is in the video settings of Create (step 1, inside the folded **Advanced** section), on the Production board and in
 the Slate film settings. Each LoRA is its author's own work under its own licence; the page on its card is the
 author's, for credit.
 

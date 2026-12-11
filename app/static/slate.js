@@ -672,7 +672,8 @@ function slHome() { const name = el("input", { placeholder: "Name of the film" }
 const slNoTakes = p => JSON.stringify(p, (k, v) => k === "takes" ? undefined : v);
 const slTakesOf = p => new Map(p.scenes.flatMap(sc => sc.shots.map(sh => [sh.id, sh.takes || []])));
 function slUndoOnlyTakes(was, now) { if (slNoTakes(was) !== slNoTakes(now)) return false; const after = slTakesOf(now); return [...slTakesOf(was)].every(([id, ts]) => { const here = JSON.stringify(after.get(id) || []); return ts.every(t => here.includes(JSON.stringify(t))); }); }
-function slUndoTo(v, way) { const before = slTakesOf(SL.p); if (way === "back") for (const sc of v.scenes) for (const sh of sc.shots) { const has = new Set((sh.takes || []).map(t => t.id)); sh.takes = [...(before.get(sh.id) || []).filter(t => !has.has(t.id)), ...(sh.takes || [])]; }
+// Undo and Redo both keep the takes that arrived since: a step puts back the shot list, never a render's result
+function slUndoTo(v) { const before = slTakesOf(SL.p); for (const sc of v.scenes) for (const sh of sc.shots) { const has = new Set((sh.takes || []).map(t => t.id)); sh.takes = [...(before.get(sh.id) || []).filter(t => !has.has(t.id)), ...(sh.takes || [])]; }
   Object.assign(SL.p, v); slDraw(); }
 const slUndoBar = () => undoBar("slate:" + SL.p.id, () => undoPick(SL.p, ["updatedAt"]), slUndoTo, slUndoOnlyTakes);
 function viewSlate(switcher) { const box = el("section", { class: "card" }, switcher);

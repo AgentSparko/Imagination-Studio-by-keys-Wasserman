@@ -42,3 +42,44 @@ def test_the_tools_choose_through_the_picker():
         assert "pickButton(" in (STATIC / name).read_text(), name
     for name in ("remake.js", "swap.js", "revise.js", "actions.js", "layerlab.js"):
         assert "actChange(o)" in (STATIC / name).read_text(), name
+
+
+def _pick(need: str, upload: str) -> dict:
+    """pickMedia in node with the shell's stand-ins: one file uploaded, what the sheet does with it."""
+    import json
+    import subprocess
+
+    from test_shell_page import HARNESS, need_node
+    need_node()
+    code = """
+      globalThis.IntersectionObserver = class { observe() {} unobserve() {} disconnect() {} };
+      globalThis.FormData = class { append() {} };
+      globalThis.XMLHttpRequest = class { open() {} send() { this.responseText = JSON.stringify({ path: UPLOAD }); this.onload(); } constructor() { this.upload = {}; } };
+      const base = el; el = (...a) => Object.assign(base(...a), { showModal() {}, close() {}, remove() {}, focus() {}, click() {}, querySelectorAll: () => [] });
+      let sheet = null; document.body.append = n => { sheet = n; }; answers["/api/library?limit=20000"] = [];
+      const chosen = []; const NEED = %s;
+      pickMedia({ need: NEED, frames: NEED === "image", then: p => chosen.push(p) });
+      const up = find(sheet, n => n.tag === "input" && n.attrs.type === "file"); up.files = [{ name: "one", size: 1 }];
+      await up.attrs.onchange(); await new Promise(r => setTimeout(r, 20));
+      const said = find(sheet, n => n.attrs && n.attrs.role === "status"), tab = find(sheet, n => n.attrs && n.attrs.role === "radio" && n.attrs["aria-checked"] === "true");
+      out.chosen = chosen; out.said = said.textContent || ""; out.tab = tab ? text(tab.kids) : null;
+      out.frameButton = !!button(sheet, "First frame");
+    """.replace("UPLOAD", json.dumps(upload)) % json.dumps(need)
+    with tempfile.TemporaryDirectory() as scratch:
+        (Path(scratch) / "harness.js").write_text(HARNESS)
+        (Path(scratch) / "test.js").write_text(code)
+        done = subprocess.run(["node", str(Path(scratch) / "harness.js"), str(Path(scratch) / "test.js"), str(STATIC / "picker.js")], capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr[-2000:]
+    return json.loads(done.stdout.strip().splitlines()[-1])
+
+
+def test_an_uploaded_clip_where_a_picture_is_wanted_goes_to_taking_a_frame():
+    out = _pick("image", "uploads/a.mp4")
+    assert out["chosen"] == [] and out["tab"] == "A frame of a clip" and out["frameButton"]
+
+
+def test_an_upload_of_the_wrong_kind_is_turned_away():
+    out = _pick("image", "uploads/a.wav")
+    assert out["chosen"] == [] and "a picture" in out["said"]
+    assert _pick("image", "uploads/a.png")["chosen"] == ["uploads/a.png"]
+    assert _pick("video", "uploads/a.mp4")["chosen"] == ["uploads/a.mp4"]

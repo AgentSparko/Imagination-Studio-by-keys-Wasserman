@@ -266,10 +266,25 @@ def test_what_a_worker_can_render_decides_what_it_is_given():
     assert "ffmpeg" in sparks.capable("video", {"references": ["uploads/a.png"], "reference_videos": ["uploads/m.mp4"]}, {**plain, "ref2va": True})
     assert "text encoder" in sparks.capable("video", {"text_encoder": "other.safetensors"}, plain)
     assert sparks.capable("video", {"text_encoder": "other.safetensors"}, {**plain, "text_encoders": ["other.safetensors"]}) == ""
+    # an encoder this machine chose by itself for the prompt is no reason to refuse a worker; it is chosen again there
+    chosen = {"prompt": "x", "text_encoder": "qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors", "text_encoder_chosen": "auto"}
+    assert sparks.capable("video", chosen, plain) == "" and sparks.capable("video", chosen, {**plain, "platform": "mac"}) == ""
+    assert sparks.as_asked(chosen) == {"prompt": "x"}
+    named = {**chosen, "text_encoder_chosen": None}
+    assert "text encoder" in sparks.capable("video", named, plain) and sparks.as_asked(named) is named
     assert "FastH3" in sparks.capable("video", {}, {}) and "only single clips" in sparks.capable("scout", {}, plain)
     # what stays on this Spark whatever the number, and why
     assert "chain" in sparks.here_only("long", {}) and "picture model" in sparks.here_only("studio", {}) and sparks.here_only("video", {}) == ""
     assert "this Spark" in sparks.here_only("edit", {})
+
+
+def test_a_machine_without_the_encoder_chosen_by_itself_renders_with_its_default(monkeypatch):
+    monkeypatch.setattr(server, "text_encoders", lambda: {})
+    monkeypatch.setattr(server, "own_text_encoder", lambda asked: None)
+    env, _ = server.custom({"text_encoder": "qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors", "text_encoder_chosen": "auto"})
+    assert "TEXT_ENCODER" not in env
+    with pytest.raises(server.HTTPException):  # a file a person named is still required
+        server.custom({"text_encoder": "qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors"})
 
 
 def test_the_time_at_a_number_follows_the_rounds_the_clips_go_in():

@@ -86,18 +86,22 @@ cannot run says why on its card. Every app is also in ⌘K.
 ![Create: text to video with FastH3](../samples/ui_create_fasth3.png)
 
 Step 1 of **Create** is where every choice lives. Pick one card in each row; the bar under them shows what will run
-and roughly how long it takes.
+and roughly how long it takes. Step 1 shows the length and the seed; the rest of the video settings (the engine and its
+passes, the resolution, the 2x upscale, the LoRA hub's looks, the text encoder and the **Wasserman Sharp Spec** button)
+are in the folded **Advanced** section under them, whose line reads *Advanced · engine and passes, resolution, looks
+(LoRAs), text encoder*. Click it to open it; it is already open when a look, a text encoder, a custom size or a
+number of passes is set.
 
 | Choice | What it does |
 |---|---|
 | **The prompt goes to** | *Video with sound*; *Image only*: the picture model makes the pictures and stops there; or *Edit a picture*: it re-draws a picture you give it. |
 | **Picture model** (where more than one is installed) | *Qwen 2.1 Turbo*, *Qwen 2.1 Full*, *FLUX3-K Fast* or *FLUX3-K Full*, for images, scouts, a last frame and edits: see [Which picture model to use](performance.md#which-picture-model-to-use-the-evidence). |
 | **The clip starts from** | *Text only*; *a scout image* (step 2 makes several with the picture model, you pick one); *your own image* (step 2 uploads it); or, with `--ref2va` installed, *references* (step 2 takes up to nine pictures: who or what must look the same, in a scene the prompt describes; where the engine packs them, also up to three reference videos and three audio clips: see [Reference videos and reference audio](cli.md#reference-videos-and-reference-audio-ref2va)). |
-| **Video engine** (shown only with `--turbo` installed) | *FastH3*: fastest; text to video runs on the native Zig engine, and the bar under the cards says which engine a clip will use. *MiniMax H3*: the Turbo adapter with the sound made again by the base model, or the full 20 steps. |
-| **Passes** (FastH3) | 4 (fastest, a little softer), 8 (what it was trained for), 20 (for prompts with several actions; slowest). |
-| **Quality** (MiniMax H3, with `--turbo`) | Turbo 5 + base sound (the standard), Turbo 3, 20 steps with the fast recipe, or plain 20 steps. |
-| **Resolution** | 480p (864x480), 720p (1280x720), the fixed outputs Draft, 2K 2048x1152 (Mac) and Native 1344x768, Wasserman Sharp 1376x768, or Custom (your own width and height). |
-| **2x upscale** | For 480p and 720p: the 2x decoder turns 480p into 1728x960 and 720p into 2560x1440, for about 10 s more. |
+| **Video engine** (in **Advanced**; shown only with `--turbo` installed) | *FastH3*: fastest; text to video runs on the native Zig engine, and the bar under the cards says which engine a clip will use. *MiniMax H3*: the Turbo adapter with the sound made again by the base model, or the full 20 steps. |
+| **Passes** (in **Advanced**; FastH3) | 4 (fastest, a little softer), 8 (what it was trained for), 20 (for prompts with several actions; slowest). |
+| **Quality** (in **Advanced**; MiniMax H3, with `--turbo`) | Turbo 5 + base sound (the standard), Turbo 3, 20 steps with the fast recipe, or plain 20 steps. |
+| **Resolution** (in **Advanced**) | 480p (864x480), 720p (1280x720), the fixed outputs Draft, 2K 2048x1152 (Mac) and Native 1344x768, Wasserman Sharp 1376x768, or Custom (your own width and height). |
+| **2x upscale** (in **Advanced**) | For 480p and 720p: the 2x decoder turns 480p into 1728x960 and 720p into 2560x1440, for about 10 s more. |
 | **Length** | 5, 8, 10 or 15 s as one clip, or *Another length…* for any length the model takes (below); 30 s to 30 min as a chain of clips (further below). |
 | **Seed** | Same seed and settings give the same clip. |
 
@@ -337,7 +341,8 @@ Once the Music tab has a song, *Song under the export* lays it under the whole e
 
 **Library** lists every render, scout and export. Under a picture: *use* makes it the first frame of a new clip,
 *last frame* ends a clip on it, *edit* opens Edit a picture, and *Turnaround* makes five views. Under a clip: *continue*
-starts a new clip on its last frame, *+ timeline* sends it to the editor, *Upscale* and *Remove a person*. 🗑 moves a
+starts a new clip on its last frame, *+ timeline* sends it to the editor, *Upscale*, *Remove a person*, *Remake* (see
+[Remake](#remake)) and *Layer Lab* (see [Layer Lab](#layer-lab)). 🗑 moves a
 file to `~/ImaginationStudio/trash`.
 
 ![Tutorial (screenshot from 2.4; the tab now has a part for each tab of the app)](../samples/ui_tutorial.png)
@@ -614,61 +619,52 @@ queued and unloads the brain (Bolt) when the two would not fit; a change between
 unloads the one before. It runs on one Spark; the result is in the Library (`renders/<job>.mp4`) with the part's sound.
 
 Needs: a DGX Spark (or another Linux machine with an NVIDIA GPU) and `bash oneshot-setup-spark.sh --remake` (Viggle's node
-pack, the two merged int8 models and the two bf16 LoRAs, about 50 GB, from Viggle's repository at a pinned revision,
+pack, the two merged int8 models and the two bf16 LoRAs from Viggle's repository at a pinned revision,
 each file checked against its SHA-256, and MiniMax H3's fp16 video decoder, linked from the training install where it is
-there, so every machine renders a remake the same way); bf16 also needs `--h3-base`. Not on a Mac or on native Windows yet. Viggle
+there, so every machine renders a remake the same way: about 55 GB with the video decoder, 50 GB where `--train` already
+has it); bf16 also needs `--h3-base`. Not on a Mac or on native Windows yet. Viggle
 Remake's weights are Model Derivatives of MiniMax H3 under the MiniMax H3 Community License, which does not cover use in
 the EU, the UK, South Korea or the US; its ComfyUI nodes are Apache-2.0. Viggle asks that it be used on footage you
 have the rights to change and on people who have agreed, and that what you publish be labelled as AI-generated.
 
 ### Layer Lab
 
-Layer Lab edits what is in a finished shot. Under a clip in the Library press **Layer Lab** (or open it from Apps). It
-has two sides: **Live edits** (colour, hide, text, depth looks and signs, seen at once; below) and **Move & delete**
-(take one thing out or put it somewhere else, rendered, with the rest of the shot left as it was). Move & delete uses the
-first 14.3 seconds of the clip.
+Layer Lab edits what is in a finished shot, on the picture itself. Under a clip in the Library press **Layer Lab** (or
+open it from Apps). It splits the clip into the things you name, each a layer: click one in the picture, drag it
+somewhere else, pull a corner to resize it, give it a new colour, hide it or write on it. Add fog, defocus or a warm
+key from the clip's depth, and replace a sign. Nothing here is drawn by a video model, so every change shows on the
+next frame.
 
-1. **Find.** Type what to find, for example "mug" or "the man in white". The parts it finds are highlighted on the first
-   frame. Click every highlight that belongs together, name the layer, and press **Make layer**. The name goes into the
-   edit's prompt, so a plain noun works best.
-2. **Delete from shot** removes the layer, and its shadow if **Include its shadow** is on.
-3. **Move…** shows the layer as a cut-out. Drag it, change its size with the slider or the scroll wheel, then press
-   **Render move**.
-4. The edit appears under **Edits** and in the Library. **Before / after** wipes between the two, and **New take**
-   renders the same edit with another seed.
-
-Each step is a job in the queue, so it waits for whatever is rendering. An edit paints the first and last frames, then
-renders the shot through them, and keeps the original pixels outside the area that changes. It takes about the time of a
-736p Remake plus a few minutes.
-
-The edit's prompt is written by Claude Code when it is installed and signed in on this machine; the job sends it three
-stills of the shot and the painted frames. Without it the studio writes a plainer prompt itself. It needs SAM 3.1
-(`--swap`), Remake (`--remake`) and the picture model (`--image-edit`).
-#### Live edits in Layer Lab
-
-The **Live edits** side of Layer Lab splits a clip into the things you name, each a layer you edit live: recolour it,
-hide it, or write on it, add fog, defocus or a warm key from the clip's depth, and replace a sign. Nothing is drawn by a
-video model, so every change shows on the next frame.
-
-1. Press **Layer Lab** under a clip, choose **Live edits** and name what to separate, a few words each (*yellow raincoat*, *umbrella*, *Santa
-   Claus*, *the star*). **How many** finds several of one thing (four umbrellas); **and newcomers** keeps looking for
-   new ones as they walk in (a crowd), in a pass of its own. A layer takes what matches on the first frame: say exactly
-   what you mean when something similar is already in the picture (a parked bicycle before a cyclist rides in). Choose the depth and press **Find the layers**.
-2. **The editor opens by itself.** The clip plays with every layer and the depth; each change is drawn on the next
-   frame. The clip opens again as you left it.
-   - **hue** and **sat** recolour a layer; **only its main colour** changes just the layer's own colour (the coat, not
-     the face or the buttons).
-   - **show** hides a layer. A hidden layer shows a quick fill from the clip's other frames, a rough preview that smears
-     where the camera moves. For a clean removal, use **Delete from shot** under **Move & delete**.
-   - **Text** on a layer moves, turns and scales with it and takes its light and folds; **Place** puts it where you
+1. **Name what to separate.** The studio looks at the shot and offers what it sees; click a name to include it or leave
+   it out, or add your own, a few words each (*yellow raincoat*, *umbrella*, *Santa Claus*, *the star*). Under
+   **Fine-tune what it looks for**, **How many** finds several of one thing (four umbrellas) and **and newcomers** keeps
+   looking for new ones as they walk in (a crowd), in a pass of its own. A layer takes what matches on the first frame:
+   say exactly what you mean when something similar is already in the picture (a parked bicycle before a cyclist rides
+   in). Press **Find the layers**.
+2. **The editor opens by itself.** The clip plays with every layer; the clip opens again as you left it, and **Undo**
+   and **Redo** step through what you did.
+   - **Click a thing** in the picture, or its name in the list, to choose it. A line is drawn round it, with its name
+     and a grip at each corner.
+   - **Drag it** to move it. **Pull a corner** to make it bigger or smaller (or use **Size**). With the picture in
+     focus the arrow keys nudge it (Shift for bigger steps), **+** and **−** resize it and Escape lets it go.
+     **Put it back** returns it to where it was.
+   - **Colour:** one tap of a swatch gives it a new colour that keeps its light, shade and texture; the last box takes
+     any colour, and **Own** gives its own colour back. **Amount** is how much of the new colour shows, from a tint to
+     the full colour. **Fine-tune the colour** has **hue** and **sat**, and **only its main colour** (the coat, not the
+     face or the buttons).
+   - **Hide** takes a thing out; **Show** brings it back. Where a hidden or moved thing was is filled in from the
+     clip's other frames, each thing from what is round it. That is quick, and rough behind a thing that hardly moves.
+   - **Text on it** moves, turns and scales with the thing and takes its light and folds; **Place** puts it where you
      click.
-   - **Depth:** **fog** (far things into haze), **defocus** (a lens blur away from the **focus** distance; a sharp
+   - **Depth looks:** **fog** (far things into haze), **defocus** (a lens blur away from the **focus** distance; a sharp
      subject does not smear onto the background), **key warm** (a warm light on what is near), and **show depth pass**.
-   - **Add a sign:** click a flat surface's four corners; they are followed through the clip and the sign shows your
-     words on it.
+   - **Signs:** press **Add a sign** and click a flat surface's four corners; they are followed through the clip and
+     the sign shows your words on it.
+   - **Reset** gives the chosen thing back as it was in the clip.
 3. **Render the final** draws the same edits at the clip's own size with its sound. Tick **a folder for DaVinci
    Resolve** for each layer as ProRes 4444 with its matte as alpha, the clean plate, the text and signs on their own,
-   the depth pass and the final, zipped, with the order to stack them.
+   the depth pass and the final, zipped, with the order to stack them (each layer where it is in the clip: a move is
+   Resolve's to make again).
 
 How long it takes on a DGX Spark with the GPU to itself, measured on a clip of 121 frames (5 s) with four layers, one of
 them a crowd (the first job after a start also loads the models):
@@ -713,7 +709,7 @@ all finished, restore, two ticked Library files, and the trash emptied (25 check
 
 #### Wasserman Sharp Spec
 
-A **Wasserman Sharp Spec** button sits in Create (step 1), on the Production board and in the Slate film settings. One
+A **Wasserman Sharp Spec** button sits in Create (step 1, in the folded **Advanced** section), on the Production board and in the Slate film settings. One
 click sets Sam Wasserman's locked recipe, so every clip is made the same way: 1376x768 generated in one pass with no
 upscale and no crop, FastH3 at 8 passes (sparse attention 0.8), seed 42, and 8 or 10 seconds (192 or 243 frames at
 24 fps). The file is H.264 High yuv420p with 32 kHz stereo AAC, as for every clip here. A retake is the next seed. The

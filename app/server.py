@@ -1334,6 +1334,8 @@ def custom(params: dict) -> tuple[dict, bool]:
     if params.get("text_encoder") not in (None, "", "regular"):
         asked = str(params["text_encoder"]).strip()
         found = text_encoders().get(asked) or own_text_encoder(asked)
+        if not found and params.get("text_encoder_chosen") == "auto":  # chosen by itself, not asked for: the default encoder renders it
+            return env, bool(env)
         if not found:
             raise HTTPException(400, f"no text encoder file at {asked} on this machine (a .safetensors file"
                                      + (" in ComfyUI's text_encoders folder)" if SPARK else ")"))
@@ -2659,11 +2661,11 @@ def perform_job(job: dict, worker: dict | None = None) -> None:
         elif job["kind"] == "long":
             if not long_take(job):
                 return
+            if params.get("silent"):  # the joined video, delivered silent like a single clip (hush)
+                hush(HOME / job["outputs"][0])
         elif job["kind"] == "layers-render" and (recast := layers_recast_plan(params)):
             if not layers_recast(job, recast):  # a colour swatch drawn again by the picture editor and Remake
                 return
-            if params.get("silent"):  # the joined video, delivered silent like a single clip (hush)
-                hush(HOME / job["outputs"][0])
         elif job["kind"] == "voice":  # Fish Audio Drama 3 text to speech (voice.py), under the GPU lock
             if not voice_perform(job):
                 return
@@ -3789,13 +3791,16 @@ def save_project(project_id: str, body: dict) -> dict:
     if not file.is_file():
         raise HTTPException(404, "no such project")
     body["id"] = project_id
-    with review.project_lock(project_id):
+    expected = body.pop("expectedTimelineRevision", None)  # optional: a page that sends it is refused when the timeline changed under it
+    with review.project_lock(project_id):  # held through the write, so a clip replaced meanwhile (review.replace_clip) is not overwritten
         try:
             previous = json.loads(file.read_text())
         except (OSError, ValueError):
             previous = None
+        if expected is not None and isinstance(previous, dict) and expected != review.timeline_revision(previous):
+            raise HTTPException(409, "the timeline changed since this page read it: reload and try again")
         review.stamp_timeline(body, previous)  # each placement keeps its id, and a new one gets its id and its source's hash
-    review.write_json(file, body)  # written beside it and swapped in: a reader never sees half a file, a second saver never steals its temp
+        review.write_json(file, body)  # written beside it and swapped in: a reader never sees half a file, a second saver never steals its temp
     return body
 
 

@@ -158,12 +158,14 @@ async function refreshMedia() {
   if (typeof SFX !== "undefined") { SFX.takes = null; SFX.clips = null; if (tab === "Foley") await sfxLoad(); }
 }
 async function restoreLast() { try { const r = await api("/api/trash/restore", {}); await refreshMedia(); toast("Put back " + count(r.files, "file") + (r.jobs ? " and " + count(r.jobs, "job card") : "") + (r.missing.length ? " · " + r.missing.length + " could not be put back" : "")); } catch (e) { toast(e.message); } await poll(); render(); }
+// the Library's Trash box is drawn once the Library has been read: wait for it, then bring it into view
+function showTrash(tries = 40) { const n = document.querySelector("#library-trash"); if (n) return n.scrollIntoView({ behavior: "smooth", block: "start" }); if (tries > 0) setTimeout(() => showTrash(tries - 1), 100); }
 async function clearOut(body, ask) { if (ask && !confirm(ask + "\nFiles are moved to the trash folder inside " + S.home + ", not erased. “Restore last deletion” in the Library puts them back.")) return;
   try { const r = await api("/api/clear", body); PICK.clear(); LIBPICK.clear(); await refreshMedia();
     toast(el("span", {}, (r.jobs ? count(r.jobs, "job") + " and " : "") + count(r.files, "file") + " moved to the trash" + (r.skipped.length ? " · " + r.skipped.length + " kept: " + r.skipped[0].why : "") + " ",
       r.files || r.jobs ? el("button", { class: "small", onclick: e => { e.target.closest(".toast").remove(); restoreLast(); } }, "Undo") : null,
       " ", el("a", { href: "#Library", title: "Open the Library's Trash panel and folder location",
-        onclick: e => { e.preventDefault(); go("Library"); } }, "View trash")), 12000);
+        onclick: e => { e.preventDefault(); go("Library"); showTrash(); } }, "View trash")), 12000);
   } catch (e) { toast(e.message); } await poll(); render(); }
 
 let S = null, jobs = [], tab = "Home", project = null;
@@ -1192,7 +1194,7 @@ function libDraw(all_, bin) { const box = el("div", {}, el("h2", {}, "Library"))
     };
     updateDates();
     if (!ACT.state) actLoad().then(() => { if (tab === "Library") render(); });
-    put(box, el("div", { class: "note" }, tally, " files, grouped by file date, newest first. Open a dated section to browse older work. Click a path to copy it. Tick Select on cards, then Delete selected above; Select all follows the current filter and includes files in closed sections. The red trash icon deletes one. A deleted file is moved to the trash folder, not erased. Under a clip: Upscale, Remove a person, Restyle, Extend, Fix, Swap the character, Add a title and Caption this clip. Under a picture: Turnaround."), actPanel(),
+    put(box, el("div", { class: "note" }, tally, " files, grouped by file date, newest first. Open a dated section to browse older work. Click a path to copy it. Tick Select on cards, then Delete selected above; Select all follows the current filter and includes files in closed sections. The red trash icon deletes one. A deleted file is moved to the trash folder, not erased. Under a clip: Upscale, Remove a person, Restyle, Extend, Fix, Swap the character, Remake, Layer Lab, Add a title and Caption this clip. Under a picture: Turnaround."), actPanel(),
       typeof rcLibrary === "function" ? rcLibrary() : null, typeof finLibPanel === "function" ? finLibPanel() : null,  // Trailer from these (roughcut.js), Finish these (finish.js)
       capBar.results, grid);
     put(box, trashBox, organizeBox);  // housekeeping sits under the takes; "Trash" in the row above the takes goes to it

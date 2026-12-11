@@ -19,8 +19,11 @@ const remakeMinutes = (f, st) => { const s = ((st.estimates || {})[f.size] || {}
 // a hub LoRA needs bf16 (the int8 file carries Viggle's LoRA and takes no other)
 const remakeWeights = f => f.loras.length ? "bf16" : f.weights;
 const remakeVideoLoras = () => (typeof LORAS !== "undefined" ? LORAS : []).filter(r => r.usable && (r.target || "video") === "video" && !["action", "unsupported"].includes(r.status));
+// a picture keeps its id while others are removed, so a paint job stays with the picture it was made from
+const remakePictureId = () => "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const remakePaintSlot = p => "remake-paint-" + (p.id || (p.id = remakePictureId()));
 function remakeAddPicture(path, pin) { const f = REMAKE.f; if (f.pictures.length >= ((REMAKE.state || {}).pictures_most || 4)) return toast("At most four painted pictures");
-  f.pictures.push({ path, pin: pin == null ? "" : pin }); render(); }
+  f.pictures.push({ id: remakePictureId(), path, pin: pin == null ? "" : pin }); render(); }
 async function remakeTakeFrame(o) { const f = REMAKE.f, at = Number(f.start) + Number(REMAKE.grab || 0) / 24;
   try { const r = await api("/api/frame", { path: o.path, at }); remakeAddPicture(r.path, Number(REMAKE.grab || 0)); toast("Frame " + (REMAKE.grab || 0) + " taken: paint it (Paint), then the result is used"); }
   catch (e) { toast(e.message); } }
@@ -30,9 +33,10 @@ function remakePaint(i) { const f = REMAKE.f, p = f.pictures[i], words = String(
   // a pinned picture sets the result's composition at its frame: the framing, the camera distance and the pose must stay the frame's own
   const prompt = f.mode === "swap" ? "Replace the person completely with " + words + ", in exactly the same pose, position and size in frame, at exactly the same camera distance and framing (a close-up stays a close-up). Only one person in the picture. Everything else in the picture stays exactly as it is."
     : "Keep the picture exactly as it is, with exactly the same framing and camera distance and every person in the same pose, and change only this: " + words + ".";
-  actQueue("edit", { image: p.path, prompt, seed: Number(f.seed) || 0 }, "remake-paint-" + i); }
+  actQueue("edit", { image: p.path, prompt, seed: Number(f.seed) || 0 }, remakePaintSlot(p)); }
 function remakePanel(o) { const f = REMAKE.f, st = REMAKE.state || {}, redraw = () => render();
-  if (REMAKE.for !== o.path) { REMAKE.for = o.path; REMAKE.length = null; f.start = 0; f.frames = 0; f.pictures = []; f.prompt = ""; }
+  if (REMAKE.for !== o.path) { REMAKE.for = o.path; REMAKE.length = null; f.start = 0; f.frames = 0; f.pictures = []; f.prompt = "";
+    for (const slot of Object.keys(ACT.jobs)) if (slot === "remake" || slot.startsWith("remake-paint-")) delete ACT.jobs[slot]; }  // another clip: the last clip's jobs are not shown under it
   if (typeof LORAS !== "undefined" && !LORAS.length && typeof loadLoras === "function" && !REMAKE.lorasAsked) { REMAKE.lorasAsked = true; loadLoras().then(redraw); }
   const box = el("div", { class: "seg", id: "actpanel", style: "margin-top:12px" },
     el("div", { class: "seghead" }, el("b", {}, "Remake"), el("span", { class: "note", style: "margin:0" }, o.path.split("/").pop()), el("span", { style: "flex:1" }), actChange(o),
@@ -53,8 +57,8 @@ function remakePanel(o) { const f = REMAKE.f, st = REMAKE.state || {}, redraw = 
     el("div", {}, field("Pinned at frame", el("input", { type: "number", min: 0, max: Math.max(0, Number(f.frames) - 1), value: p.pin, placeholder: "not pinned", style: "max-width:110px",
       "aria-label": "The frame of the part this picture was painted from", oninput: e => { p.pin = e.target.value === "" ? "" : Math.round(Number(e.target.value)); } })),
       el("div", { class: "row" }, el("button", { class: "small", disabled: ACT.busy, title: "Repaint this frame with the picture model, from What it becomes", onclick: () => remakePaint(i) }, "Paint"),
-        el("button", { class: "small", onclick: () => { f.pictures.splice(i, 1); redraw(); } }, "Remove"))),
-    actShow("remake-paint-" + i, job => el("button", { class: "small hot", onclick: () => { p.path = job.outputs[0]; delete ACT.jobs["remake-paint-" + i]; redraw(); } }, "Use the painted frame"))));
+        el("button", { class: "small", onclick: () => { f.pictures.splice(i, 1); delete ACT.jobs[remakePaintSlot(p)]; redraw(); } }, "Remove"))),
+    actShow(remakePaintSlot(p), job => el("button", { class: "small hot", onclick: () => { p.path = job.outputs[0]; delete ACT.jobs[remakePaintSlot(p)]; redraw(); } }, "Use the painted frame"))));
   const hub = remakeVideoLoras();
   const loraPick = el("select", { "aria-label": "Add a LoRA from the hub", onchange: e => { const id = e.target.value; if (!id) return; const r = hub.find(x => x.id === id);
     if (!f.loras.some(x => x.id === id)) f.loras.push({ id, strength: (r && r.strength) || 1, style: Object.keys((r && r.styles) || {})[0] || "" }); e.target.value = ""; redraw(); } },

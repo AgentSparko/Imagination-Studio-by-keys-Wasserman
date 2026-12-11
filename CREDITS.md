@@ -74,7 +74,7 @@ Wasserman (wassermanproductions.com). Powered by MiniMax H3.
 
 From 2.6.3 the hub lists twenty-one community LoRAs in seven groups, twenty for MiniMax H3 and one for Qwen-Image-2.1. Each is its author's own work, under
 that file's own licence. The pack holds only their recipes. The essential bundle first takes the LoRAs whose stated licences allow passing them
-on (14 of the 22) from one hosted copy, `huggingface.co/drowzeys/keys-studio-lora-essential`, and every other file from
+on (13 of the hub's 23 presets) from one hosted copy, `huggingface.co/drowzeys/keys-studio-lora-essential`, and every other file from
 its author's page; each keeps its author's model card and licence beside it. Two have come since, each from its
 author's page: Style Transfer for MiniMax H3 and Character Swap for pictures, for MiniMax-H3-Image.
 

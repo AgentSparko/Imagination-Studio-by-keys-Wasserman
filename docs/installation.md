@@ -54,12 +54,12 @@ FastH3 video with sound (125 GB), motion graphics, Finish and phone notification
 
 | Flag | What it installs |
 |---|---|
-| `--all` | Every feature below, about 400 GB (on a Mac, every feature its memory runs, without `--train`) |
+| `--all` | Every feature below, about 480 GB on a DGX Spark (on a Mac, every feature its memory runs, without `--train`) |
 | `--image-only` | Qwen-Image-2.1 only (26 GB) |
 | `--ref2va` | Reference pictures to video (39 GB more) |
 | `--swap` | The Library's Character Swap: MiniMax H3 Ref2VA in int8, two LoRAs and SAM 3.1 (23 GB more; 2.1 GB where the int8 Ref2VA is already there). DGX Spark and CUDA only |
-| `--remake` | The Library's Remake (Viggle Remake): its node pack, the merged int8 swap and edit models and their bf16 LoRAs (50 GB more). bf16 also needs `--h3-base`. DGX Spark and CUDA only |
-| `--layers` | Layer Lab's Live edits: SAM 3.1 and Depth Anything 3 Mono-Large (3 GB more). DGX Spark and CUDA only |
+| `--remake` | The Library's Remake (Viggle Remake): its node pack, the merged int8 swap and edit models and their bf16 LoRAs, and MiniMax H3's fp16 video decoder (about 55 GB more with the video decoder; 50 GB where `--train` already has it). bf16 also needs `--h3-base`. DGX Spark and CUDA only |
+| `--layers` | Layer Lab: SAM 3.1 and Depth Anything 3 Mono-Large (3 GB more). DGX Spark and CUDA only |
 | `--h3-base` | MiniMax H3's own transformer, for keyframe LoRAs and the Library actions (40 GB more) |
 | `--image-edit` | Qwen-Image-2.1's 40-step model (14 GB more) |
 | `--flux3` | FLUX3-K pictures (41 GB more, gated) |
@@ -102,7 +102,7 @@ git clone https://github.com/Keys-Wasserman/Imagination-Studio-by-keys-Wasserman
 sudo apt install -y git ffmpeg
 bash oneshot-setup.sh            # the same command as on a Mac: on Linux it runs oneshot-setup-spark.sh
                                  # the core install (125 GB free disk): models, engines, motion graphics, Finish,
-                                 # a test image and a 5 second test clip; --all for everything (about 400 GB)
+                                 # a test image and a 5 second test clip; --all for everything (about 480 GB)
 bash scripts/app.sh              # http://127.0.0.1:7870
 ```
 

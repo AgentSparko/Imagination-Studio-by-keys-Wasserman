@@ -27,8 +27,13 @@ function pickMedia({ need = "video", title = "Choose", then, many = false, frame
     if (many) { picked.add(path); then(path); draw(); return; } done(); then(path); };
   const up = el("input", { type: "file", class: "hide", accept: kinds.map(k => PM_ACCEPT[k]).concat(tabs.includes("frame") ? [PM_ACCEPT.video] : []).join(","), multiple: many, "aria-label": "Upload from this computer", onchange: () => send([...up.files]) });
   async function send(files) { for (const [i, one] of files.entries()) { try { const path = await pmSend(one, p => { said.textContent = `Uploading ${one.name}: ${p}%`; });
-        said.textContent = ""; if (list) list.unshift({ path, kind: /\.(mp4|mov)$/i.test(path) ? "video" : /\.(png|jpe?g|webp)$/i.test(path) ? "image" : "audio", folder: "uploads", modified: Date.now() / 1000, size: one.size });
-        if (!many && i) break; take(path); if (!many) return; } catch (e) { said.textContent = one.name + ": " + e.message; return; } } }
+        const kind = /\.(mp4|mov)$/i.test(path) ? "video" : /\.(png|jpe?g|webp)$/i.test(path) ? "image" : "audio";
+        said.textContent = ""; if (list) list.unshift({ path, kind, folder: "uploads", modified: Date.now() / 1000, size: one.size });
+        if (!many && i) break;
+        // a clip sent where a picture is wanted: its frame is taken first; any other kind this sheet does not take is turned away
+        if (kind === "video" && tabs.includes("frame") && !kinds.includes("video")) { tab = "frame"; shown = PM_PAGE; clip = path; draw(); return; }
+        if (!kinds.includes(kind)) { said.textContent = `${one.name}: this needs ${kinds.map(k => PM_ONE[k]).join(" or ")}`; return; }
+        take(path); if (!many) return; } catch (e) { said.textContent = one.name + ": " + e.message; return; } } }
   const matches = m => { if (m.kind !== (tab === "frame" ? "video" : tab)) return false; if (folder === "made" && !PM_MADE.includes(m.folder)) return false; if (folder !== "all" && folder !== "made" && m.folder !== folder) return false;
     const words = q.trim().toLowerCase(); return !words || m.path.toLowerCase().includes(words) || caps.has(m.path); };
   function tile(m) { const name = m.path.split("/").pop(), attrs = { class: "tile pm-t" + (picked.has(m.path) || clip === m.path ? " on" : ""), role: "button", tabindex: "0", title: caps.get(m.path) || m.path, "data-path": m.path, onclick: () => take(m.path), onkeydown: e => { if (e.key === "Enter") take(m.path); } };

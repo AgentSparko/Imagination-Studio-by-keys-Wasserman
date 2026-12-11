@@ -86,3 +86,40 @@ def test_saving_a_note_is_sent_with_its_place_and_retried_after_a_conflict():
       let puts = 0; api = async (path, body, method) => { calls.push([path, body, method]); if (method === "PUT") { puts++; if (puts === 1) throw new Error("the notes changed since this page read them: reload them and try again"); return { ...review, comments: body.comments }; } return review; };
       const saved = await rvCommit(list => [...list, { id: "n1", text: "x" }]); out.comments = saved.comments; out.puts = puts; out.expected = calls.filter(c => c[2] === "PUT").map(c => c[1].expectedRevision);""")
     assert out["puts"] == 2 and out["comments"][0]["id"] == "n1" and out["expected"] == [3, 3]
+
+
+def test_a_note_row_opens_from_the_keyboard_but_not_from_its_own_controls():
+    out = run("""const player = { currentTime: 0, readyState: 4, seeking: false, pause() {}, addEventListener() {}, removeEventListener() {}, currentSrc: "a" };
+      const note = { id: "n1", clipId: "clip-a", sourceStartUs: 0, scope: "time", status: "open", text: "x", shapes: [], anchor: null, live: {} };
+      RV.review = { comments: [note] }; RV.mount = { player, tl: [{ id: "clip-a", in: 0 }], at: () => 0, load() {}, svg: null }; document.querySelector = () => null;
+      const row = rvRow(note), key = (k, target) => { let stopped = false; row.attrs.onkeydown({ key: k, target: target || row, currentTarget: row, preventDefault() { stopped = true; } }); return stopped; };
+      out.attrs = [row.attrs.tabindex, row.attrs.role];
+      out.inner = key("Enter", { tag: "button" }); out.innerShowing = RV.showing;
+      out.letter = key("a"); out.letterShowing = RV.showing;
+      out.enter = key("Enter"); out.enterShowing = RV.showing; RV.showing = null;
+      out.space = key(" "); out.spaceShowing = RV.showing;""")
+    assert out["attrs"] == [0, "button"]
+    assert not out["inner"] and out["innerShowing"] is None and not out["letter"] and out["letterShowing"] is None
+    assert out["enter"] and out["enterShowing"] == "n1" and out["space"] and out["spaceShowing"] == "n1"
+
+
+def test_cmd_z_takes_back_a_mark_of_the_note_being_drawn_not_a_timeline_step():
+    stub = "globalThis.keys = []; document.addEventListener = (name, f) => { if (name === 'keydown') keys.push(f); };\n"
+    with tempfile.TemporaryDirectory() as scratch:
+        first = Path(scratch) / "stub.js"
+        first.write_text(stub)
+        need_node()
+        (Path(scratch) / "harness.js").write_text(HARNESS)
+        (Path(scratch) / "test.js").write_text(STAND_INS + """
+          const gone = []; UNDO_BOOKS.set("timeline", { past: ["{}"], future: [], now: "{}", read: () => ({}), write: () => gone.push("timeline") });
+          const bar = { dataset: { undo: "timeline" } }; document.querySelector = sel => sel === "[data-undo]" ? bar : null;
+          const press = shiftKey => { let stopped = false; for (const f of keys) f({ key: "z", metaKey: true, shiftKey, preventDefault() { stopped = true; } }); return stopped; };
+          tab = "Editor"; RV.draft = rvBlank(); rvStart(RV.draft, "pin", "cyan", { x: 0.5, y: 0.5 }); rvStart(RV.draft, "rect", "cyan", { x: 0.1, y: 0.1 }); rvEnd(RV.draft, { x: 0.3, y: 0.3 });
+          out.stopped = press(false); out.shapes = RV.draft.shapes.length; out.pin = !!RV.draft.anchor; out.redo = press(true); out.timeline = gone.length;
+          RV.draft = null; press(false); out.after = gone.length;""")
+        done = subprocess.run(["node", str(Path(scratch) / "harness.js"), str(Path(scratch) / "test.js"), str(first), str(ROOT / "app/static/undo.js"), str(ROOT / "app/static/review.js")],
+                              capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr[-2000:]
+    out = json.loads(done.stdout.strip().splitlines()[-1])
+    assert out["stopped"] and out["shapes"] == 0 and out["pin"] and out["redo"] and out["timeline"] == 0
+    assert out["after"] == 1  # with no note being drawn the keys go to the Timeline's Undo as before

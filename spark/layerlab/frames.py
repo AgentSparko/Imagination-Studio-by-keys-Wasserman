@@ -11,7 +11,8 @@ def read(path):
 def write(path, frames, fps=24, audio_from=None, crf=14):
     n, h, w = frames.shape[:3]
     cmd = ["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w}x{h}", "-r", str(fps), "-i", "-"]
-    if audio_from: cmd += ["-i", audio_from, "-map", "0:v", "-map", "1:a?", "-c:a", "aac", "-shortest"]
+    # the sound is padded with silence and cut to the picture's length, so a picture held past the sound's end keeps its frames
+    if audio_from: cmd += ["-i", audio_from, "-map", "0:v", "-map", "1:a?", "-c:a", "aac", "-af", "apad", "-t", f"{n / fps:.6f}"]
     cmd += ["-c:v", "libx264", "-crf", str(crf), "-pix_fmt", "yuv420p", "-movflags", "+faststart", path]
     subprocess.run(cmd, input=np.ascontiguousarray(frames).tobytes(), check=True)
 def save_png(path, img):

@@ -135,6 +135,29 @@ def test_a_bad_note_is_refused(project, change, word):
     assert answer.status_code == 400 and word in answer.json()["error"], answer.text
 
 
+@pytest.mark.parametrize("given", [["n1"], {"a": 1}, 7])
+def test_a_note_id_that_is_not_text_is_refused(project, given):
+    answer = put(project, [note(project, id=given)])
+    assert answer.status_code == 400 and "id" in answer.json()["error"], answer.text
+
+
+def test_a_project_is_written_while_its_lock_is_held(project, monkeypatch):
+    held = []
+    real = review.write_json
+    monkeypatch.setattr(review, "write_json", lambda file, body: (held.append(review.project_lock(project["id"])._is_owned()), real(file, body)))
+    assert client.put(f"/api/projects/{project['id']}", json=project).status_code == 200
+    assert held == [True]
+
+
+def test_a_save_from_a_page_that_read_an_older_timeline_is_refused(project):
+    old = project["timelineRevision"]
+    moved = client.put(f"/api/projects/{project['id']}", json={**project, "timeline": project["timeline"][::-1], "expectedTimelineRevision": old})
+    assert moved.status_code == 200 and "expectedTimelineRevision" not in moved.json()
+    late = client.put(f"/api/projects/{project['id']}", json={**project, "expectedTimelineRevision": old})
+    assert late.status_code == 409
+    assert client.get(f"/api/projects/{project['id']}").json()["timeline"] == moved.json()["timeline"]
+
+
 def test_too_many_notes_are_refused(project):
     answer = put(project, [note(project, id=f"n{i}") for i in range(501)])
     assert answer.status_code == 400 and "at most" in answer.json()["error"]

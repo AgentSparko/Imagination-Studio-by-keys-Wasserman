@@ -209,6 +209,8 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, room=None):
                 raise HTTPException(400, "pick what belongs to the layer")
             if not (path / "finds" / find / "find.json").is_file():
                 raise HTTPException(400, "no such find")
+            if not all((path / "finds" / find / f"{pick}.npy").is_file() for pick in picks):
+                raise HTTPException(400, "that find has fewer candidates than picked")
             command += ["--find", find, "--label=" + words(params.get("label"), LABEL_MOST, "what the layer is")]
             for pick in picks:
                 command += ["--pick", str(pick)]
