@@ -32,7 +32,7 @@ PLATE_OPEN = 0.25        # the quick plate takes a point from another frame only
 SAME_THING = 0.8         # two words that found this much of the same points (shared over either) found one thing: the first keeps it
 FILL_EMPTY = 0.0005      # a frame where the chosen layers hide less than this share of the picture shows the place empty as it is
 FILL_CHANGED = 0.09      # the picture editor's frame may differ this much (mean, of full range) from the clip's where nothing was taken out
-GROW = 0.0015            # what is taken out (a hidden layer, a moved one from where it was) is this share of the width wider
+GROW = 0.003             # what is taken out (a hidden layer, a moved one from where it was) is this share of the width wider
 
 
 # --------------------------------------------------------------------------------------------------- reading, writing
@@ -95,8 +95,10 @@ PERSON = re.compile(r"\b(man|men|woman|women|person|people|guy|guys|girl|girls|b
 PROTECT_WORDS = ("hair", "face", "neck", "hand")
 MATERIAL_NEAR, MATERIAL_FAR = 7.0, 15.0
 PAINT_LIGHT = 0.55                    # how far the material's lightness moves to the swatch's (shade and texture stay)
-JOIN_ODD = 24.0                 # levels of 255: a point round a filled place that differs more from the clean picture than
-                                # this (and than three times what is usual round the place) is no tone to carry into it
+JOIN_ODD = 60.0                 # levels of 255: a point round a filled place that differs more from the clean picture than
+                                # this is no tone to carry into the place (something else the editor took out)
+CAST_ODD = 24.0                 # and one that differs this much (and three times what is usual round the thing) may be
+                                # its shadow, when it is joined to the thing
 CAST_REACH = 0.6                # of a thing's longer side: how far from it its shadow or reflection is looked for
 CAST_MOST = 1.5                 # times the thing's own size: more than that is no shadow, the editor changed the picture
 CAST_STAYS = 0.6                # a thing covers this much of its own place on a frame (IoU): its shadow is still there too
@@ -435,7 +437,7 @@ def thrown(frame: np.ndarray, clean: np.ndarray, matte: np.ndarray, never: np.nd
     tone = cv2.blur(frame.astype(np.float32), (5, 5)).mean(-1) - cv2.blur(clean.astype(np.float32), (5, 5)).mean(-1)
     middle = float(np.median(tone[ring]))
     spread = float(np.median(np.abs(tone[ring] - middle))) * 1.4826
-    odd = (np.abs(tone - middle) > max(JOIN_ODD, 3 * spread)) & ring
+    odd = (np.abs(tone - middle) > max(CAST_ODD, 3 * spread)) & ring
     odd = cv2.morphologyEx(odd.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)) > 0
     _, label = cv2.connectedComponents((odd | place).astype(np.uint8), connectivity=8)
     cast = np.isin(label, np.unique(label[m])) & ~place

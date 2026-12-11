@@ -9,7 +9,7 @@
    the same arithmetic (spark/layers_core.py), with a folder for DaVinci Resolve. Jobs: "layers", "layers-clean",
    "layers-render". */
 const LAYERS = { state: null, for: null, words: [{ word: "", most: 1, new: false }], depth: "mono", info: null, edits: null, ed: null, saving: null };
-const LY_TOL = 40, LY_MOST = 0.014, LY_WARM = [0.22, 0.08, -0.12], LY_GROW = 0.0015;
+const LY_TOL = 40, LY_MOST = 0.014, LY_WARM = [0.22, 0.08, -0.12], LY_GROW = 0.003;
 const LY_TAPS = [[-0.613392, 0.617481], [0.170019, -0.040254], [-0.299417, 0.791925], [0.645680, 0.493210], [-0.651784, 0.717887], [0.421003, 0.027070],
   [-0.817194, -0.271096], [-0.705374, -0.668203], [0.977050, -0.108615], [0.063326, 0.142369], [0.203528, 0.214331], [-0.667531, 0.326090],
   [-0.098422, -0.295755], [-0.885922, 0.215369], [0.566637, 0.605213], [0.039766, -0.396100]];
