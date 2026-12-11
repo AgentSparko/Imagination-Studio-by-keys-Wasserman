@@ -29,6 +29,9 @@ TAPS = [(-0.613392, 0.617481), (0.170019, -0.040254), (-0.299417, 0.791925), (0.
 DEFOCUS_MOST = 0.014     # the largest blur radius, as a share of the picture's width
 WARM = (0.22, 0.08, -0.12)
 PLATE_OPEN = 0.25        # the quick plate takes a point from another frame only where its layer is away this share of the clip
+SAME_THING = 0.8         # two words that found this much of the same points (shared over either) found one thing: the first keeps it
+FILL_EMPTY = 0.0005      # a frame where the chosen layers hide less than this share of the picture shows the place empty as it is
+FILL_CHANGED = 0.09      # the picture editor's frame may differ this much (mean, of full range) from the clip's where nothing was taken out
 GROW = 0.0015            # what is taken out (a hidden layer, a moved one from where it was) is this share of the width wider
 
 
@@ -92,6 +95,9 @@ PERSON = re.compile(r"\b(man|men|woman|women|person|people|guy|guys|girl|girls|b
 PROTECT_WORDS = ("hair", "face", "neck", "hand")
 MATERIAL_NEAR, MATERIAL_FAR = 7.0, 15.0
 PAINT_LIGHT = 0.55                    # how far the material's lightness moves to the swatch's (shade and texture stay)
+PAINT_HUE = (0.18, 0.35, 0.3)         # a thing's own colour in another light (a glossy mug's bright reflections, a car's sky side) is
+                                      # its material too: points of the layer's main hue, from this saturation, fully from the next; for a
+                                      # layer at least this share of one hue, and never a person (a blue shirt under a blue suit stays)
 PAINT_TEXTURE = 0.6                   # how much of the material's own colour variation stays under the new colour
 
 
@@ -320,6 +326,137 @@ def quick_plate(frames: np.ndarray, union: np.ndarray, reach: int = 24, mattes: 
 
 
 # ------------------------------------------------------------------------------------------------------ the atlas
+def same_things(mattes: list) -> dict:
+    """{layer: the earlier layer it is the same thing as}: two words that both found one thing (a "ball" that is not
+    in the first frame yet lands on the apple that is)."""
+
+    same, solid = {}, [m > 64 for m in mattes]
+    for i in range(1, len(solid)):
+        if not solid[i].any():
+            continue
+        for j in range(i):
+            if j in same:
+                continue
+            either = float((solid[i] | solid[j]).sum())
+            if either and float((solid[i] & solid[j]).sum()) / either >= SAME_THING:
+                same[i] = j
+                break
+    return same
+
+
+def fill_frame(mattes: list, chosen: list) -> tuple[int, float]:
+    """The frame a clean picture is made from, and the share of it the chosen layers hide there: the frame where they
+    hide the least, so the picture editor has the least to make up (nothing, where a thing comes into the shot late)."""
+
+    union = np.max(np.stack([mattes[i] for i in chosen]), 0)
+    share = (union > 64).reshape(len(union), -1).mean(1)
+    at = int(np.argmin(share))
+    return at, float(share[at])
+
+
+def settle(still: np.ndarray, moving: np.ndarray, open_: np.ndarray | None = None, start: np.ndarray | None = None) -> np.ndarray:
+    """Where each point of `still` is in `moving`: a 2x3 affine (shift, zoom, roll) that maps `still`'s points to
+    `moving`'s, measured where `open_` (of `moving`) is true. The identity when the two cannot be matched."""
+
+    import cv2
+
+    H, W = still.shape[:2]
+    k = max(1, W // 360)
+    grey = lambda a: cv2.GaussianBlur(cv2.cvtColor(a[::k, ::k], cv2.COLOR_RGB2GRAY), (5, 5), 0)  # noqa: E731
+    warp = np.eye(2, 3, dtype=np.float32) if start is None else start.astype(np.float32).copy()
+    warp[:, 2] /= k
+    mask = None if open_ is None else np.ascontiguousarray(open_[::k, ::k].astype(np.uint8) * 255)
+    try:
+        _, warp = cv2.findTransformECC(grey(still), grey(moving), warp, cv2.MOTION_AFFINE,
+                                       (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 60, 1e-5), mask, 5)
+    except cv2.error:
+        return np.eye(2, 3, dtype=np.float32) if start is None else start.astype(np.float32)
+    warp[:, 2] *= k
+    corners = np.array([[0, 0, 1], [W, 0, 1], [0, H, 1], [W, H, 1]], np.float32)
+    if np.abs(corners @ warp.T - corners[:, :2]).max() < 0.3:   # a camera that holds still: the picture is not resampled at all
+        return np.eye(2, 3, dtype=np.float32)
+    return warp
+
+
+def drawn_plate(source: np.ndarray, plate: np.ndarray, mattes: list, chosen: list, picture: np.ndarray, at: int) -> np.ndarray:
+    """The plate with the chosen layers' places filled from one clean picture: frame `at` of the clip with those layers
+    taken out (the picture editor's, or the frame itself where it shows the place empty). The picture is laid over
+    its frame, then follows the camera through the clip (shift, zoom and roll, measured on what is no layer), takes
+    each frame's light from round the place, and is put only where the chosen layers are on that frame. Another
+    layer that stands still in the clean picture belongs to it (the table under a mug, a man someone walks past);
+    one that moves would be left standing where that frame had it, so the plate given keeps its own fill there."""
+
+    import cv2
+
+    N, H, W = mattes[0].shape if mattes else source.shape[:3]
+    grow = np.ones((9, 9), np.uint8)
+    cover = lambda m: cv2.dilate((m > 64).astype(np.uint8), grow) > 0  # noqa: E731
+    union = np.max(np.stack([mattes[i] for i in chosen]), 0)
+    rest = [m for i, m in enumerate(mattes) if i not in chosen]
+    every = np.max(np.stack(mattes), 0)
+    if picture.shape[:2] != (H, W):
+        picture = cv2.resize(picture, (W, H), interpolation=cv2.INTER_AREA if picture.shape[1] > W else cv2.INTER_CUBIC)
+    # the editor's picture over its own frame, measured where nothing was taken out
+    wide = cv2.dilate((union[at] > 64).astype(np.uint8), np.ones((31, 31), np.uint8)) > 0
+    lay = settle(source[at], picture, ~wide)
+    clean = cv2.warpAffine(picture, lay, (W, H), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
+    same = ~wide
+    if same.sum() >= 50:
+        changed = float(np.abs(clean[same].astype(np.float32) - source[at][same]).mean()) / 255
+        if changed > FILL_CHANGED:
+            raise ValueError(f"the picture editor changed the rest of the picture too ({changed:.2f} of the range): the fill is left as it was")
+    there = np.ones((H, W), bool)   # what of the clean picture may be used: not another layer that moves through it
+    moving = np.zeros((N, H, W), np.uint8)
+    for m in rest:
+        here = m[at] > 64
+        if not here.any():
+            moving = np.maximum(moving, m)
+            continue
+        kept = [float((here & (m[t] > 64)).sum()) / max(1.0, float((here | (m[t] > 64)).sum())) for t in range(0, N, max(1, N // 24))]
+        if float(np.median(kept)) < 0.5:
+            there &= ~cover(m[at])
+            moving = np.maximum(moving, m)
+    out = plate.copy()
+    order = list(range(at, N)) + list(range(at - 1, -1, -1))
+    path, last = {}, np.eye(2, 3, dtype=np.float32)
+    for t in order:
+        if t == at - 1:
+            last = path.get(at, np.eye(2, 3, dtype=np.float32))
+        last = path[t] = settle(source[t], source[at], ~cover(every[at]), last) if t != at else np.eye(2, 3, dtype=np.float32)
+        hole = cover(union[t])
+        if not hole.any():
+            continue
+        fixed = not np.abs(last - np.eye(2, 3)).max()
+        back = clean if fixed else cv2.warpAffine(clean, last, (W, H), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
+        use = there if fixed else cv2.warpAffine(there.astype(np.uint8), last, (W, H), flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP) > 0
+        ys, xs = np.nonzero(hole)
+        y0, y1, x0, x1 = max(0, ys.min() - 40), min(H, ys.max() + 41), max(0, xs.min() - 40), min(W, xs.max() + 41)
+        part = back[y0:y1, x0:x1].astype(np.float32)
+        # this frame's light: what is round the place in the clip against the same points of the clean picture. The
+        # middle of the points' own ratios, so a ball that rolls past the place is not its light; then how that light
+        # varies round the place is carried into it, so the fill meets a shadow the thing left on the table
+        gap = hole[y0:y1, x0:x1]
+        ring = (cv2.dilate(gap.astype(np.uint8), np.ones((25, 25), np.uint8)) > 0) & ~gap & ~cover(moving[t])[y0:y1, x0:x1] & use[y0:y1, x0:x1]
+        if ring.sum() >= 30:
+            seen = source[t][y0:y1, x0:x1].astype(np.float32)
+            each = (seen + 4) / (part + 4)
+            gain = np.clip(np.median(each[ring], 0), 0.6, 1.6)
+            part = part * gain
+            light = (luminance(seen[None])[0] * 255 + 4) / (luminance(part[None].clip(0, 255))[0] * 255 + 4)
+            tint = each.max(-1) / each.min(-1)                       # a point whose colour changed is another thing, not light
+            fair = ring & (light > 0.5) & (light < 2.0) & (tint < 1.5 * float(np.median(tint[ring])))
+            if fair.sum() >= 30:
+                ys2, xs2 = np.nonzero(gap)
+                sigma = max(6.0, 0.35 * min(ys2.max() - ys2.min() + 1, xs2.max() - xs2.min() + 1))
+                near_light = cv2.GaussianBlur(np.where(fair, light, 0).astype(np.float32), (0, 0), sigma)
+                weight = cv2.GaussianBlur(fair.astype(np.float32), (0, 0), sigma)
+                part = part * np.where(weight > 1e-3, near_light / np.maximum(weight, 1e-3), 1.0).clip(0.6, 1.5)[..., None]
+        inside = gap & use[y0:y1, x0:x1]                    # soft towards the place's edge, and nothing past it
+        a = (cv2.GaussianBlur(gap.astype(np.float32), (7, 7), 0) * inside)[..., None]
+        out[t][y0:y1, x0:x1] = (out[t][y0:y1, x0:x1] * (1 - a) + part * a).round().clip(0, 255).astype(np.uint8)
+    return out
+
+
 def tile_size(width: int, height: int) -> tuple[int, int]:
     w = min(width, TILE_MOST)
     w -= w % 2
@@ -502,7 +639,7 @@ class Renderer:
         paint = hex_colour(layer.get("paint"))
         material = info.get("material")
         if paint is not None and material:  # the layer's material in the new colour, its light, shade and texture kept
-            changed, weight = paint_material(torch, out, torch.tensor(paint, dtype=out.dtype, device=out.device), material)
+            changed, weight = paint_material(torch, out, torch.tensor(paint, dtype=out.dtype, device=out.device), material, paint_hue(info))
             out = out * (1 - pa * weight * amount)[None] + changed * (pa * weight * amount)[None]
         elif paint is not None:  # layers found before materials were measured: the layer in one colour, as before
             colour = torch.tensor(paint, dtype=out.dtype, device=out.device)[:, None, None]
@@ -651,7 +788,15 @@ def torch_rgb(torch, lab):
     return torch.where(lin <= 0.0031308, 12.92 * lin, 1.055 * lin.clamp(min=1e-9) ** (1.0 / 2.4) - 0.055).clamp(0, 1)
 
 
-def paint_material(torch, out, colour, material):
+def paint_hue(info: dict) -> float | None:
+    """The hue a swatch also follows on this layer (PAINT_HUE), or None."""
+
+    if info.get("paint_tile") is not None or float(info.get("hue_share") or 0) < PAINT_HUE[2] or info.get("hue") is None:
+        return None
+    return float(info["hue"])
+
+
+def paint_material(torch, out, colour, material, hue=None):
     """(the recoloured picture, how much of each point is the material) for a swatch on a layer whose material was
     measured: the material's points take the swatch's colour, keep their own light and shade (moved PAINT_LIGHT of
     the way to the swatch's lightness) and PAINT_TEXTURE of their own colour variation; other colours stay."""
@@ -660,15 +805,20 @@ def paint_material(torch, out, colour, material):
     want = torch_lab(torch, colour.reshape(3, 1, 1))[:, 0, 0]
     ml, ma, mb = (float(v) for v in material)
     d = torch.sqrt(((lab[0] - ml) * MATERIAL_L_WEIGHT) ** 2 + (lab[1] - ma) ** 2 + (lab[2] - mb) ** 2)
-    weight = 1 - smoothstep(torch, MATERIAL_NEAR, MATERIAL_FAR, d)
+    own = weight = 1 - smoothstep(torch, MATERIAL_NEAR, MATERIAL_FAR, d)
+    if hue is not None:  # the same colour in another light: recoloured too, without the material's texture
+        h, s, _ = rgb_to_hsv(torch, out)
+        dh = torch.abs(h - hue)
+        dh = torch.minimum(dh, 360 - dh)
+        weight = torch.maximum(weight, (1 - smoothstep(torch, HUE_TOLERANCE * 0.5, HUE_TOLERANCE, dh)) * smoothstep(torch, PAINT_HUE[0], PAINT_HUE[1], s))
     light = (lab[0] + (want[0] - ml) * PAINT_LIGHT).clamp(0, 100)
     # colour fades out in the deepest shadow and the brightest highlight, as a real dyed surface does
     keep = smoothstep(torch, 2.0, 16.0, light) * (1 - smoothstep(torch, 90.0, 99.0, light))
     # a dyed surface in shade carries less colour than the swatch in full light: the swatch's colour scales with
     # how light the point is against the swatch, as a deep red cloth is a darker, duller red in its folds
     keep = keep * (light / max(float(want[0]), 1.0)).clamp(0.3, 1.0)
-    a = want[1] * keep + (lab[1] - ma) * PAINT_TEXTURE
-    b = want[2] * keep + (lab[2] - mb) * PAINT_TEXTURE
+    a = want[1] * keep + (lab[1] - ma) * PAINT_TEXTURE * own
+    b = want[2] * keep + (lab[2] - mb) * PAINT_TEXTURE * own
     return torch_rgb(torch, torch.stack([light, a, b])), weight
 
 

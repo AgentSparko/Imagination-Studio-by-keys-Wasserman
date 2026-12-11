@@ -1115,6 +1115,8 @@ button.ll-del { color:var(--red); }
 .ly-grip { position:absolute; width:14px; height:14px; border-radius:50%; background:#fff; border:2px solid var(--ly,#3b82f6); box-shadow:0 1px 3px rgba(0,0,0,.5); pointer-events:auto; touch-action:none; }
 .ly-grip.nw { left:-8px; top:-8px; cursor:nwse-resize; } .ly-grip.ne { right:-8px; top:-8px; cursor:nesw-resize; }
 .ly-grip.se { right:-8px; bottom:-8px; cursor:nwse-resize; } .ly-grip.sw { left:-8px; bottom:-8px; cursor:nesw-resize; }
+.ly-fill { align-items:center; gap:10px; }
+.ly-fill span { flex:1 1 260px; min-width:0; }
 .ly-clip { display:block; width:100%; border:1px solid var(--line2); border-radius:var(--r2); background:#000; }
 .ly-rows { display:flex; flex-direction:column; gap:2px; margin:4px 0 10px; }
 .ly-row { display:flex; align-items:center; gap:6px; border:1px solid transparent; border-radius:var(--r1); padding-right:4px; }

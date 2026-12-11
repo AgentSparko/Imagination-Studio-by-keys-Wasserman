@@ -652,8 +652,11 @@ next frame.
      any colour, and **Own** gives its own colour back. **Amount** is how much of the new colour shows, from a tint to
      the full colour. **Fine-tune the colour** has **hue** and **sat**, and **only its main colour** (the coat, not the
      face or the buttons).
-   - **Hide** takes a thing out; **Show** brings it back. Where a hidden or moved thing was is filled in from the
-     clip's other frames, each thing from what is round it. That is quick, and rough behind a thing that hardly moves.
+   - **Hide** takes a thing out; **Show** brings it back. Where a hidden or moved thing was is filled in at once
+     from the clip's other frames and from what is round it: quick, and rough behind a thing that hardly moves.
+     **Fill it in properly** makes the real background, in about a minute: the picture editor takes the thing out
+     of one frame of the clip, and that frame is carried through the clip with the camera and each frame's light.
+     What a thing throws onto the scene (its shadow, its reflection in a table) is not part of the thing and stays.
    - **Text on it** moves, turns and scales with the thing and takes its light and folds; **Place** puts it where you
      click.
    - **Depth looks:** **fog** (far things into haze), **defocus** (a lens blur away from the **focus** distance; a sharp
@@ -666,16 +669,23 @@ next frame.
    the depth pass and the final, zipped, with the order to stack them (each layer where it is in the clip: a move is
    Resolve's to make again).
 
+   **A colour swatch at its full amount is drawn again in the final,** on a machine with the picture editor and
+   Remake: the picture editor recolours the first frame and Remake carries it through the clip, so the new colour
+   has the thing's own highlights, folds and reflections. Tick **quick colour only** for the colour you see in the
+   editor, in seconds. Part of an amount is always the quick colour.
+
 How long it takes on a DGX Spark with the GPU to itself, measured on a clip of 121 frames (5 s) with four layers, one of
 them a crowd (the first job after a start also loads the models):
 
 | Step | Time |
 |---|---|
 | Find the layers (832x464 or 1376x768: the finder always works at the same size) | about 1¾ min |
+| Fill it in properly (864x480, one thing) | about 1 min |
 | Render the final (1376x768) | about 8 s |
+| Render the final with a colour drawn again (864x480, 5 s) | about 5 min |
 | The folder for DaVinci Resolve (1376x768) | about 40 s more |
 
-Everything you do in the editor is live; only these steps are jobs.
+Everything else you do in the editor is live; only these steps are jobs.
 
 Needs: a DGX Spark (or another Linux machine with an NVIDIA GPU) and `bash oneshot-setup-spark.sh --layers` (SAM 3.1,
 Depth Anything 3 Mono-Large, about 3 GB, and OpenCV in the studio's environment). Not on a Mac yet. SAM 3.1 is under

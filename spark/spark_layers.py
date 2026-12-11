@@ -145,6 +145,10 @@ def find(args) -> None:
     near = np.load(work / "depth.npy").astype(np.float32) if depth_model else np.full((clip["frames"], H, W), 0.5, np.float32)
     count = min(len(source), *(len(m) for m in mattes + kept), len(near))
     source, mattes, near = source[:count], [m[:count] for m in mattes], near[:count]
+    same = core.same_things(mattes)   # a word that found what an earlier word found: one thing, one layer
+    for i, j in same.items():
+        say(f"“{words[i]['word']}” found the same thing as “{words[j]['word']}”: it is left out")
+        mattes[i] = np.zeros_like(mattes[i])
     protect = np.max(np.stack([m[:count] for m in kept]), 0) if kept else None
     paints = []
     for word, matte in zip(words, mattes):
@@ -162,6 +166,8 @@ def find(args) -> None:
         start = core.first_seen(matte)
         entry = {"word": word["word"], "most": word["most"], "new": word["new"], "objects": seen["objects"],
                  "scores": seen["scores"], "frames_seen": seen["frames_seen"], "cover": seen["mean_cover"], "start": start}
+        if i in same:
+            entry.update(objects=0, cover=0.0, frames_seen=0, same_as=words[same[i]]["word"])
         if start is None:
             entry.update(hue=0.0, hue_share=0.0, material=None, material_share=0.0, follow=[[1, 0, 0, 0]] * count, light=[0.5] * count, place=None)
         else:
@@ -196,7 +202,7 @@ def find(args) -> None:
     (bundle / "layers.json").write_text(json.dumps(info))
     shutil.rmtree(work, ignore_errors=True)
     say(json.dumps({"outputs": [str(bundle / "atlas.mp4"), str(bundle / "layers.json")], "action": "layers",
-                    "layers": [{k: l[k] for k in ("word", "objects", "frames_seen", "cover", "hue")} for l in layers], "timing": timing}))
+                    "layers": [{k: l[k] for k in ("word", "objects", "frames_seen", "cover", "hue", "same_as") if k in l} for l in layers], "timing": timing}))
 
 
 def load_bundle(bundle: Path) -> tuple[dict, np.ndarray, list, np.ndarray]:
@@ -265,6 +271,73 @@ def clean(args) -> None:
     (bundle / "layers.json").write_text(json.dumps(info))
     say(json.dumps({"outputs": [str(bundle / "atlas.mp4"), str(bundle / "layers.json")], "action": "layers-clean", "layers": chosen,
                     "clean_s": round(time.time() - started, 1)}))
+
+
+def chosen_of(text: str, count: int) -> list:
+    chosen = sorted({int(x) for x in text.split(",") if x.strip() != ""})
+    if not chosen or any(not 0 <= i < count for i in chosen):
+        sys.exit(f"--layers is a list of layer numbers, 0 to {count - 1}")
+    return chosen
+
+
+def fill_frame(args) -> None:
+    """The frame a clean picture is made from, written beside the layers for the picture editor (fill.json says which
+    frame, and whether the chosen layers are in it at all)."""
+
+    import cv2
+
+    bundle = Path(args.bundle)
+    info, source, mattes, near = load_bundle(bundle)
+    chosen = chosen_of(args.layers, len(mattes))
+    at, share = core.fill_frame(mattes, chosen)
+    cv2.imwrite(str(bundle / "fill-frame.png"), cv2.cvtColor(source[at], cv2.COLOR_RGB2BGR))
+    plan = {"at": at, "share": round(share, 5), "edit": share >= core.FILL_EMPTY, "layers": chosen,
+            "words": [str(info["layers"][i].get("word") or "") for i in chosen]}
+    (bundle / "fill.json").write_text(json.dumps(plan))
+    say(f"frame {at + 1} of {info['frames']}: the chosen layers hide {share:.1%} of it"
+        + ("" if plan["edit"] else ", so it shows their places empty as it is"))
+    say(json.dumps({"outputs": [str(bundle / "fill-frame.png")], "action": "layers-fill-frame", **plan}))
+
+
+def fill(args) -> None:
+    """The plate behind the chosen layers from one clean picture of the clip (layers_core.drawn_plate)."""
+
+    import cv2
+
+    started = time.time()
+    bundle = Path(args.bundle)
+    info, source, mattes, near = load_bundle(bundle)
+    W, H = info["size"]
+    chosen = chosen_of(args.layers, len(mattes))
+    try:
+        plan = json.loads((bundle / "fill.json").read_text())
+    except (OSError, ValueError):
+        plan = {}
+    if plan.get("layers") != chosen:
+        sys.exit("the frame was chosen for other layers: choose the frame again")
+    at = int(plan["at"])
+    picture = source[at]
+    if args.picture:
+        read = cv2.imread(args.picture, cv2.IMREAD_COLOR)
+        if read is None:
+            sys.exit(f"no picture at {args.picture}")
+        picture = cv2.cvtColor(read, cv2.COLOR_BGR2RGB)
+    name = info["plates"].get(info.get("plate", "quick")) or info["plates"]["quick"]
+    base = core.read_video(bundle / name, W, H)[:info["frames"]]
+    try:
+        plate = core.drawn_plate(source, base, mattes, chosen, picture, at)
+    except ValueError as error:
+        sys.exit(str(error))
+    core.write_video(plate, bundle / "plate_drawn.mkv", W, H)
+    info["plates"]["drawn"] = "plate_drawn.mkv"
+    info["drawn_layers"] = sorted(set(info.get("drawn_layers") or []) | set(chosen))
+    info["plate"] = "drawn"
+    layout = core.write_atlas(bundle / "atlas.mp4", source, near, plate, mattes, load_paints(bundle, info))
+    info["atlas"] = {"file": "atlas.mp4", **layout}
+    info.setdefault("timing", {})["fill_s"] = round(time.time() - started, 2)
+    (bundle / "layers.json").write_text(json.dumps(info))
+    say(json.dumps({"outputs": [str(bundle / "atlas.mp4"), str(bundle / "layers.json")], "action": "layers-fill", "layers": chosen,
+                    "frame": at, "fill_s": round(time.time() - started, 1)}))
 
 
 def render(args) -> None:
@@ -384,11 +457,15 @@ def main() -> None:
     c.add_argument("--window", type=int, default=22); c.add_argument("--steps", type=int, default=12)
     c.add_argument("--seed", type=int, default=904234); c.add_argument("--expand", type=int, default=5)
     c.add_argument("--again", type=int, default=3); c.add_argument("--prompt", default="")
+    ff = sub.add_parser("fill-frame")
+    ff.add_argument("--bundle", required=True); ff.add_argument("--layers", required=True)
+    fl = sub.add_parser("fill")
+    fl.add_argument("--bundle", required=True); fl.add_argument("--layers", required=True); fl.add_argument("--picture", default="")
     r = sub.add_parser("render")
     r.add_argument("--bundle", required=True); r.add_argument("--edits", required=True); r.add_argument("-o", "--output", required=True)
     r.add_argument("--resolve", default="", help="also write the Resolve folder, zipped, here")
     args = parser.parse_args()
-    {"find": find, "clean": clean, "render": render}[args.action](args)
+    {"find": find, "clean": clean, "fill-frame": fill_frame, "fill": fill, "render": render}[args.action](args)
 
 
 if __name__ == "__main__":

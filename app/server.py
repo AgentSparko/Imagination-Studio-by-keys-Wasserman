@@ -2438,6 +2438,44 @@ def layers_recast(job: dict, plan: dict) -> bool:
     return True
 
 
+def layers_fill(job: dict) -> bool:
+    """Layer Lab, behind what is hidden or moved: one frame of the clip with those things taken out by the picture
+    editor (no editor where a frame already shows their places empty), carried through the clip as the plate
+    (layers.py, spark_layers.py fill). False when cancelled."""
+
+    params = job["params"]
+    folder = layers_build.bundle_of(params.get("bundle"))
+    command, env, _ = layers_build("layers-clean", {**params, "step": "frame"}, job["id"])
+    if not run(job, command, env, "the frame · "):
+        return False
+    plan = json.loads((folder / "fill.json").read_text())
+    clean = folder / "fill-clean.png"
+    clean.unlink(missing_ok=True)
+    if plan.get("edit"):
+        prompt = layers.fill_words(plan.get("words") or [])
+        try:
+            command, env, made = edit_build({"image": relative(folder / "fill-frame.png"), "prompt": prompt}, job["id"])
+        except HTTPException as error:
+            raise RuntimeError("Filling in behind a thing that never leaves its place needs the picture editor: " + str(error.detail))
+        job["log"] += f"[layers] one frame, cleaned by the picture editor: {prompt}\n"
+        if not run(job, command, env, "the picture editor · "):
+            return False
+        picture = next((Path(p) for p in made if Path(p).suffix == ".png" and Path(p).is_file()), None)
+        if picture is None:
+            raise RuntimeError("the picture editor wrote no picture")
+        shutil.move(str(picture), str(clean))
+        if picture.parent != folder and picture.parent.name.endswith(job["id"].rsplit("-", 1)[-1]):
+            shutil.rmtree(picture.parent, ignore_errors=True)  # the editor's own folder held only this picture
+    else:
+        job["log"] += "[layers] a frame of the clip shows the place empty: no picture editor needed\n"
+    step = {**params, "step": "fill", **({"picture": relative(clean)} if clean.is_file() else {})}
+    command, env, outputs = layers_build("layers-clean", step, job["id"])
+    if not run(job, command, env, "carried through the clip · "):
+        return False
+    job["outputs"] = [relative(Path(p)) for p in outputs if Path(p).is_file()]
+    return True
+
+
 def long_take(job: dict) -> bool:
     """A video longer than one clip: render it piece by piece, each opening on the last frame of the one before, and join."""
 
@@ -2665,6 +2703,9 @@ def perform_job(job: dict, worker: dict | None = None) -> None:
                 hush(HOME / job["outputs"][0])
         elif job["kind"] == "layers-render" and (recast := layers_recast_plan(params)):
             if not layers_recast(job, recast):  # a colour swatch drawn again by the picture editor and Remake
+                return
+        elif job["kind"] == "layers-clean" and params.get("method") == "picture":
+            if not layers_fill(job):  # behind what is hidden or moved: one cleaned frame, carried through the clip
                 return
         elif job["kind"] == "voice":  # Fish Audio Drama 3 text to speech (voice.py), under the GPU lock
             if not voice_perform(job):

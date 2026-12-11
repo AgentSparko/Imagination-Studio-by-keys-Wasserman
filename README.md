@@ -92,7 +92,7 @@ if you move the clone. Use `--image-only` for pictures without the video install
 ## NVIDIA Linux
 
 **DGX Spark:** GB10, 128 GB unified memory, DGX OS and Docker for the prebuilt engines.
-Allow about **125 GB free disk** for the core install, or about **400 GB** with the optional models.
+Allow about **125 GB free disk** for the core install, or about **480 GB** with the optional models.
 
 ```bash
 git clone https://github.com/Keys-Wasserman/Imagination-Studio-by-keys-Wasserman.git

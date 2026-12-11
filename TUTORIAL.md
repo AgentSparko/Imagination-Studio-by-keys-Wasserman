@@ -101,8 +101,8 @@ any time to come back. Drag it to the Dock to keep it there.
   - Under a picture: *use* (a first frame), *last frame* (end a clip on it), *edit* (Edit a picture), *new angle*
     (with the Multiple Angles LoRA) and *Turnaround*.
   - Under a clip: *continue* (a new clip on its last frame), *+ timeline*, *Upscale*, *Remove a person*, *Swap the
-    character…*, *Remake* (recast the people or change things in the clip) and *Layer Lab* (recolour, hide, write on,
-    delete or move a thing in the shot).
+    character…*, *Remake* (recast the people or change things in the clip) and *Layer Lab* (click a thing in the shot to
+    move, resize, recolour or hide it, or write on it).
   - A clip made on another Spark shows that Spark's name and its seed.
   - Tick files and press **Delete selected** to delete several; **Restore last deletion** puts them back; **Empty
     trash** erases what the trash holds and frees the space.

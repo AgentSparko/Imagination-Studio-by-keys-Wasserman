@@ -106,6 +106,16 @@ def painted(info: dict, edits: dict) -> list[dict]:
     return found
 
 
+def fill_words(words: list) -> str:
+    """What the picture editor is asked, to take things out of one frame (a hidden or moved layer's place, filled in)."""
+
+    names = [" ".join(str(w).split()) for w in words if str(w).strip()]
+    things = "the " + names[0] if len(names) == 1 else ", ".join("the " + n for n in names[:-1]) + " and the " + names[-1] if names else "it"
+    each = "it was" if len(names) < 2 else "each one was"
+    return (f"Remove {things} from the picture. Where {each}, show what is behind: the same surfaces, in the same light. "
+            "Keep everything else exactly as it is: the framing, the colours and every other thing in the picture.")
+
+
 def without_paint(edits: dict, items: list[dict]) -> dict:
     """The edits with the swatches the picture editor and Remake draw taken out."""
     gone = {item["index"] for item in items}
@@ -392,7 +402,8 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds,
             command = [python, script, "find", "--video", str(clip), "--words", json.dumps(words), "--depth", depth, "-o", str(folder)]
             return command, env, [str(folder / "layers.json"), str(folder / "atlas.mp4")]
         folder = bundle_of(params.get("bundle"))
-        why = missing(kind)
+        pictured = kind == "layers-clean" and params.get("method") == "picture"   # from one clean frame: no remover
+        why = missing("layers" if pictured else kind)
         if why:
             raise HTTPException(400, why)
         if kind == "layers-clean":
@@ -401,6 +412,14 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds,
             if (not isinstance(chosen, list) or not chosen
                     or any(isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < len(info["layers"]) for i in chosen)):
                 raise HTTPException(400, "choose the layers to take out")
+            if pictured:
+                picks = ",".join(str(i) for i in sorted(set(chosen)))
+                if params.get("step") == "frame":      # server.layers_fill runs the two steps, the picture editor between them
+                    return [python, script, "fill-frame", "--bundle", str(folder), "--layers", picks], env, [str(folder / "fill-frame.png")]
+                command = [python, script, "fill", "--bundle", str(folder), "--layers", picks]
+                if params.get("picture"):
+                    command += ["--picture", str(inside(str(params["picture"])))]
+                return command, env, [str(folder / "atlas.mp4"), str(folder / "layers.json")]
             steps = number(params, "steps", 12, int)
             if not 4 <= steps <= 30:
                 raise HTTPException(400, "passes is 4 to 30")
@@ -431,6 +450,8 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds,
             words = ", ".join((w.get("word") if isinstance(w, dict) else str(w)) for w in (params.get("words") or [])[:3])
             name = Path(str(params.get("video") or "")).name
             return f"Layer Lab: {words} in {name}" if name else "Layer Lab"
+        if kind == "layers-clean" and params.get("method") == "picture":
+            return "Layer Lab: filled in behind what was moved"
         return {"layers-clean": "Layer Lab: background drawn again", "layers-render": "Layer Lab: final"}[kind]
 
     def source_of(kind: str, params: dict) -> str | None:
@@ -450,6 +471,8 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds,
                 return band(short, FIND_S) + 15 * max(0, len(params.get("words") or []) - 2)
             folder = bundle_of(params.get("bundle"))
             short = min(json.loads((folder / "layers.json").read_text())["size"])
+            if kind == "layers-clean" and params.get("method") == "picture":
+                return RECAST_EDIT_S + 3 * band(short, RENDER_S)     # the picture editor on one frame, then the plate and the atlas
             if kind == "layers-clean":
                 frames = json.loads((folder / "layers.json").read_text())["frames"]
                 return band(short, CLEAN_WINDOW_S) * (math.ceil((frames + 8) / 21) + 1)     # the windows and the clean first frame

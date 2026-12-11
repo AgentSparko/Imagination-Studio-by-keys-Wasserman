@@ -47,6 +47,12 @@ function layersDefaults(info) { return { layers: info.layers.map(() => ({ show: 
 async function layersOpen(path) { try { const info = await api("/api/layers/bundle?path=" + encodeURIComponent(path)); LAYERS.info = info;
   const e = info.edits && info.edits.layers && info.edits.layers.length === info.layers.length ? info.edits : layersDefaults(info);
   e.plate = info.plate; LAYERS.edits = e; if (LAYERS.ed) LAYERS.ed.dispose(); LAYERS.ed = null; llDraw(); } catch (err) { toast(err.message); } }
+// behind what is hidden or moved: one frame of the clip cleaned by the picture editor and carried through the clip (server.layers_fill)
+async function layersFill(which) { const info = LAYERS.info; if (!info || !which.length) return; clearTimeout(LAYERS.saving);
+  try { await api("/api/layers/edits", { bundle: info.folder, edits: LAYERS.edits }); } catch { /* the edits are kept in the page */ }
+  actQueue("layers-clean", { bundle: info.folder, layers: which, method: "picture" }, "layers-clean"); }
+function layersFilled(job) { const info = LAYERS.info; if (!info || job.params.bundle !== info.folder || LAYERS.filled === job.id) return; LAYERS.filled = job.id; clearTimeout(LAYERS.saving);
+  api("/api/layers/edits", { bundle: info.folder, edits: LAYERS.edits }).catch(() => {}).then(() => { if (LAYERS.info && LAYERS.info.folder === info.folder) layersOpen(info.folder); }); }
 function layersSave() { clearTimeout(LAYERS.saving); LAYERS.saving = setTimeout(() => { if (LAYERS.info) api("/api/layers/edits", { bundle: LAYERS.info.folder, edits: LAYERS.edits }).catch(() => {}); }, 800); }
 
 // ------------------------------------------------------------------------------------------------- the panel
@@ -57,6 +63,7 @@ function layersBody(o) { const st = LAYERS.state || {}, redraw = () => llDraw();
   if (LAYERS.for !== o.path) { LAYERS.for = o.path; LAYERS.info = null; LAYERS.edits = null; if (LAYERS.ed) LAYERS.ed.dispose(); LAYERS.ed = null; LAYERS.opened = null;
     const named = (LL.data ? LL.data.objects : []).slice(0, 8).map(x => ({ word: x.label, most: 1, new: false })); LAYERS.words = named.length ? named : [{ word: "", most: 1, new: false }];
     api("/api/layers/for?path=" + encodeURIComponent(o.path)).then(r => { if (r.folder && LAYERS.for === o.path) layersOpen(r.folder); else layersSuggest(o.path); }).catch(() => layersSuggest(o.path)); }
+  const filled = actJob("layers-clean"); if (filled && filled.status === "done") layersFilled(filled);
   const finished = actJob("layers"); if (finished && finished.status === "done" && finished.params.video === o.path && LAYERS.opened !== finished.id) { LAYERS.opened = finished.id; layersOpen(finished.outputs[0]); }
   const box = el("div", {});
   if (!st.ready) { put(box, el("div", { class: "note", style: "color:var(--warn)" }, st.why || "Not available on this machine.")); return box; }
@@ -80,7 +87,7 @@ function layersBody(o) { const st = LAYERS.state || {}, redraw = () => llDraw();
     el("div", { class: "note" }, st.licence || ""))));
   return box; }
 function layersFound(job) { const line = (job.log || "").split("\n").reverse().find(l => l.includes('"action": "layers"')); if (!line) return "";
-  try { const r = JSON.parse(line.slice(line.indexOf("{"))); return r.layers.map(l => `${l.word}: ${l.objects ? Math.round(l.cover * 1000) / 10 + "% of the picture" : "not found"}`).join(" · "); } catch { return ""; } }
+  try { const r = JSON.parse(line.slice(line.indexOf("{"))); return r.layers.map(l => `${l.word}: ${l.objects ? Math.round(l.cover * 1000) / 10 + "% of the picture" : l.same_as ? "the same thing as " + l.same_as + " on the first frame (say it another way, or tick and newcomers)" : "not found"}`).join(" · "); } catch { return ""; } }
 
 // ------------------------------------------------------------------------------------------------- the editor
 // a layer that has been moved or resized, and one whose colour has been changed
@@ -97,7 +104,7 @@ function layersEditor(o) { const info = LAYERS.info, e = LAYERS.edits;
   const ed = LAYERS.ed, st = LAYERS.state || {}, sel = ed.sel != null && info.layers[ed.sel] ? ed.sel : null, fold = LAYERS.fold || (LAYERS.fold = {});
   const folded = (key, title, open, ...kids) => el("details", { class: "ly-fold", ...((fold[key] ?? open) ? { open: true } : {}), ontoggle: ev => { fold[key] = ev.target.open; } }, el("summary", {}, title), ...kids);
   const rows = info.layers.map((L, i) => { const l = e.layers[i], found = L.start != null;
-    const say = [found ? null : "not found", l.show ? null : "hidden", lyMoved(l) ? "moved" : null, l.text && l.text.words ? "text" : null].filter(Boolean).join(" · ");
+    const say = [found ? null : L.same_as ? "same as " + L.same_as : "not found", l.show ? null : "hidden", lyMoved(l) ? "moved" : null, l.text && l.text.words ? "text" : null].filter(Boolean).join(" · ");
     return el("div", { class: "ly-row" + (sel === i ? " on" : "") + (l.show ? "" : " off") },
       el("button", { type: "button", class: "ly-name", "aria-pressed": sel === i ? "true" : "false", disabled: !found, onclick: () => layersPick(sel === i ? null : i) },
         el("span", { class: "ly-dot", style: "background:" + LY_COLOURS[i % 8] }), el("b", {}, L.word),
@@ -140,7 +147,8 @@ function layersEditor(o) { const info = LAYERS.info, e = LAYERS.edits;
     layersSizer("Letter size", s.size || 1, 0.4, 1.8, v => layersSign(j, { size: v })),
     el("label", { style: "margin-top:8px" }, "Letters"), lySwatches(s.color || "#111111", v => layersSign(j, { color: v }), null, "Colour of the letters"),
     el("label", {}, "Background"), lySwatches(s.fill || "#f2f0e8", v => layersSign(j, { fill: v }), null, "Colour of the sign")));
-  const gone = e.layers.some(l => l && (l.show === false || lyMoved(l)));
+  const away = e.layers.map((l, i) => l && (l.show === false || lyMoved(l)) ? i : -1).filter(i => i >= 0), gone = away.length > 0;
+  const rough = away.filter(i => !(info.drawn_layers || []).includes(i)), filling = (actJob("layers-clean") || {}).status, busy = filling === "queued" || filling === "running";
   return el("div", {}, el("div", { class: "ll-wrap" },
       el("div", {}, ed.view, el("div", { class: "ll-bar" }, ed.play, ed.scrub, ed.counter)),
       el("div", { class: "ly-side" }, el("label", {}, "In this shot"), el("div", { class: "ly-rows" }, ...rows),
@@ -152,7 +160,10 @@ function layersEditor(o) { const info = LAYERS.info, e = LAYERS.edits;
         folded("signs", "Signs · new words on a flat surface", !!e.signs.length, ...signs,
           el("div", { class: "note m-flat" }, "Click the four corners of a sign or a wall; the new sign follows it through the clip."),
           el("button", { class: "small", onclick: () => { ed.pinning = []; toast("Click the sign's four corners, clockwise from the top left, on this frame"); } }, "Add a sign")))),
-    gone ? el("div", { class: "note" }, "Where a hidden or moved thing was is filled in from the clip's other frames. That is quick, and rough behind a thing that hardly moves.") : null,
+    gone && rough.length ? el("div", { class: "row note ly-fill" }, el("span", {}, "Where a hidden or moved thing was is filled in roughly for now. For the real background, one frame is cleaned by the picture editor and carried through the clip: about a minute."),
+      el("button", { type: "button", class: "small fit", disabled: ACT.busy || busy, onclick: () => layersFill(rough) }, busy ? "Filling it in…" : "Fill it in properly")) : null,
+    gone && !rough.length ? el("div", { class: "note" }, "Where it was is filled in from a cleaned frame of the clip.") : null,
+    actShow("layers-clean", () => null),
     el("div", { class: "row ly-final", style: "margin-top:10px" }, el("label", { class: "ll-check" }, bind(LAYERS, "resolve", el("input", { type: "checkbox", style: "width:auto" })), "and a folder for DaVinci Resolve (ProRes 4444 layers with alpha, clean plate, depth pass)"),
       el("button", { class: "hot", disabled: ACT.busy, onclick: () => actQueue("layers-render", { bundle: info.folder, edits: LAYERS.edits, resolve: !!LAYERS.resolve, instant: !!LAYERS.instant }, "layers-render") }, "Render the final")),
     // a colour swatch at its full amount: the final draws the new colour again with the picture editor and Remake (layers.py, RECAST)
@@ -197,6 +208,7 @@ function layersHomography(q) { const dst = [[0, 0], [1, 0], [1, 1], [0, 1]], A =
 
 // layers_core.py's MATERIAL_L_WEIGHT, MATERIAL_NEAR, MATERIAL_FAR, PAINT_LIGHT and PAINT_TEXTURE, as GLSL numbers
 const LY_MAT = ["0.5", "7.0", "15.0", "0.55", "0.6"];
+const LY_PAINT_HUE = ["0.18", "0.35", 0.3];   // layers_core.PAINT_HUE
 const LY_VERT = `#version 300 es
 in vec2 p; out vec2 vUV; void main() { vUV = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5); gl_Position = vec4(p, 0.0, 1.0); }`;
 const LY_COMMON = `#version 300 es
@@ -208,7 +220,7 @@ vec3 tile(int k, vec2 uv) { vec2 cr = vec2(float(k % int(uGrid.x)), float(k / in
 `;
 const LY_COMPOSITE = LY_COMMON + `
 uniform sampler2D uText, uSign; uniform vec2 uSize; uniform int uL, uSigns;
-uniform vec4 uPaint[8], uMat[8]; uniform float uPaintTile[8],  uShow[8], uHue[8], uSat[8], uMain[8], uTextOn[8], uLight[8], uTextA[8], uSignA[4];
+uniform vec4 uPaint[8], uMat[8]; uniform float uPaintHue[8], uPaintTile[8],  uShow[8], uHue[8], uSat[8], uMain[8], uTextOn[8], uLight[8], uTextA[8], uSignA[4];
 uniform vec4 uFollow[8], uPlace[8], uMove[8]; uniform vec2 uCentre[8]; uniform float uAmount[8]; uniform mat3 uSignH[4];
 vec3 rgb2hsv(vec3 c) { float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), d = mx - mn, h = 0.0;
   if (d > 1e-6) { if (mx == c.r) h = mod((c.g - c.b) / d, 6.0); else if (mx == c.g) h = (c.b - c.r) / d + 2.0; else h = (c.r - c.g) / d + 4.0; h *= 60.0; }
@@ -231,11 +243,13 @@ float grown(int k, vec2 uv) { vec2 g = vec2(${LY_GROW}, ${LY_GROW} * uSize.x / u
 // its amount says) and its text
 vec3 styled(int i, vec3 c, float a, vec2 uv) { vec2 px = uv * uSize; float amt = uAmount[i];
   if (uPaint[i].a > 0.5 && uMat[i].a > 0.5) { vec3 v = lab(c), w = lab(uPaint[i].rgb), m = uMat[i].xyz;
-    float d = length(vec3((v.x - m.x) * ${LY_MAT[0]}, v.y - m.y, v.z - m.z)), on = 1.0 - smoothstep(${LY_MAT[1]}, ${LY_MAT[2]}, d);
+    float d = length(vec3((v.x - m.x) * ${LY_MAT[0]}, v.y - m.y, v.z - m.z)), on = 1.0 - smoothstep(${LY_MAT[1]}, ${LY_MAT[2]}, d), own = on;
+    if (uPaintHue[i] >= 0.0) { vec3 h = rgb2hsv(c); float dh = abs(h.x - uPaintHue[i]); dh = min(dh, 360.0 - dh);   // its own colour in another light (layers_core.PAINT_HUE)
+      on = max(on, (1.0 - smoothstep(${LY_TOL * 0.5}.0, ${LY_TOL}.0, dh)) * smoothstep(${LY_PAINT_HUE[0]}, ${LY_PAINT_HUE[1]}, h.y)); }
     float L = clamp(v.x + (w.x - m.x) * ${LY_MAT[3]}, 0.0, 100.0), dye = smoothstep(2.0, 16.0, L) * (1.0 - smoothstep(90.0, 99.0, L));
     dye *= clamp(L / max(w.x, 1.0), 0.3, 1.0);
     float pa = uPaintTile[i] >= 0.0 ? tile(int(uPaintTile[i]), uv).r : a;  // a person: without hair, face and hands
-    c = mix(c, rgbOfLab(vec3(L, w.yz * dye + (v.yz - m.yz) * ${LY_MAT[4]})), pa * on * amt); }
+    c = mix(c, rgbOfLab(vec3(L, w.yz * dye + (v.yz - m.yz) * ${LY_MAT[4]} * own)), pa * on * amt); }
   else if (uPaint[i].a > 0.5) { float r = dot(c, vec3(0.299, 0.587, 0.114)) / max(uLight[i], 0.05);
     c = mix(c, clamp(uPaint[i].rgb * clamp(r, 0.0, 1.6), 0.0, 1.0), a * (1.0 - smoothstep(2.2, 3.5, r)) * amt); }
   if (uHue[i] != 0.0 || uSat[i] != 1.0) { vec3 hsv = rgb2hsv(c); float w = a * amt;
@@ -368,6 +382,7 @@ function layersGL(info, edits) {
     gl.uniform4fv(loc(P1, "uPlace"), v4(l => l.text ? [l.text.x, l.text.y, l.text.w, l.text.h] : [0, 0, 1, 1]));
     gl.uniform4fv(loc(P1, "uPaint"), v4(l => l.paint ? [...lyRGB(l.paint), 1] : [0, 0, 0, 0]));
     gl.uniform1fv(loc(P1, "uPaintTile"), arr((l, I) => I.paint_tile ?? -1));
+    gl.uniform1fv(loc(P1, "uPaintHue"), arr((l, I) => I.paint_tile == null && (I.hue_share || 0) >= LY_PAINT_HUE[2] && I.hue != null ? I.hue : -1));
     gl.uniform4fv(loc(P1, "uMat"), v4((l, I) => I.material ? [I.material[0], I.material[1], I.material[2], 1] : [0, 0, 0, 0]));
     const S = Math.min(4, edits.signs.length), hs = new Float32Array(36), sa = new Float32Array(4);
     for (let j = 0; j < S; j++) { const q = edits.signs[j].corners[f], h = layersHomography(q); hs.set([h[0], h[3], h[6], h[1], h[4], h[7], h[2], h[5], h[8]], j * 9); sa[j] = edits.signs[j].opacity ?? 1; }

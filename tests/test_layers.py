@@ -309,6 +309,116 @@ def test_the_quick_plate_never_takes_what_passes_in_front_of_a_thing_that_stands
     assert plate[2, 14:26, 44:50, 0].max() < 170                # where the mug stood: the wall from its edges, no red of the ball
 
 
+def room(frames=6, shift=0):
+    """A wall with a pattern, a table, and a mug that never moves; with `shift` the camera pans that many points a frame."""
+    rng = np.random.default_rng(3)
+    wide = np.full((96, 220, 3), 200, np.uint8)
+    wide[:48] = (rng.integers(0, 2, (12, 55, 1)).repeat(4, 0).repeat(4, 1) * 60 + 150).astype(np.uint8)   # the wall's pattern
+    wide[48:] = (120, 80, 40)
+    wide[48:, ::8] = (96, 62, 30)                                                                         # the table's boards
+    clean = np.stack([wide[:, 40 + t * shift:40 + t * shift + 128] for t in range(frames)])
+    clip, mug = clean.copy(), np.zeros((frames, 96, 128), np.uint8)
+    for t in range(frames):
+        x = 56 - t * shift                                # the mug stands on the table: it pans with the room
+        clip[t, 36:64, x:x + 16] = (20, 40, 200)
+        mug[t, 36:64, x:x + 16] = 255
+    return clean, clip, mug
+
+
+def test_a_clean_picture_of_one_frame_fills_the_place_on_every_frame():
+    pytest.importorskip("cv2")
+    clean, clip, mug = room()
+    quick = core.quick_plate(clip, mug, mattes=[mug])
+    plate = core.drawn_plate(clip, quick, [mug], [0], clean[2], 2)
+    where = (slice(None), slice(36, 64), slice(56, 72))
+    assert np.abs(plate[where].astype(int) - clean[where]).mean() < 2          # the wall's pattern and the table's edge, behind the mug
+    assert np.abs(quick[where].astype(int) - clean[where]).mean() > 8          # the fill from the edges had neither
+    away = np.ones((96, 128), bool)
+    away[28:72, 48:80] = False
+    assert (plate[:, away] == quick[:, away]).all()                             # and nothing else of the plate is touched
+
+
+def test_the_clean_picture_follows_a_camera_that_pans():
+    pytest.importorskip("cv2")
+    clean, clip, mug = room(shift=3)
+    quick = core.quick_plate(clip, mug, mattes=[mug])
+    plate = core.drawn_plate(clip, quick, [mug], [0], clean[0], 0)
+    for t in (0, 3, 5):
+        x = 56 - t * 3
+        assert np.abs(plate[t, 38:62, x + 2:x + 14].astype(int) - clean[t, 38:62, x + 2:x + 14]).mean() < 14, t
+
+
+def test_a_clean_picture_takes_each_frame_s_light_and_never_leaves_a_passer_by_standing():
+    pytest.importorskip("cv2")
+    clean, clip, mug = room()
+    clip[4] = (clip[4] * 0.7).astype(np.uint8)                                  # the light drops on one frame
+    fly = np.zeros_like(mug)
+    for t in range(len(clip)):                                                  # another layer crosses in front of the mug
+        clip[t, 44:50, 40 + 8 * t:46 + 8 * t] = (40, 200, 40)
+        fly[t, 44:50, 40 + 8 * t:46 + 8 * t] = 255
+        mug[t, 44:50, 40 + 8 * t:46 + 8 * t] = 0
+    picture = clip[2].copy()                                                    # the editor took the mug out, and left the fly
+    gone = np.zeros((96, 128), bool)
+    gone[36:64, 56:72] = True
+    gone[44:50, 56:62] = False
+    picture[gone] = clean[2][gone]
+    quick = core.quick_plate(clip, np.maximum(mug, fly), mattes=[mug, fly])
+    plate = core.drawn_plate(clip, quick, [mug, fly], [0], picture, 2)
+    assert np.abs(plate[4, 56:62, 58:70].astype(int) - clean[4, 56:62, 58:70] * 0.7).mean() < 6   # below where the fly was
+    assert not ((plate[..., 1].astype(int) - plate[..., 0] > 60) & (plate[..., 1] > 120)).any()   # no green of the fly in the plate
+    table = np.zeros_like(mug)                                                  # a layer that stands still under the mug is the picture's own
+    table[:, 48:] = 255
+    table[:, 48:64, 56:72] = 0
+    plate = core.drawn_plate(clip[:, :, :], core.quick_plate(clip, np.maximum(mug, table), mattes=[mug, table]), [mug, table], [0], clean[0], 0)
+    assert np.abs(plate[0, 52:62, 58:70].astype(int) - clean[0, 52:62, 58:70]).mean() < 3
+
+
+def test_a_picture_the_editor_changed_all_over_is_refused():
+    pytest.importorskip("cv2")
+    clean, clip, mug = room()
+    quick = core.quick_plate(clip, mug, mattes=[mug])
+    with pytest.raises(ValueError, match="changed the rest"):
+        core.drawn_plate(clip, quick, [mug], [0], 255 - clean[2], 2)
+
+
+def test_two_words_that_found_one_thing_are_one_layer():
+    apple, table = np.zeros((4, 20, 30), np.uint8), np.zeros((4, 20, 30), np.uint8)
+    apple[:, 4:10, 4:10] = 255
+    table[:, 10:, :] = 255
+    ball = apple.copy()
+    ball[:, 4:5, 4:10] = 0                                                       # nearly the apple's every point
+    assert core.same_things([apple, table, ball, np.zeros_like(apple)]) == {2: 0}
+    assert core.same_things([apple, table]) == {}
+
+
+def test_the_clean_picture_is_made_from_the_frame_where_the_thing_hides_the_least():
+    ball = np.zeros((5, 20, 30), np.uint8)
+    for t, wide in enumerate((0, 2, 6, 6, 6)):                                  # a ball that rolls into the picture
+        ball[t, 8:14, :wide] = 255
+    other = np.full((5, 20, 30), 255, np.uint8)
+    assert core.fill_frame([other, ball], [1]) == (0, 0.0)
+    at, share = core.fill_frame([other, ball], [0, 1])
+    assert share == 1.0 and 0 <= at < 5
+
+
+def test_filling_in_behind_a_thing_takes_one_frame_and_no_remover(tmp_path):
+    s = stand_in(tmp_path, lora=False, relay=False)
+    folder = bundle(s.home)
+    ask = {"bundle": "renders/job1-layers", "layers": [1, 0], "method": "picture"}
+    command, _, outputs = s.build("layers-clean", {**ask, "step": "frame"}, "c1")
+    assert command[2] == "fill-frame" and arg(command, "--layers") == "0,1" and outputs == [str(folder / "fill-frame.png")]
+    (s.home / "uploads/clean.png").write_bytes(b"png")
+    command, _, outputs = s.build("layers-clean", {**ask, "picture": "uploads/clean.png"}, "c1")
+    assert command[2] == "fill" and arg(command, "--picture") == str((s.home / "uploads/clean.png").resolve()) and outputs[1].endswith("layers.json")
+    assert "--picture" not in s.build("layers-clean", ask, "c1")[0]             # a frame that shows the place empty needs no editor
+    with pytest.raises(HTTPException):
+        s.build("layers-clean", {**ask, "picture": "../outside.png"}, "c1")
+    assert s.title("layers-clean", ask) == "Layer Lab: filled in behind what was moved"
+    assert s.guess("layers-clean", ask) < s.guess("layers-clean", {"bundle": "renders/job1-layers", "layers": [0]})
+    assert layers.fill_words(["blue mug"]).startswith("Remove the blue mug from the picture. Where it was,")
+    assert "the blue mug, the ball and the apple" in layers.fill_words(["blue mug", "ball", " apple "])
+
+
 def test_the_final_does_the_shaders_arithmetic():
     torch = pytest.importorskip("torch")
     info = {"size": [8, 4], "frames": 1, "hues": [0.0], "focus": 0.5,
@@ -387,6 +497,23 @@ def test_paint_colours_a_white_grey_or_black_thing_that_hue_cannot(value):
 def test_paint_keeps_the_layer_s_shade():
     dark, bright = _painted(0.25, "#d92020"), _painted(0.5, "#d92020")
     assert dark[0] < bright[0] * 0.6
+
+
+def test_a_swatch_follows_a_thing_s_own_colour_into_its_reflections_and_never_on_a_person():
+    torch = pytest.importorskip("torch")
+    mug = torch.tensor([0.05, 0.08, 0.16]).reshape(3, 1, 1).repeat(1, 4, 4)       # a dark blue mug ...
+    mug[:, 0, 0] = torch.tensor([0.15, 0.35, 0.85])                               # ... with one bright blue reflection
+    material = [float(v) for v in core.torch_lab(torch, mug[:, 2:3, 2:3])[:, 0, 0]]
+    red = torch.tensor([0.85, 0.1, 0.1])
+    hue = float(core.rgb_to_hsv(torch, mug)[0][2, 2])
+    changed, weight = core.paint_material(torch, mug, red, material, hue)
+    assert float(weight[0, 0]) > 0.95 and float(changed[0, 0, 0]) > float(changed[2, 0, 0]) + 0.2   # the reflection is red too
+    assert float(core.paint_material(torch, mug, red, material)[1][0, 0]) < 0.05                    # as before without the hue
+    assert core.paint_hue({"hue": 210.0, "hue_share": 0.6}) == 210.0
+    assert core.paint_hue({"hue": 210.0, "hue_share": 0.6, "paint_tile": 5}) is None                # a person's other clothes stay
+    assert core.paint_hue({"hue": 210.0, "hue_share": 0.1}) is None
+    js = (ROOT / "app/static/layers.js").read_text()
+    assert f'const LY_PAINT_HUE = ["{core.PAINT_HUE[0]}", "{core.PAINT_HUE[1]}", {core.PAINT_HUE[2]}];' in js
 
 
 def test_a_paint_that_is_not_a_colour_changes_nothing():
