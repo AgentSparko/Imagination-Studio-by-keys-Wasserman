@@ -373,6 +373,57 @@ def test_a_clean_picture_takes_each_frame_s_light_and_never_leaves_a_passer_by_s
     assert np.abs(plate[0, 52:62, 58:70].astype(int) - clean[0, 52:62, 58:70]).mean() < 3
 
 
+def test_a_thing_s_shadow_is_found_from_the_clean_picture_and_goes_with_it(tmp_path):
+    pytest.importorskip("cv2")
+    torch = pytest.importorskip("torch")
+    clean, clip, mug = room()
+    for t in range(len(clip)):                                                  # the mug's shadow on the table, beside it
+        clip[t, 58:66, 72:86] = (clip[t, 58:66, 72:86] * 0.35).astype(np.uint8)
+    shadow = np.zeros((96, 128), bool)
+    shadow[58:66, 72:86] = True
+    assert (core.thrown(clip[2], clean[2], mug[2]) == shadow).mean() > 0.995     # found, joined to the mug
+    assert not core.thrown(clip[2], clip[2], mug[2]).any()                      # a frame against itself throws nothing
+    far = clip.copy()
+    far[:, 80:90, 110:120] = 0                                                  # a dark thing far off is no shadow of the mug
+    assert not core.thrown(far[2], clean[2], mug[2])[80:90, 110:120].any()
+    quick = core.quick_plate(clip, mug, mattes=[mug])
+    casts = {}
+    plate = core.drawn_plate(clip, quick, [mug], [0], clean[2], 2, casts)
+    assert list(casts) == [0] and casts[0].shape == mug.shape
+    for t in range(len(clip)):
+        assert casts[0][t][shadow].mean() > 250 and casts[0][t][:40].max() == 0, t   # on every frame, and only there
+        assert np.abs(plate[t, 59:65, 73:85].astype(int) - clean[t, 59:65, 73:85]).mean() < 6, t   # the table without it
+    # the final render: hidden, the mug and its shadow are gone; shown, both stay
+    info = {"size": [128, 96], "frames": len(clip), "layers": [{"word": "mug", "follow": [[1, 0, 0, 0]] * len(clip), "light": [0.5] * len(clip)}]}
+    to = lambda a: torch.from_numpy(a).permute(2, 0, 1).float() / 255          # noqa: E731
+    frame = lambda edits, c: core.Renderer(info, edits, "cpu").frame(                                          # noqa: E731
+        2, to(clip[2]), to(plate[2]), torch.from_numpy(mug[2]).float()[None] / 255, torch.zeros(96, 128), casts=c)
+    hidden = frame({"layers": [{"show": False}]}, {0: torch.from_numpy(casts[0][2]).float() / 255})
+    assert (hidden.permute(1, 2, 0)[59:65, 73:85] * 255 - torch.from_numpy(clean[2, 59:65, 73:85].astype(np.float32))).abs().mean() < 6
+    left = frame({"layers": [{"show": False}]}, None)                           # a bundle filled before shadows were found
+    assert (left.permute(1, 2, 0)[59:65, 73:85] * 255 - torch.from_numpy(clip[2, 59:65, 73:85].astype(np.float32))).abs().mean() < 1
+    shown = frame({"layers": [{"show": True}]}, {0: torch.from_numpy(casts[0][2]).float() / 255})
+    assert (shown.permute(1, 2, 0) * 255 - torch.from_numpy(clip[2].astype(np.float32))).abs().max() < 1
+    # and the preview's atlas carries it as one more tile
+    layout = core.write_atlas(tmp_path / "atlas.mp4", clip, np.zeros(mug.shape, np.float32), plate, [mug], None, [casts[0]])
+    assert layout["cast_tiles"] == {"0": 4} and layout["order"][-1] == "cast_0" and layout["paint_tiles"] == {}
+
+
+def test_a_shadow_is_left_alone_once_the_thing_has_walked_off_its_place():
+    pytest.importorskip("cv2")
+    clean, clip, mug = room()
+    clip, mug = clean.copy(), np.zeros_like(mug)
+    for t in range(len(clip)):                                                  # the thing walks: 14 points a frame, its shadow with it
+        x = 20 + 14 * t
+        clip[t, 36:64, x:x + 16] = (20, 40, 200)
+        mug[t, 36:64, x:x + 16] = 255
+        clip[t, 58:66, x + 16:x + 30] = (clean[t, 58:66, x + 16:x + 30] * 0.35).astype(np.uint8)
+    casts = {}
+    core.drawn_plate(clip, core.quick_plate(clip, mug, mattes=[mug]), [mug], [0], clean[2], 2, casts)
+    assert casts[0][2].max() == 255                                             # where the clean frame had it
+    assert casts[0][0].max() == 0 and casts[0][5].max() == 0                    # not where the thing no longer stands
+
+
 def test_a_picture_the_editor_changed_all_over_is_refused():
     pytest.importorskip("cv2")
     clean, clip, mug = room()

@@ -89,6 +89,14 @@ def test_a_long_video_and_its_parts_share_the_takes_folder(monkeypatch, tmp_path
     assert built[1]["image"] == (final.parent / "seg001_first.jpg").as_posix()
 
 
+def test_story_beats_are_shared_among_the_pieces_and_none_is_dropped():
+    assert [server.beat_of(["She walks."], i, 3) for i in range(3)] == ["She walks"] * 3                 # the last line holds
+    assert [server.beat_of(["She walks.", "She sits."], i, 2) for i in range(2)] == ["She walks", "She sits"]
+    three = ["She walks to the cairn.", "She puts a stone on it.", "She sits down."]
+    assert [server.beat_of(three, i, 2) for i in range(2)] == ["She walks to the cairn", "She puts a stone on it, then She sits down"]
+    assert [server.beat_of(list("abcde"), i, 2) for i in range(2)] == ["a, then b", "c, then d, then e"]
+
+
 @pytest.mark.parametrize("silent", [True, False])
 def test_a_silent_long_video_is_delivered_without_sound(monkeypatch, silent):
     job = {"id": "1109-200000-dddddd", "kind": "long", "title": "harbour", "status": "running", "log": "", "outputs": [],

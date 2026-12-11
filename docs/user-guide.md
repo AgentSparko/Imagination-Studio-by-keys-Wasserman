@@ -317,7 +317,8 @@ untrained use that worked in our one test (see [FastH3](engine-notes.md#fasth3-n
 The model makes at most 15 s at a time, so anything longer is a **chain**: each 15 s clip opens on the last frame
 of the one before, and the clips are joined into one file (the repeated frame at each join is dropped). Pick a
 length from 30 s to 30 min. **Story beats** are optional, one line per clip, saying what happens in that part;
-without them every clip gets the same prompt. Finished clips can be watched from the queue while the rest render.
+without them every clip gets the same prompt. With fewer lines than clips the last line holds for the rest; with
+more, the lines are shared among the clips in order. Finished clips can be watched from the queue while the rest render.
 
 - Checked: an 18 s chain of two clips (FastH3, 4 passes, 480p) in 183 s; the join is not visible in stills and the
   second clip followed its own beat. **Nothing longer has been rendered.** The times shown for long lengths are

@@ -2476,6 +2476,16 @@ def layers_fill(job: dict) -> bool:
     return True
 
 
+def beat_of(beats: list, index: int, pieces: int) -> str:
+    """What happens in piece `index` of a long video, from its story beats: one line a piece, the last line holding
+    for the pieces after it. With more lines than pieces the lines are shared out in order, so none is dropped (three
+    lines for a video of two pieces: the second piece gets the last two, one after the other)."""
+
+    if len(beats) <= pieces:
+        return beats[min(index, len(beats) - 1)].rstrip(".")
+    return ", then ".join(line.rstrip(".") for line in beats[index * len(beats) // pieces:(index + 1) * len(beats) // pieces])
+
+
 def long_take(job: dict) -> bool:
     """A video longer than one clip: render it piece by piece, each opening on the last frame of the one before, and join."""
 
@@ -2489,8 +2499,8 @@ def long_take(job: dict) -> bool:
     image, clips = params.get("image"), []
     for index, seconds in enumerate(pieces):
         prompt = params["prompt"]
-        if beats:  # one line per piece says what happens in it; the last line holds for the rest
-            beat = f"In this part of the video: {beats[min(index, len(beats) - 1)].rstrip('.')}."
+        if beats:  # one line per piece says what happens in it
+            beat = f"In this part of the video: {beat_of(beats, index, len(pieces))}."
             prompt = prompt.replace("[Shot 1] ", f"[Shot 1] {beat} ", 1) if "[Shot 1] " in prompt else f"{beat} {prompt}"
         if index:
             still = folder / f"seg{index:03d}_first.jpg"

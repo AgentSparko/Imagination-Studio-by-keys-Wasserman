@@ -220,7 +220,7 @@ vec3 tile(int k, vec2 uv) { vec2 cr = vec2(float(k % int(uGrid.x)), float(k / in
 `;
 const LY_COMPOSITE = LY_COMMON + `
 uniform sampler2D uText, uSign; uniform vec2 uSize; uniform int uL, uSigns;
-uniform vec4 uPaint[8], uMat[8]; uniform float uPaintHue[8], uPaintTile[8],  uShow[8], uHue[8], uSat[8], uMain[8], uTextOn[8], uLight[8], uTextA[8], uSignA[4];
+uniform vec4 uPaint[8], uMat[8]; uniform float uPaintHue[8], uPaintTile[8], uCastTile[8],  uShow[8], uHue[8], uSat[8], uMain[8], uTextOn[8], uLight[8], uTextA[8], uSignA[4];
 uniform vec4 uFollow[8], uPlace[8], uMove[8]; uniform vec2 uCentre[8]; uniform float uAmount[8]; uniform mat3 uSignH[4];
 vec3 rgb2hsv(vec3 c) { float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)), d = mx - mn, h = 0.0;
   if (d > 1e-6) { if (mx == c.r) h = mod((c.g - c.b) / d, 6.0); else if (mx == c.g) h = (c.b - c.r) / d + 2.0; else h = (c.r - c.g) / d + 4.0; h *= 60.0; }
@@ -265,7 +265,9 @@ void main() {
   // what stays where it is, the shown layers that have not been moved, is never taken away with another layer
   for (int i = 0; i < 8; i++) { if (i >= uL) break; if (uShow[i] > 0.5 && uMove[i].w < 0.5) keep = max(keep, tile(3 + i, vUV).r); }
   // taken out: the hidden layers, and the moved ones from where they were
-  for (int i = 0; i < 8; i++) { if (i >= uL) break; if (uShow[i] < 0.5 || uMove[i].w > 0.5) c = mix(c, plate, grown(3 + i, vUV) * (1.0 - keep)); }
+  // and what each of those threw on the scene, its shadow, whatever that lay on
+  for (int i = 0; i < 8; i++) { if (i >= uL) break; if (uShow[i] < 0.5 || uMove[i].w > 0.5) { c = mix(c, plate, grown(3 + i, vUV) * (1.0 - keep));
+    if (uCastTile[i] >= 0.0) c = mix(c, plate, tile(int(uCastTile[i]), vUV).r); } }
   // each shown layer's edits where it is; a moved one is drawn where it was put, at its new size
   for (int i = 0; i < 8; i++) { if (i >= uL) break; if (uShow[i] < 0.5) continue;
     if (uMove[i].w < 0.5) { c = styled(i, c, tile(3 + i, vUV).r, vUV); continue; }
@@ -382,6 +384,7 @@ function layersGL(info, edits) {
     gl.uniform4fv(loc(P1, "uPlace"), v4(l => l.text ? [l.text.x, l.text.y, l.text.w, l.text.h] : [0, 0, 1, 1]));
     gl.uniform4fv(loc(P1, "uPaint"), v4(l => l.paint ? [...lyRGB(l.paint), 1] : [0, 0, 0, 0]));
     gl.uniform1fv(loc(P1, "uPaintTile"), arr((l, I) => I.paint_tile ?? -1));
+    gl.uniform1fv(loc(P1, "uCastTile"), arr((l, I) => I.cast_tile ?? -1));
     gl.uniform1fv(loc(P1, "uPaintHue"), arr((l, I) => I.paint_tile == null && (I.hue_share || 0) >= LY_PAINT_HUE[2] && I.hue != null ? I.hue : -1));
     gl.uniform4fv(loc(P1, "uMat"), v4((l, I) => I.material ? [I.material[0], I.material[1], I.material[2], 1] : [0, 0, 0, 0]));
     const S = Math.min(4, edits.signs.length), hs = new Float32Array(36), sa = new Float32Array(4);

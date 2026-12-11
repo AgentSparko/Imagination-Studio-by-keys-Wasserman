@@ -214,6 +214,26 @@ def load_bundle(bundle: Path) -> tuple[dict, np.ndarray, list, np.ndarray]:
     return info, source, mattes, near
 
 
+def load_casts(bundle: Path, info: dict) -> list:
+    """What each layer throws on the scene (its shadow, found when the place behind it was filled in), None for a
+    layer without one."""
+    W, H = info["size"]
+    return [core.read_video(bundle / f"cast_{i}.mkv", W, H, "gray")[:info["frames"]] if (bundle / f"cast_{i}.mkv").is_file() else None
+            for i in range(len(info["layers"]))]
+
+
+def bundle_atlas(bundle: Path, info: dict, source, near, plate, mattes) -> None:
+    """The bundle's preview written again with this plate, and each layer told which tile holds what it throws."""
+    layout = core.write_atlas(bundle / "atlas.mp4", source, near, plate, mattes, load_paints(bundle, info), load_casts(bundle, info))
+    for i, layer in enumerate(info["layers"]):
+        tile = layout["cast_tiles"].get(str(i))
+        if tile is None:
+            layer.pop("cast_tile", None)
+        else:
+            layer["cast_tile"] = tile
+    info["atlas"] = {"file": "atlas.mp4", **layout}
+
+
 def load_paints(bundle: Path, info: dict) -> list:
     """Each layer's paint matte (a person without hair, face and hands), None for a layer without one."""
     W, H = info["size"]
@@ -265,8 +285,7 @@ def clean(args) -> None:
     info["plates"]["rebuilt"] = "plate_rebuilt.mkv"
     info["rebuilt_layers"] = chosen
     info["plate"] = "rebuilt"
-    layout = core.write_atlas(bundle / "atlas.mp4", source, near, plate, mattes, load_paints(bundle, info))
-    info["atlas"] = {"file": "atlas.mp4", **layout}
+    bundle_atlas(bundle, info, source, near, plate, mattes)
     info.setdefault("timing", {})["clean_s"] = round(time.time() - started, 2)
     (bundle / "layers.json").write_text(json.dumps(info))
     say(json.dumps({"outputs": [str(bundle / "atlas.mp4"), str(bundle / "layers.json")], "action": "layers-clean", "layers": chosen,
@@ -324,16 +343,22 @@ def fill(args) -> None:
         picture = cv2.cvtColor(read, cv2.COLOR_BGR2RGB)
     name = info["plates"].get(info.get("plate", "quick")) or info["plates"]["quick"]
     base = core.read_video(bundle / name, W, H)[:info["frames"]]
+    casts = {}
     try:
-        plate = core.drawn_plate(source, base, mattes, chosen, picture, at)
+        plate = core.drawn_plate(source, base, mattes, chosen, picture, at, casts)
     except ValueError as error:
         sys.exit(str(error))
+    for i in chosen:  # what each throws on the scene: its shadow goes when it goes
+        if i in casts and casts[i].any():
+            core.write_video(casts[i], bundle / f"cast_{i}.mkv", W, H, "gray")
+            say(f"{info['layers'][i].get('word') or 'layer ' + str(i + 1)}: its shadow goes with it")
+        else:
+            (bundle / f"cast_{i}.mkv").unlink(missing_ok=True)
     core.write_video(plate, bundle / "plate_drawn.mkv", W, H)
     info["plates"]["drawn"] = "plate_drawn.mkv"
     info["drawn_layers"] = sorted(set(info.get("drawn_layers") or []) | set(chosen))
     info["plate"] = "drawn"
-    layout = core.write_atlas(bundle / "atlas.mp4", source, near, plate, mattes, load_paints(bundle, info))
-    info["atlas"] = {"file": "atlas.mp4", **layout}
+    bundle_atlas(bundle, info, source, near, plate, mattes)
     info.setdefault("timing", {})["fill_s"] = round(time.time() - started, 2)
     (bundle / "layers.json").write_text(json.dumps(info))
     say(json.dumps({"outputs": [str(bundle / "atlas.mp4"), str(bundle / "layers.json")], "action": "layers-fill", "layers": chosen,
@@ -348,6 +373,7 @@ def render(args) -> None:
     edits = json.loads(Path(args.edits).read_text())
     info, source, mattes, near = load_bundle(bundle)
     paints = load_paints(bundle, info)
+    casts = load_casts(bundle, info)
     W, H = info["size"]
     name = info["plates"].get(edits.get("plate") or info.get("plate", "quick")) or info["plates"]["quick"]
     plate = core.read_video(bundle / name, W, H)[:info["frames"]]
@@ -366,11 +392,12 @@ def render(args) -> None:
         mt = torch.stack([to(m[i]).float() / 255 for m in mattes]) if mattes else torch.zeros((0, H, W), device=device)
         nr = to(near[i])
         pt = {k: to(m[i]).float() / 255 for k, m in enumerate(paints) if m is not None}
+        ct = {k: to(m[i]).float() / 255 for k, m in enumerate(casts) if m is not None}
         if pack:
-            out, colour, alpha = renderer.frame(i, src, pl, mt, nr, overlay=True, paints=pt)
+            out, colour, alpha = renderer.frame(i, src, pl, mt, nr, overlay=True, paints=pt, casts=ct)
             overlays[i] = (torch.cat([colour, alpha[None]]).permute(1, 2, 0) * 255 + 0.5).clamp(0, 255).byte().cpu().numpy()
         else:
-            out = renderer.frame(i, src, pl, mt, nr, paints=pt)
+            out = renderer.frame(i, src, pl, mt, nr, paints=pt, casts=ct)
         final[i] = (out.permute(1, 2, 0) * 255 + 0.5).clamp(0, 255).byte().cpu().numpy()
         if i % 24 == 0:
             say(f"step {i + 1}/{len(source)}")

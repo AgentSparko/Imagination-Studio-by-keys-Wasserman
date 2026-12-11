@@ -95,6 +95,11 @@ PERSON = re.compile(r"\b(man|men|woman|women|person|people|guy|guys|girl|girls|b
 PROTECT_WORDS = ("hair", "face", "neck", "hand")
 MATERIAL_NEAR, MATERIAL_FAR = 7.0, 15.0
 PAINT_LIGHT = 0.55                    # how far the material's lightness moves to the swatch's (shade and texture stay)
+JOIN_ODD = 24.0                 # levels of 255: a point round a filled place that differs more from the clean picture than
+                                # this (and than three times what is usual round the place) is no tone to carry into it
+CAST_REACH = 0.6                # of a thing's longer side: how far from it its shadow or reflection is looked for
+CAST_MOST = 1.5                 # times the thing's own size: more than that is no shadow, the editor changed the picture
+CAST_STAYS = 0.6                # a thing covers this much of its own place on a frame (IoU): its shadow is still there too
 PAINT_HUE = (0.18, 0.35, 0.3)         # a thing's own colour in another light (a glossy mug's bright reflections, a car's sky side) is
                                       # its material too: points of the layer's main hue, from this saturation, fully from the next; for a
                                       # layer at least this share of one hue, and never a person (a blue shirt under a blue suit stays)
@@ -378,13 +383,80 @@ def settle(still: np.ndarray, moving: np.ndarray, open_: np.ndarray | None = Non
     return warp
 
 
-def drawn_plate(source: np.ndarray, plate: np.ndarray, mattes: list, chosen: list, picture: np.ndarray, at: int) -> np.ndarray:
+def membrane(values: np.ndarray, unknown: np.ndarray) -> np.ndarray:
+    """`values` ([h, w, c], float) with its `unknown` points filled by the smooth surface through the known ones round
+    them (Laplace's equation, worked out coarse first): each part of the edge counts for what is near it, where a fill
+    marched in from the edge would draw one dark stretch of it across the whole place as a wedge."""
+
+    import cv2
+
+    h, w = unknown.shape
+    out = values.astype(np.float32).copy()
+    if not unknown.any():
+        return out
+    coarse = min(h, w) > 24
+    if coarse:
+        known = (~unknown).astype(np.float32)
+        size = ((w + 1) // 2, (h + 1) // 2)
+        share = cv2.resize(known, size, interpolation=cv2.INTER_AREA)
+        small = cv2.resize(out * known[..., None], size, interpolation=cv2.INTER_AREA)
+        small = small.reshape(size[1], size[0], -1) / np.maximum(share, 1e-3)[..., None]
+        guess = cv2.resize(membrane(small, share < 0.999), (w, h), interpolation=cv2.INTER_LINEAR).reshape(h, w, -1)
+        out[unknown] = guess[unknown]
+    else:
+        out[unknown] = out[~unknown].mean(0) if (~unknown).any() else 0.0
+    for _ in range(60 if coarse else 400):
+        p = np.pad(out, ((1, 1), (1, 1), (0, 0)), mode="edge")
+        out[unknown] = ((p[:-2, 1:-1] + p[2:, 1:-1] + p[1:-1, :-2] + p[1:-1, 2:]) / 4)[unknown]
+    return out
+
+
+def thrown(frame: np.ndarray, clean: np.ndarray, matte: np.ndarray, never: np.ndarray | None = None) -> np.ndarray:
+    """What a thing throws on the scene on one frame, its shadow or its reflection in a table: where the frame differs
+    from the clean picture (the same frame with the thing taken out) far more than the two differ round the thing,
+    joined to the thing and within reach of it. Bool [H, W]; never the thing itself, nor what is in `never`. Nothing
+    when it comes to more than a shadow could be (the editor changed the picture there)."""
+
+    import cv2
+
+    none = np.zeros(matte.shape, bool)
+    m = matte > 64
+    if not m.any():
+        return none
+    place = cv2.dilate(m.astype(np.uint8), np.ones((9, 9), np.uint8)) > 0
+    ys, xs = np.nonzero(m)
+    r = max(8, int(CAST_REACH * max(ys.max() - ys.min() + 1, xs.max() - xs.min() + 1)))
+    reach = cv2.dilate(m.astype(np.uint8), np.ones((2 * r + 1, 2 * r + 1), np.uint8)) > 0
+    ring = reach & ~place
+    if never is not None:
+        ring &= ~never
+    if ring.sum() < 50:
+        return none
+    tone = cv2.blur(frame.astype(np.float32), (5, 5)).mean(-1) - cv2.blur(clean.astype(np.float32), (5, 5)).mean(-1)
+    middle = float(np.median(tone[ring]))
+    spread = float(np.median(np.abs(tone[ring] - middle))) * 1.4826
+    odd = (np.abs(tone - middle) > max(JOIN_ODD, 3 * spread)) & ring
+    odd = cv2.morphologyEx(odd.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)) > 0
+    _, label = cv2.connectedComponents((odd | place).astype(np.uint8), connectivity=8)
+    cast = np.isin(label, np.unique(label[m])) & ~place
+    if cast.sum() > CAST_MOST * m.sum():
+        return none
+    return cast
+
+
+def drawn_plate(source: np.ndarray, plate: np.ndarray, mattes: list, chosen: list, picture: np.ndarray, at: int,
+                casts: dict | None = None) -> np.ndarray:
     """The plate with the chosen layers' places filled from one clean picture: frame `at` of the clip with those layers
     taken out (the picture editor's, or the frame itself where it shows the place empty). The picture is laid over
-    its frame, then follows the camera through the clip (shift, zoom and roll, measured on what is no layer), takes
-    each frame's light from round the place, and is put only where the chosen layers are on that frame. Another
-    layer that stands still in the clean picture belongs to it (the table under a mug, a man someone walks past);
-    one that moves would be left standing where that frame had it, so the plate given keeps its own fill there."""
+    its frame and joined to it at the place's edge, then follows the camera through the clip (shift, zoom and roll,
+    measured on what is no layer), takes each frame's light from round the place, and is put only where the chosen
+    layers are on that frame. Another layer that stands still in the clean picture belongs to it (the table under a
+    mug, a man someone walks past); one that moves would be left standing where that frame had it, so the plate
+    given keeps its own fill there.
+
+    What a chosen layer throws on the scene (`thrown`: the shadow under a mug, which the editor took out with it) is
+    filled too, on the frames where the layer still stands in its place, and given back in `casts` when a dict is
+    passed: {layer: uint8 [N, H, W]}, the matte that takes the shadow away with the layer."""
 
     import cv2
 
@@ -416,6 +488,35 @@ def drawn_plate(source: np.ndarray, plate: np.ndarray, mattes: list, chosen: lis
         if float(np.median(kept)) < 0.5:
             there &= ~cover(m[at])
             moving = np.maximum(moving, m)
+    # the clean picture is the clip's own frame, with the editor's work only where the things were, and that made to
+    # meet the frame round it: how the two differ at the place's edge is carried smoothly across the place
+    # (membrane), so a table the editor drew a shade paler joins the table that is there. Where they differ far more
+    # than they do round the rest of the place, the editor took something else out as well (the thing's shadow, its
+    # reflection in the table): that is no tone to carry in, and it would darken the whole place
+    place = cv2.dilate((union[at] > 64).astype(np.uint8), np.ones((17, 17), np.uint8)) > 0
+    shadows = {}
+    for i in chosen:
+        shadow = thrown(source[at], clean, mattes[i][at], cover(moving[at]) | (union[at] > 64))
+        if shadow.any():
+            shadows[i] = shadow
+            place |= cv2.dilate(shadow.astype(np.uint8), np.ones((21, 21), np.uint8)) > 0
+            if casts is not None:
+                casts[i] = np.zeros((N, H, W), np.uint8)
+    if place.any():
+        ys, xs = np.nonzero(place)
+        y0, y1, x0, x1 = max(0, ys.min() - 24), min(H, ys.max() + 25), max(0, xs.min() - 24), min(W, xs.max() + 25)
+        differ = source[at][y0:y1, x0:x1].astype(np.float32) - clean[y0:y1, x0:x1]
+        unknown = (place | cover(moving[at]))[y0:y1, x0:x1]
+        if (~unknown).sum() >= 50:
+            tone = differ.mean(-1)
+            middle = float(np.median(tone[~unknown]))
+            spread = float(np.median(np.abs(tone[~unknown] - middle))) * 1.4826
+            unknown = unknown | (np.abs(tone - middle) > max(JOIN_ODD, 3 * spread))
+        joined = (clean[y0:y1, x0:x1] + membrane(differ, unknown)).clip(0, 255).astype(np.uint8)
+        clean = source[at].copy()
+        clean[y0:y1, x0:x1][place[y0:y1, x0:x1]] = joined[place[y0:y1, x0:x1]]
+    else:
+        clean = source[at].copy()
     out = plate.copy()
     order = list(range(at, N)) + list(range(at - 1, -1, -1))
     path, last = {}, np.eye(2, 3, dtype=np.float32)
@@ -424,33 +525,33 @@ def drawn_plate(source: np.ndarray, plate: np.ndarray, mattes: list, chosen: lis
             last = path.get(at, np.eye(2, 3, dtype=np.float32))
         last = path[t] = settle(source[t], source[at], ~cover(every[at]), last) if t != at else np.eye(2, 3, dtype=np.float32)
         hole = cover(union[t])
+        fixed = not np.abs(last - np.eye(2, 3)).max()
+        carry = lambda a: a if fixed else cv2.warpAffine(a.astype(np.uint8), last, (W, H), flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP) > 0  # noqa: E731
+        for i, shadow in shadows.items():   # its shadow, while the thing still stands where the clean frame had it
+            was, now = carry(mattes[i][at] > 64), mattes[i][t] > 64
+            if (was & now).sum() < CAST_STAYS * max(1, (was | now).sum()):
+                continue
+            lies = carry(shadow) & ~cover(moving[t]) & ~now
+            # up to the thing itself: its rim was no place to look for a shadow, and would be left as a dark line
+            lies |= (cv2.dilate(lies.astype(np.uint8), np.ones((11, 11), np.uint8)) > 0) & cover(mattes[i][t]) & ~now & ~cover(moving[t])
+            hole |= cv2.dilate(lies.astype(np.uint8), np.ones((13, 13), np.uint8)) > 0
+            if casts is not None:
+                soft = cv2.GaussianBlur(cv2.dilate(lies.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(np.float32), (7, 7), 0)
+                casts[i][t] = (soft * 255).round().astype(np.uint8)
         if not hole.any():
             continue
-        fixed = not np.abs(last - np.eye(2, 3)).max()
         back = clean if fixed else cv2.warpAffine(clean, last, (W, H), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
         use = there if fixed else cv2.warpAffine(there.astype(np.uint8), last, (W, H), flags=cv2.INTER_NEAREST | cv2.WARP_INVERSE_MAP) > 0
         ys, xs = np.nonzero(hole)
         y0, y1, x0, x1 = max(0, ys.min() - 40), min(H, ys.max() + 41), max(0, xs.min() - 40), min(W, xs.max() + 41)
         part = back[y0:y1, x0:x1].astype(np.float32)
         # this frame's light: what is round the place in the clip against the same points of the clean picture. The
-        # middle of the points' own ratios, so a ball that rolls past the place is not its light; then how that light
-        # varies round the place is carried into it, so the fill meets a shadow the thing left on the table
+        # middle of the points' own ratios, so a ball that rolls past the place is not its light
         gap = hole[y0:y1, x0:x1]
         ring = (cv2.dilate(gap.astype(np.uint8), np.ones((25, 25), np.uint8)) > 0) & ~gap & ~cover(moving[t])[y0:y1, x0:x1] & use[y0:y1, x0:x1]
         if ring.sum() >= 30:
-            seen = source[t][y0:y1, x0:x1].astype(np.float32)
-            each = (seen + 4) / (part + 4)
-            gain = np.clip(np.median(each[ring], 0), 0.6, 1.6)
-            part = part * gain
-            light = (luminance(seen[None])[0] * 255 + 4) / (luminance(part[None].clip(0, 255))[0] * 255 + 4)
-            tint = each.max(-1) / each.min(-1)                       # a point whose colour changed is another thing, not light
-            fair = ring & (light > 0.5) & (light < 2.0) & (tint < 1.5 * float(np.median(tint[ring])))
-            if fair.sum() >= 30:
-                ys2, xs2 = np.nonzero(gap)
-                sigma = max(6.0, 0.35 * min(ys2.max() - ys2.min() + 1, xs2.max() - xs2.min() + 1))
-                near_light = cv2.GaussianBlur(np.where(fair, light, 0).astype(np.float32), (0, 0), sigma)
-                weight = cv2.GaussianBlur(fair.astype(np.float32), (0, 0), sigma)
-                part = part * np.where(weight > 1e-3, near_light / np.maximum(weight, 1e-3), 1.0).clip(0.6, 1.5)[..., None]
+            gain = np.median((source[t][y0:y1, x0:x1][ring].astype(np.float32) + 4) / (part[ring] + 4), 0)
+            part = part * np.clip(gain, 0.6, 1.6)
         inside = gap & use[y0:y1, x0:x1]                    # soft towards the place's edge, and nothing past it
         a = (cv2.GaussianBlur(gap.astype(np.float32), (7, 7), 0) * inside)[..., None]
         out[t][y0:y1, x0:x1] = (out[t][y0:y1, x0:x1] * (1 - a) + part * a).round().clip(0, 255).astype(np.uint8)
@@ -472,17 +573,19 @@ def atlas_layout(count: int, width: int, height: int) -> dict:
 
 
 def write_atlas(path: Path, source: np.ndarray, near: np.ndarray, plate: np.ndarray, mattes: list[np.ndarray],
-                paints: list | None = None) -> dict:
+                paints: list | None = None, casts: list | None = None) -> dict:
     """The preview the browser plays: one video whose frames are tiles side by side, so every pass stays on the same
     frame: the clip, its nearness, the clean plate, one matte a layer, then the paint matte of each person layer
-    (``paints``, None for a layer without one; a layer's tile number is in layout["paint_tiles"])."""
+    (``paints``, None for a layer without one; a layer's tile number is in layout["paint_tiles"]), then what each
+    layer throws on the scene (``casts``, the same way; layout["cast_tiles"])."""
 
     extra = [(i, m) for i, m in enumerate(paints or []) if m is not None]
+    thrown_ = [(i, m) for i, m in enumerate(casts or []) if m is not None]
 
     import cv2
 
     N, H, W = source.shape[:3]
-    layout = atlas_layout(3 + len(mattes) + len(extra), W, H)
+    layout = atlas_layout(3 + len(mattes) + len(extra) + len(thrown_), W, H)
     tw, th = layout["tile"]
     cols = layout["cols"]
 
@@ -491,15 +594,17 @@ def write_atlas(path: Path, source: np.ndarray, near: np.ndarray, plate: np.ndar
             canvas = np.zeros((layout["size"][1], layout["size"][0], 3), np.uint8)
             tiles = [source[t], np.repeat((near[t].astype(np.float32) * 255).clip(0, 255).astype(np.uint8)[..., None], 3, -1), plate[t]]
             tiles += [np.repeat(m[t][..., None], 3, -1) for m in mattes]
-            tiles += [np.repeat(m[t][..., None], 3, -1) for _, m in extra]
+            tiles += [np.repeat(m[t][..., None], 3, -1) for _, m in extra + thrown_]
             for k, tile in enumerate(tiles):
                 r, c = divmod(k, cols)
                 canvas[r * th:(r + 1) * th, c * tw:(c + 1) * tw] = cv2.resize(tile, (tw, th), interpolation=cv2.INTER_AREA)
             yield canvas
 
     write_video(frames(), path, layout["size"][0], layout["size"][1], codec=H264_WEB)
-    layout["order"] = ["source", "near", "plate"] + [f"matte_{i}" for i in range(len(mattes))]+ [f"paint_{i}" for i, _ in extra]
+    layout["order"] = (["source", "near", "plate"] + [f"matte_{i}" for i in range(len(mattes))] + [f"paint_{i}" for i, _ in extra]
+                       + [f"cast_{i}" for i, _ in thrown_])
     layout["paint_tiles"] = {str(i): 3 + len(mattes) + k for k, (i, _) in enumerate(extra)}
+    layout["cast_tiles"] = {str(i): 3 + len(mattes) + len(extra) + k for k, (i, _) in enumerate(thrown_)}
     return layout
 
 
@@ -674,9 +779,11 @@ class Renderer:
         alpha = picture[3] * a * float(text.get("opacity", 1))
         return out * (1 - alpha) + picture[:3] * shade * alpha, (picture[:3] * shade, alpha)
 
-    def frame(self, t: int, source, plate, mattes, near, overlay: bool = False, paints: dict | None = None):
+    def frame(self, t: int, source, plate, mattes, near, overlay: bool = False, paints: dict | None = None,
+              casts: dict | None = None):
         """source, plate: float [3, H, W] in 0..1; mattes: float [L, H, W]; near: float [H, W]. Returns [3, H, W];
-        with `overlay`, also the text and signs alone ([3, H, W] colour, [H, W] alpha, straight)."""
+        with `overlay`, also the text and signs alone ([3, H, W] colour, [H, W] alpha, straight). `casts`: what a
+        layer throws on the scene ({layer: float [H, W]}), taken away with a layer that is hidden or moved."""
 
         torch = self.torch
         out = source.clone()
@@ -692,6 +799,8 @@ class Renderer:
             if not shown[i] or moves[i] is not None:
                 gone = self.grown(mattes[i]) * (1 - keep)
                 out = out * (1 - gone) + plate * gone
+                if casts and casts.get(i) is not None:  # its shadow goes with it, whatever it lay on
+                    out = out * (1 - casts[i]) + plate * casts[i]
         for i in range(count):  # each shown layer's edits where it is; a moved one drawn where it was put
             if not shown[i]:
                 continue
