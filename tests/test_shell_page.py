@@ -16,7 +16,7 @@ HARNESS = r"""
 const vm = require("vm"), fs = require("fs");
 globalThis.S = { platform: "spark", platform_label: "DGX SPARK · NVIDIA GB10 · H3-CUDA", presets: { small: { size: [864, 480] }, p720: { size: [1280, 720] }, sharp: { size: [1376, 768] } },
   sharp: { seed: 42, seconds: [8, 10], quality: "fh8" }, long: { 30: "30 s" }, ref2va: true, ref_media: true, reference_total: 12, sparks: { supported: true } };
-globalThis.TABS = ["Home", "Story", "Image", "Video", "Previs", "Sound", "Edit", "Create", "Production", "Import", "Motion Previs", "Agent", "Voice", "Music", "Foley", "Editor", "Graphics", "Finish", "Cast & Places", "Director", "Motion graphics", "Night shift", "Library", "Looks", "Machine", "Sparks", "Brains", "Updates", "Tutorial", "Nodes", "Settings"];
+globalThis.TABS = ["Home", "Story", "Image", "Video", "Previs", "Sound", "Edit", "Create", "Production", "Import", "Motion Previs", "Agent", "Voice", "Music", "Foley", "Editor", "Graphics", "Finish", "Cast & Places", "Director", "Night shift", "Library", "Looks", "Machine", "Sparks", "Brains", "Updates", "Tutorial", "Nodes", "Settings"];
 globalThis.tab = "Home"; globalThis.renders = 0; globalThis.render = () => { renders++; };
 globalThis.toasts = []; globalThis.toast = t => toasts.push(String(t));
 globalThis.calls = []; globalThis.answers = {};
@@ -757,13 +757,13 @@ def test_every_tab_has_one_room_and_old_links_still_work():
       go("Voice"); out.voice = tab; goRoom("edit"); out.edit = tab; goRoom("library"); out.lib = tab; go("Nowhere"); out.still = tab; out.names = TABS.map(t => TAB_NAMES[t] || "");
       C.goes = "video"; out.createVideo = roomOf("Create").id; C.goes = "edit"; out.createEdit = roomOf("Create").id; C.goes = "image"; out.createImage = roomOf("Create").id;
       out.keys = ROOMS.map(r => r.key);""")
-    assert out["rooms"] == ["Apps", "Video", "Image", "Sound", "Story", "Cast & Places", "Director", "Previs", "Motion graphics", "Edit", "Night shift", "Agent", "Library", "Looks", "Wasserman's Filmmaker Suite", "Nodes", "Machine", "Learn", "Settings"]
-    assert out["groups"] == [":Apps", "Creative Engines:Video,Image,Sound,Story,Cast & Places,Director,Previs,Motion graphics,Edit,Night shift", ":Agent", "Studio Vaults:Library,Looks,Wasserman's Filmmaker Suite,Nodes,Machine,Learn,Settings"]
+    assert out["rooms"] == ["Apps", "Video", "Image", "Sound", "Story", "Cast & Places", "Director", "Previs", "Edit", "Night shift", "Agent", "Library", "Looks", "Wasserman's Filmmaker Suite", "Nodes", "Machine", "Learn", "Settings"]
+    assert out["groups"] == [":Apps", "Creative Engines:Video,Image,Sound,Story,Cast & Places,Director,Previs,Edit,Night shift", ":Agent", "Studio Vaults:Library,Looks,Wasserman's Filmmaker Suite,Nodes,Machine,Learn,Settings"]
     assert out["homeless"] == ["Home", "Create"]  # home sits outside the rooms; Create is in Image and in Video
     assert (out["createVideo"], out["createEdit"], out["createImage"]) == ("video", "image", "image")
     assert out["voice"] == "Voice" and out["edit"] == "Edit" and out["lib"] == "Library" and out["still"] == "Library"
     assert all(out["names"])
-    assert out["keys"] == ["", "1", "2", "3", "4", "", "", "5", "", "6", "", "", "7", "8", "9", "", "0", "", ","]  # ⌥1 to ⌥9, ⌥0 and ⌥, for Settings
+    assert out["keys"] == ["", "1", "2", "3", "4", "", "", "5", "6", "", "", "7", "8", "9", "", "0", "", ","]  # ⌥1 to ⌥9, ⌥0 and ⌥, for Settings
 
 
 def test_the_sidebar_shows_both_groups_and_marks_the_room():
@@ -1071,6 +1071,33 @@ def test_the_home_composer_queues_each_kind_and_carries_the_words():
     assert out["placeholder"] == "What do you want to make?" and out["chip"] == "voice"
     assert out["more"] == ["Create", "A lighthouse at dusk", "video"]
     assert out["agent"] == ["Agent", "Plan a short"]
+
+
+def test_the_home_composer_offers_this_machines_picture_and_song_models():
+    """Under the modes, one row of the models this machine has for a picture or a song: the pick goes with the request,
+    and the mode's own chip names it. With one model there is no row."""
+    out = run("""answers["/api/library"] = []; answers["/api/jobs"] = { id: "j1" }; answers["/api/music/takes"] = { id: "m1" };
+      const row = page => find(page, n => n.attrs && n.attrs.class === "cmp-models"), ids = r => (function all(n, got) { if (!n || typeof n !== "object") return got;
+        if (Array.isArray(n)) { n.forEach(k => all(k, got)); return got; } if (n.attrs && n.attrs["data-model"]) got.push(n.attrs["data-model"]); all(n.kids, got); return got; })(r, []);
+      const pick = (page, id) => find(page, n => n.attrs && n.attrs["data-model"] === id).attrs.onclick();
+      HC.mode = "song"; HC.text = "slow synth ballad"; out.oneEngine = !row(viewHome());
+      S.music = { available: true, engine: "yue2", engines: { music3: { available: true, models: [] },
+        yue2: { available: true, model: "3b", models: [{ id: "3b", label: "YuE2 3B", slower: 1 }, { id: "ftw-4.6b", label: "YuE2 FTW 4.6B · best quality", slower: 2.74 }] } } };
+      let page = viewHome(); out.songs = ids(row(page)); out.songChip = text(find(page, n => n.attrs && n.attrs["data-mode"] === "song"));
+      await hcGenerate(); out.def = calls.filter(c => c[0] === "/api/music/takes").slice(-1)[0][1];
+      pick(page, "yue2:ftw-4.6b"); await hcGenerate(); out.best = calls.filter(c => c[0] === "/api/music/takes").slice(-1)[0][1];
+      pick(viewHome(), "music3"); await hcGenerate(); out.m3 = calls.filter(c => c[0] === "/api/music/takes").slice(-1)[0][1];
+      out.m3Chip = text(find(viewHome(), n => n.attrs && n.attrs["data-mode"] === "song"));
+      S.image_models = [{ id: "qwen", label: "Qwen 2.1 Turbo" }, { id: "moss-image", label: "MOSS-Image" }];
+      HC.mode = "picture"; HC.text = "A gull"; page = viewHome(); out.pictures = ids(row(page));
+      pick(page, "moss-image"); await hcGenerate(); out.moss = calls.filter(c => c[0] === "/api/jobs").slice(-1)[0][1].params.image_model;
+      HC.mode = "voice"; out.voiceRow = !row(viewHome());""")
+    assert out["oneEngine"] and out["voiceRow"]
+    assert out["songs"] == ["yue2:3b", "yue2:ftw-4.6b", "music3"] and "YuE2" in out["songChip"]
+    assert (out["def"]["engine"], out["def"]["yue2_model"]) == ("yue2", "3b")  # the studio's default, named
+    assert (out["best"]["engine"], out["best"]["yue2_model"]) == ("yue2", "ftw-4.6b")
+    assert out["m3"]["engine"] == "music3" and "yue2_model" not in out["m3"] and "Music 3" in out["m3Chip"]
+    assert out["pictures"] == ["qwen", "moss-image"] and out["moss"] == "moss-image"
 
 
 def test_each_card_shows_one_word_and_one_next_action():
@@ -1467,24 +1494,27 @@ ROOM_STANDINS = """globalThis.bind = (obj, key, node) => { node.attrs.value = ob
   answers["/api/slate/projects/f-new"] = FILM("f-new", "Night Bus"); answers["/api/slate/projects/f-old"] = FILM("f-old", "Old film");
   answers["/api/nightshift"] = []; answers["/api/slate/direct/f-new"] = { state: "none" };"""
 NEW_ROOMS = [("cast", "Cast & Places", "Cast & Places", "viewCast"), ("director", "Director", "Director", "viewDirector"),
-             ("graphics", "Motion graphics", "Motion graphics", "viewGraphics"), ("night", "Night shift", "Night shift", "viewNight")]
+             ("night", "Night shift", "Night shift", "viewNight")]
 
 
 def test_each_new_room_is_named_in_the_sidebar_and_opens_its_own_page():
     out = run("""for (const k of ["#rooms", "#roomname", "#subtabs"]) NODES[k] = el("div", {});
       renderShell(); const nav = NODES["#rooms"].kids, btn = id => nav.find(n => n.attrs && n.attrs["data-room"] === id);
-      out.rooms = {}; for (const id of ["cast", "director", "graphics", "night"]) { const b = btn(id); b.attrs.onclick(); renderShell();
+      out.rooms = {}; for (const id of ["cast", "director", "night"]) { const b = btn(id); b.attrs.onclick(); renderShell();
         out.rooms[id] = { label: text(b), group: b.attrs["data-group"], fold: b.attrs["data-fold"], tab, room: NODES["#roomname"].textContent,
           lit: NODES["#rooms"].kids.filter(n => n.attrs && n.attrs.class === "on").map(n => n.attrs["data-room"]), icon: ICON[id] !== ICON.home && !!ICON[id] }; }
       out.engines = nav.filter(n => n.attrs && n.attrs["data-group"] === "engines").map(n => n.attrs["data-room"]);
+      out.noGraphicsRoom = !btn("graphics") && !ROOMS.some(r => r.id === "graphics");
+      go("Motion graphics"); renderShell(); out.moved = [tab, NODES["#roomname"].textContent];  // the old name opens Edit's tab
       go("Editor"); renderShell(); out.editTabs = text(NODES["#subtabs"]);
       go("Finish"); renderShell(); out.finishRoom = NODES["#roomname"].textContent; out.train = !!ICON.train;""")
     for room, label, tab, _ in NEW_ROOMS:
         got = out["rooms"][room]
         assert label in got["label"] and got["group"] == "engines" and got["fold"] == "more", got
         assert got["tab"] == tab and got["room"] == label and got["lit"] == [room] and got["icon"], got
-    assert out["engines"] == ["video", "image", "sound", "story", "cast", "director", "previs", "graphics", "edit", "night"]
-    assert "Graphics" in out["editTabs"] and "Finish" in out["editTabs"] and out["finishRoom"] == "Edit" and out["train"]
+    assert out["engines"] == ["video", "image", "sound", "story", "cast", "director", "previs", "edit", "night"]
+    assert out["noGraphicsRoom"] and out["moved"] == ["Graphics", "Edit"]  # motion graphics is Edit's tab, not a room beside it
+    assert "Motion graphics" in out["editTabs"] and "Finish" in out["editTabs"] and out["finishRoom"] == "Edit" and out["train"]
 
 
 def test_the_page_routes_each_new_tab_to_its_view():
@@ -1572,11 +1602,12 @@ def test_the_palette_and_the_more_sheet_name_every_new_room():
       button(sheet, "Night shift").attrs.onclick(); out.fromSheet = tab; clearTimeout(slTimer);""")
     for label in ("Cast & Places", "Director", "Night shift", "Motion graphics", "Finish", "Rough cut", "Train a LoRA"):
         assert label in out["labels"], label
-    assert out["go"] == ["Cast & Places", "Director", "Night shift", "Motion graphics", "Finish"]
+    assert out["go"] == ["Cast & Places", "Director", "Night shift", "Graphics", "Finish"]
     assert out["train"] == ["Looks", True] and out["rough"] == ["Production", "rough"]
     assert out["moreOn"] == "more on"  # a room the phone bar folds away: More is lit
-    for words in ("Creative Engines", "Cast & Places", "Director", "Motion graphics", "Night shift", "Studio Vaults"):
+    for words in ("Creative Engines", "Cast & Places", "Director", "Night shift", "Studio Vaults"):
         assert words in out["sheet"], words
+    assert "Motion graphics" not in out["sheet"]  # Edit's tab, on a phone as on a desk
     assert out["fromSheet"] == "Night shift"
 
 

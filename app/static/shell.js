@@ -20,7 +20,6 @@ const ROOMS = [
   { id: "cast", group: "engines", name: "Cast & Places", key: "", tabs: ["Cast & Places"], says: "a film's characters and locations, their pictures and LoRAs", fold: true },
   { id: "director", group: "engines", name: "Director", key: "", tabs: ["Director"], says: "a logline to a written, rendered, checked and cut film", fold: true },
   { id: "previs", group: "engines", name: "Previs", key: "5", tabs: ["Previs", "Motion Previs"], says: "motion from a clip, previs to guide a shot" },
-  { id: "graphics", group: "engines", name: "Motion graphics", key: "", tabs: ["Motion graphics"], says: "titles, lower thirds, captions, slideshows and music videos", fold: true },
   { id: "edit", group: "engines", name: "Edit", key: "6", tabs: ["Edit", "Editor", "Graphics", "Finish"], says: "the timeline, motion graphics, the final mix and what goes to Resolve" },
   { id: "night", group: "engines", name: "Night shift", key: "", tabs: ["Night shift"], says: "a batch rendered overnight, dailies in the morning", fold: true },
   { id: "agent", group: "agent", name: "Agent", key: "", tabs: ["Agent"], says: "ask your agent; it makes it with the studio" },
@@ -33,9 +32,12 @@ const ROOMS = [
   { id: "settings", group: "vaults", name: "Settings", key: ",", tabs: ["Settings"], says: "looks, layout, presets and connections" },
 ];
 const TAB_NAMES = { Home: "Home", Story: "Overview", Production: "Film", Image: "Overview", Video: "Overview", Create: "Create", Previs: "Overview", "Motion Previs": "Motion Previs",
-  Agent: "Ask your agent", Sound: "Overview", Voice: "Voice", Music: "Music", Foley: "Sound effects", Edit: "Overview", Editor: "Timeline", Graphics: "Graphics", Finish: "Finish",
-  Apps: "Apps", "Cast & Places": "Cast & Places", Director: "Director", "Motion graphics": "Motion graphics", "Night shift": "Night shift", Library: "Library", Looks: "Looks", Import: "Bring in & send out",
+  Agent: "Ask your agent", Sound: "Overview", Voice: "Voice", Music: "Music", Foley: "Sound effects", Edit: "Overview", Editor: "Timeline", Graphics: "Motion graphics", Finish: "Finish",
+  Apps: "Apps", "Cast & Places": "Cast & Places", Director: "Director", "Night shift": "Night shift", Library: "Library", Looks: "Looks", Import: "Bring in & send out",
   Machine: "Telemetry", Models: "Models & weights", Sparks: "Sparks", Brains: "Brains & tools", Updates: "Updates", Tutorial: "Learn", Nodes: "Nodes", Settings: "Settings" };
+// a page that moved: an old link, a saved address or another module's name for it opens where it is now. Motion
+// graphics had a room of its own beside its tab in Edit; it is Edit's tab alone
+const TAB_MOVED = { "Motion graphics": "Graphics" }, tabNow = t => TAB_MOVED[t] || t;
 // Create is shared by Image and Video: it sits in the room of what the prompt goes to
 const roomOf = t => t === "Create" ? ROOMS.find(r => r.id === (typeof C !== "undefined" && C.goes === "video" ? "video" : "image"))
   : ROOMS.find(r => r.tabs.includes(t)) || null;
@@ -96,7 +98,7 @@ const mark = (id, label, big) => { const m = MARKS[id]; if (!m) return label || 
 // every change of page goes on the app's own stack (Back) and the browser's (its Back and Forward); a page reached
 // by the browser's Back (hashchange, opts.fromHash) is taken off the stack, not pushed again
 const PAGES_KEPT = 50;
-function go(t, opts = {}) { if (!TABS.includes(t)) return; moreClose(); const was = tab, h = SHELL.history;
+function go(t, opts = {}) { t = tabNow(t); if (!TABS.includes(t)) return; moreClose(); const was = tab, h = SHELL.history;
   if (t !== was) { if (opts.fromHash && h[h.length - 1] === t) h.pop();
     else if (!opts.back && h[h.length - 1] !== was) { h.push(was); if (h.length > PAGES_KEPT) h.splice(0, h.length - PAGES_KEPT); } }
   tab = t;
@@ -309,7 +311,7 @@ function palActions() { const a = (ico, label, hint, run, words = "") => ({ ico,
     a("cast", "Cast & Places", "Creative Engines · characters and locations", () => go("Cast & Places"), "bible characters cast locations places faces sheets dialogue"),
     a("director", "Director", "Creative Engines · a logline to a cut film", () => go("Director"), "direct logline whole film automatic"),
     a("night", "Night shift", "Creative Engines · render overnight", () => go("Night shift"), "overnight tonight batch dailies sleep render the rest"),
-    a("graphics", "Motion graphics", "Creative Engines · titles, captions, slideshows", () => go("Motion graphics"), "titles lower third captions slideshow music video kinetic type hyperframes"),
+    a("graphics", "Motion graphics", "Edit · titles, captions, slideshows", () => go("Graphics"), "titles lower third captions slideshow music video kinetic type hyperframes"),
     a("edit", "Finish", "Edit · the final cut and mix", () => go("Finish"), "final mix tesseract premiere after effects resolve"),
     a("story", "Rough cut", "Production · a film cut to a song", () => { if (typeof slateMode === "function") slateMode("slate", "rough"); else go("Production"); }, "rough cut beat song trailer resolve"),
     a("train", "Train a LoRA", "Looks · from your own clips", () => { if (typeof LK !== "undefined") LK.train = true; go("Looks"); }, "train lora training character look"),
@@ -377,7 +379,7 @@ function shellStart() {
   // a player that leaves the page any other way (a list redrawn in place) is let go of too
   if (typeof MutationObserver === "function") new MutationObserver(list => { for (const m of list) for (const n of m.removedNodes) if (n.nodeType === 1 && !n.isConnected) releaseMedia(n); })
     .observe($("#view"), { childList: true, subtree: true });
-  window.addEventListener("hashchange", () => { palClose(); const t = decodeURIComponent(location.hash.slice(1)); if (TABS.includes(t) && t !== tab) go(t, { fromHash: true }); });
+  window.addEventListener("hashchange", () => { palClose(); const t = tabNow(decodeURIComponent(location.hash.slice(1))); if (TABS.includes(t) && t !== tab) go(t, { fromHash: true }); });
   if (S) { $("#plat").textContent = platName(); $("#mpill").title = (S.platform_label || platName()) + " · open the Machine room"; if (machineKind()) $("#mpill").setAttribute("data-machine", machineKind()); }
   if (typeof updatesWatch === "function") updatesWatch();
   telStart(); }
@@ -395,7 +397,7 @@ function takeSheet() {
   const row = (k, v) => el("div", { class: "kv", style: "padding:9px 0;border-bottom:1px solid var(--line)" }, el("span", {}, k), el("b", { style: "text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:62%" }, v));
   const out = output() || { label: "" }, size = out.size ? out.size.join(" × ") : "";
   const startWord = { text: "text only", scout: "a scout image", own: "your picture", refs: "references" }[C.start];
-  const roll = () => { if (C.step !== 4) { C.step = 4; render(); window.scrollTo({ top: 0, behavior: "smooth" }); return; } const b = $("#view section.card button.hot"); if (b && !b.disabled) b.click(); else toast("Finish the steps marked on the left first"); };
+  const toRender = () => { C.step = 4; render(); window.scrollTo({ top: 0, behavior: "smooth" }); };
   if (video && !isLong()) showEstimate(C, est);
   return el("div", { class: "panel stack", style: "position:sticky;top:calc(var(--head) + var(--sub) + 18px);gap:16px" },
     el("div", { class: "kv" }, el("span", { class: "eyebrow" }, "Take sheet"), el("span", {}, "step " + (C.step + 1) + " of 5 · " + STEP_NAMES[C.step])),
@@ -406,7 +408,8 @@ function takeSheet() {
       row("Seed", String(C.seed)), lorasOf(C).length ? row("Looks", lorasOf(C).length + " LoRA" + (lorasOf(C).length > 1 ? "s" : "")) : null,
       isRef() ? row("References", refCount() + " of " + (S.reference_total || 12)) : null),
     est,
-    video ? el("button", { class: "hot", style: "width:100%", onclick: roll }, C.step === 4 ? "Roll this take" : "Go to Render →") : null,
+    // on the Render step the form's own "Queue this clip" is the one button
+    video && C.step !== 4 ? el("button", { class: "hot", style: "width:100%", onclick: toRender }, "Go to Render →") : null,
     el("div", { class: "note", style: "margin:0;font-size:13.5px" }, "The full controls stay on the left. A recipe only sets engine, passes and size."));
 }
 // what the prompt goes to, as one small control over Create: the Image and Video rooms open it already set

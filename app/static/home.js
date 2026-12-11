@@ -67,8 +67,22 @@ const hcRecipe = () => { const r = HC.recipe || homePrefs().presets.recipe; retu
 const hcPictureModel = () => {
   if (S?.platform === "windows" && typeof defaultImageModel === "function") return HC.pictureModel || defaultImageModel();
   const want = homePrefs().presets.image_model, have = S && S.image_models && S.image_models.length ? S.image_models.map(m => m.id) : ["qwen"];
-  return have.includes(want) ? want : "qwen";
+  return have.includes(HC.pictureModel) ? HC.pictureModel : have.includes(want) ? want : "qwen";  // picked in the box, else Settings → Presets
 };
+// The song engines of this machine as the box offers them: YuE2's models, then MiniMax Music 3; the one picked here,
+// else the studio's default (music.default_engine), which is where a song with no engine named goes
+const hcSongs = () => { const all = (S && S.music && S.music.engines) || {}, out = [];
+  if (all.yue2 && all.yue2.available) { const models = (all.yue2.models || []).length ? all.yue2.models : [{ id: all.yue2.model || "3b", label: "YuE2" }];
+    for (const one of models) out.push({ id: "yue2:" + one.id, engine: "yue2", model: one.id, label: one.label, mark: "yue", short: "YuE2", many: models.length > 1,
+      title: one.slower > 1 ? "About " + Math.round(one.slower * 10) / 10 + " times as long to make" : "" }); }
+  if (all.music3 && all.music3.available) out.push({ id: "music3", engine: "music3", label: "MiniMax Music 3", mark: "music3", short: "Music 3", title: "" });
+  return out; };
+const hcSong = () => { const all = hcSongs(), m = (S && S.music) || {}, def = ((m.engines || {})[m.engine] || {}).model;
+  return all.find(s => s.id === HC.song) || all.find(s => s.engine === m.engine && (!s.model || !def || s.model === def)) || all.find(s => s.engine === m.engine) || all[0] || null; };
+// one row under the modes: the models this machine has for what is being made, when there is a choice
+const hcModels = (label, list, now, set) => list.length < 2 ? null : el("div", { class: "cmp-models" }, el("span", { class: "eyebrow" }, label),
+  el("div", { class: "chips", role: "radiogroup", "aria-label": label }, list.map(o => el("button", { type: "button", role: "radio", "aria-checked": o.id === now ? "true" : "false", "data-model": o.id,
+    class: "small" + (o.id === now ? " on" : ""), title: o.title || "", onclick: () => { set(o.id); render(); } }, o.mark && typeof mark === "function" ? mark(o.mark, o.label) : o.label))));
 const hcWhy = mode => mode === "picture" && typeof imageModelWhy === "function" ? imageModelWhy(hcPictureModel())
   : capWhy({ clip: "video", voice: "voice", song: "music" }[mode]);
 const hcSeed = () => typeof prefSeed === "function" ? prefSeed() : 1;
@@ -141,7 +155,8 @@ async function hcRequest(mode, text, seed, retake) {
   }
   if (mode === "voice") return ["/api/voice/takes", { text, seed }];
   const lyrics = /\[(intro|verse|pre-chorus|chorus|bridge|instrumental|outro)\]/i.test(text);
-  return ["/api/music/takes", lyrics ? { caption: "A warm, cinematic song with a clear lead vocal.", lyrics: text, seconds: 60, seed } : { caption: text, lyrics: "", seconds: 60, seed }]; }
+  const song = hcSong(), on = song ? { engine: song.engine, ...(song.model && song.many ? { yue2_model: song.model } : {}) } : {};
+  return ["/api/music/takes", { ...(lyrics ? { caption: "A warm, cinematic song with a clear lead vocal.", lyrics: text, seconds: 60, seed } : { caption: text, lyrics: "", seconds: 60, seed }), ...on }]; }
 async function hcGenerate(again) {
   const mode = again ? again.mode : hcMode(), text = (again ? again.text : HC.text).trim();
   if (!text) return toast("Say what you want to make first");
@@ -179,7 +194,11 @@ function homeComposer() {
   return el("section", { class: "composer", id: "composer" },
     el("div", { class: "cmp-modes", role: "tablist", "aria-label": "What to make" }, Object.entries(HC_MODES).map(([id, [label, mk, model]]) =>
       el("button", { type: "button", role: "tab", "data-mode": id, "aria-selected": mode === id ? "true" : "false", class: "cmp-mode" + (mode === id ? " on" : ""), onclick: () => { HC.mode = id; render(); } },
-        el("b", {}, label), typeof mark === "function" ? (id === "picture" && imageMark(hcPictureModel()) ? mark(imageMark(hcPictureModel()), { qwen: "Qwen 2.1", flux: "FLUX3-K" }[imageMark(hcPictureModel())]) : mark(mk, model)) : model))),
+        el("b", {}, label), typeof mark === "function" ? (id === "picture" && imageMark(hcPictureModel()) ? mark(imageMark(hcPictureModel()), { qwen: "Qwen 2.1", flux: "FLUX3-K" }[imageMark(hcPictureModel())])
+          : id === "song" && hcSong() ? mark(hcSong().mark, hcSong().short) : mark(mk, model)) : model))),
+    // the model of this picture or this song, picked here; Settings → Presets sets the one each starts on
+    mode === "picture" && S?.platform !== "windows" ? hcModels("Picture model", (typeof imageModels === "function" ? imageModels() : (S && S.image_models) || []).map(m => ({ id: m.id, label: m.label, mark: imageMark(m.id) })), hcPictureModel(), id => { HC.pictureModel = id; HC.h3 = null; }) : null,
+    mode === "song" ? hcModels("Song model", hcSongs(), (hcSong() || {}).id, id => { HC.song = id; }) : null,
     area, el("div", { class: "cmp-hint" }, hint),
     S?.platform === "windows" && mode === "picture" && typeof imageModels === "function" ? el("div", { class: "row" },
       el("select", { "aria-label": "Picture model", value: hcPictureModel(),

@@ -48,7 +48,7 @@ const APPS = () => [
   { id: "scout", cat: "cinema", title: "Scout, then animate", one: "First frames in one go; pick the best, then roll", art: "start-scout", sign: "video", run: apCreate({ goes: "video", start: "scout" }, 1) },
   { id: "long-take", cat: "cinema", title: "Long take", one: "30 seconds to 30 minutes, clip by clip, beat by beat", art: "start-long", sign: "video",
     run: () => { const k = S && S.long ? Object.keys(S.long)[0] : null; startCreate({ goes: "video", start: "text", ...(k ? { seconds: k } : {}) }); } },
-  { id: "still", cat: "cinema", title: "Image generator", one: "Stills at any size with Qwen-Image 2.1 or FLUX3-K", art: "start-still", sign: "image", run: apCreate({ goes: "image" }) },
+  { id: "still", cat: "cinema", title: "Image generator", one: "Stills at any size with " + (typeof imagesOn === "function" ? imagesOn() : "Qwen 2.1 or FLUX3-K"), art: "start-still", sign: "image", run: apCreate({ goes: "image" }) },
   { id: "sharp", cat: "cinema", title: "Sharp Spec", one: "Sam's locked recipe: 1376 × 768, eight passes", art: "start-sharp", sign: "video", run: () => { if (typeof sharpCreate === "function") sharpCreate(); go("Create"); } },
   { id: "horror", cat: "cinema", title: "80s Horror", one: "Wasserman's own LoRA: VHS neon or 16mm grindhouse", src: "art/looks/80s-horror.webp", sign: "looks", lora: "wasserman-80s-horror" },
 
@@ -102,7 +102,7 @@ const APPS = () => [
   { id: "upscale", cat: "finish", title: "Upscale", one: "A clip twice the size and sharper", art: "look-video-upscaler", sign: "video",
     off: () => apActReady("upscale"), run: apAct("upscale", "video", "Upscale") },
   { id: "captions", cat: "finish", title: "Captions", one: "A clip's speech burned in, word by word", art: apArt("app-captions", ""), sign: "graphics", run: () => apPick("video", "Captions", path => gfxOpen("captions", path)) },
-  { id: "titles", cat: "finish", title: "Titles & motion graphics", one: "Lower thirds, title cards, slideshows and music videos", art: apArt("app-titles", ""), sign: "graphics", run: () => go("Motion graphics") },
+  { id: "titles", cat: "finish", title: "Titles & motion graphics", one: "Lower thirds, title cards, slideshows and music videos", art: apArt("app-titles", ""), sign: "graphics", run: () => go("Graphics") },
   { id: "timeline", cat: "finish", title: "Timeline editor", one: "Cut your takes together, with sound", art: "act-edit-timeline", sign: "edit", run: () => go("Editor") },
   { id: "finish", cat: "finish", title: "Finish & export", one: "The final cut and mix, out to Resolve, Premiere or After Effects", art: "act-edit-resolve", sign: "edit", run: () => go("Finish") },
 

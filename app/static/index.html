@@ -167,7 +167,7 @@ async function clearOut(body, ask) { if (ask && !confirm(ask + "\nFiles are move
   } catch (e) { toast(e.message); } await poll(); render(); }
 
 let S = null, jobs = [], tab = "Home", project = null;
-const TABS = ["Home", "Apps", "Story", "Image", "Video", "Previs", "Sound", "Edit", "Create", "Production", "Import", "Motion Previs", "Agent", "Voice", "Music", "Foley", "Editor", "Graphics", "Finish", "Cast & Places", "Director", "Motion graphics", "Night shift", "Library", "Looks", "Machine", "Models", "Sparks", "Brains", "Updates", "Tutorial", "Nodes", "Settings"];
+const TABS = ["Home", "Apps", "Story", "Image", "Video", "Previs", "Sound", "Edit", "Create", "Production", "Import", "Motion Previs", "Agent", "Voice", "Music", "Foley", "Editor", "Graphics", "Finish", "Cast & Places", "Director", "Night shift", "Library", "Looks", "Machine", "Models", "Sparks", "Brains", "Updates", "Tutorial", "Nodes", "Settings"];
 const C = { step: 0, mode: "scout", preset: "draft", quality: "standard", seconds: 5, seed: 1, scene: "", action: "", camera: "",
   dialogue: [], soundscape: "", music: "N/A", imagePrompt: "", image: null, scoutJob: null, prompt: "", job: null, count: 4, imageSize: "1344x768", imageJob: null, imageModel: "qwen", beats: "", cw: 864, ch: 480, steps: "", loras: [], textEncoder: "", lastImage: null, frames: null, retake: false, negations: [], negFor: null };
 let LORAS = [];  // the LoRA hub's recipes, with whether each is installed here
@@ -555,9 +555,18 @@ function loraHub(obj, save = () => {}, redraw = render) { if (!obj.loras) obj.lo
     failed.filter(r => !HUB.browse).map(r => el("div", { class: "note", style: "color:var(--bad)" }, r.name + ": " + r.installing.error)),
     browser, obj.loras.map(row), form,
     obj.loras.length ? el("div", { class: "note" }, S.platform !== "spark" ? "With a LoRA, FastH3 renders on the MLX engine, not the native one: slower, and no time estimate. MiniMax H3 at 20 steps is what most LoRAs were made for." : (typeof cardFace === "function" && cardFace() ? "With a LoRA, FastH3 merges it into TensorFold's int8 engine. An engine here that predates 2.7.1 renders it on ComfyUI's own blocks: slower, and at most 1280 × 736 at 124 frames. No time estimate either way." : "With a LoRA, FastH3 merges it into TensorFold's int8 engine. A Spark whose engine predates 2.7.1 renders it on ComfyUI's own blocks: slower, and at most 1280 × 736 at 124 frames. No time estimate either way.")) : null); }
+// Create's settings in two parts: [length and seed, the Advanced fold]. The fold holds what a recipe of the take sheet
+// already sets, and opens by itself while it holds a choice a recipe does not make (a look, a text encoder, a custom
+// size or count), or when a lesson points into it; after that it stays as the person left it
+const ADV = { open: null }, ADV_SPOTS = ["passes", "quality", "resolution", "text encoder", "keys and wasserman lora hub", "wasserman sharp spec", "reference to video", "▸ browse the hub", "video engine", "upscale"];
+const advOpen = () => ADV.open ?? !!(lorasOf(C).length || C.textEncoder || C.res === "custom" || String(C.steps || "").trim());
 function videoControls(after) {
   const two = bind(C, "up", el("input", { type: "checkbox", disabled: !UPSCALED[C.res] }), changed);
-  return el("div", { class: "group" },
+  const basics = el("div", { class: "row" },
+      el("div", { class: "fit", style: "width:290px" }, el("label", {}, "Length"), lengthPicker(C, after, isRef() ? {} : Object.fromEntries(Object.entries(S.long).map(([k, v]) => [k, v + " · " + Math.ceil(k / 15) + " clips chained"])))),
+      el("div", { class: "fit", style: "width:120px" }, el("label", {}, "Seed"), bind(C, "seed", el("input", { type: "number", min: 0 }))));
+  const advanced = el("details", { class: "fold advanced", id: "advanced", open: advOpen(), ontoggle: e => { if (e.target.open !== advOpen()) ADV.open = e.target.open; } },
+    el("summary", {}, "Advanced", el("span", { class: "note m-flat" }, "engine and passes, resolution, looks (LoRAs), text encoder")),
     S.sharp ? el("div", { class: "row" }, sharpButton(sharpOn(), sharpCreate), el("div", { class: "note" }, sharpOn() ? "On: 1376 × 768, FastH3 8 passes, one pass, no upscale. Seed " + C.seed + (Number(C.seed) === S.sharp.seed ? "" : " (the spec starts at " + S.sharp.seed + "; the next seed is a retake)") + ". His QA gate checks each clip: the spoken line by transcript, then three frames by a vision model (Claude Code, Codex or a local model, under your own sign-in). A clip that fails is made once more at the next seed."
       : "Sam Wasserman's locked recipe in one click: 1376 × 768, FastH3 8 passes, seed 42, 8 or 10 seconds, then his QA gate on each clip.")) : null,
     // MiniMax H3 Turbo is an optional part of the install; without it FastH3 is the engine
@@ -578,15 +587,13 @@ function videoControls(after) {
     choice(C, "textEncoder", { "": ["Regular", "MiniMax H3's own"], ...Object.fromEntries((S.text_encoders || []).map(f => [f, [encoderName(f), "a file in this machine's text_encoders folder"]])), "__own": ["Your own", "a text encoder file you choose"] }, changed, true),
     C.textEncoder === "__own" ? el("div", {}, bind(C, "textEncoderPath", el("input", { placeholder: S.platform === "spark" ? "name of a .safetensors file in ComfyUI's text_encoders folder" : "/path/to/your-text-encoder.safetensors" })),
       el("div", { class: "note" }, "Any MiniMax H3 text encoder file on this machine. The Studio does not provide, check or recommend it: the file, its license and what you make with it are your own choice and responsibility.")) : null,
-    el("div", { class: "row" },
-      !S.x2 ? null : el("div", {}, el("label", {}, "Upscale"), el("label", { class: "switch" }, two, el("span", {}, "2x upscale", el("small", {}, UPSCALED[C.res] ? "2x decoder → " + UPSCALED[C.res][1] + ", about 10 s more" : "already part of this output")))),
-      el("div", { class: "fit", style: "width:290px" }, el("label", {}, "Length"), lengthPicker(C, after, isRef() ? {} : Object.fromEntries(Object.entries(S.long).map(([k, v]) => [k, v + " · " + Math.ceil(k / 15) + " clips chained"])))),
-      el("div", { class: "fit", style: "width:120px" }, el("label", {}, "Seed"), bind(C, "seed", el("input", { type: "number", min: 0 })))));
+    !S.x2 ? null : el("div", {}, el("label", {}, "Upscale"), el("label", { class: "switch" }, two, el("span", {}, "2x upscale", el("small", {}, UPSCALED[C.res] ? "2x decoder → " + UPSCALED[C.res][1] + ", about 10 s more" : "already part of this output")))));
+  return [el("div", { class: "group" }, basics), el("div", { class: "group" }, advanced)];
 }
 function summary(est) {
   const size = output().size, hand = String(C.steps).trim() && !isRef() && C.engine !== "fasth3" ? " · " + C.steps + " passes (custom)" : "", engine = isRef() ? "MiniMax H3 Ref2VA · " + refPassText() : C.engine === "fasth3" ? "FastH3 · " + (String(C.steps).trim() ? C.steps + " passes (custom)" : C.passes + " passes") + " · " + S.engine : "MiniMax H3 · " + H3Q[C.h3quality][0];
   return el("div", { class: "summary" }, el("span", { class: "chip k" }, { t2v: "TEXT → VIDEO", scout: "SCOUT IMAGE → VIDEO", i2v: "IMAGE → VIDEO", r2v: "REFERENCES → VIDEO" }[C.mode]),
-    el("span", { class: "chip" }, engine + hand), encoderOf() ? el("span", { class: "chip" }, "text encoder: " + (C.textEncoder === "__own" ? "your own" : encoderName(encoderOf()))) : null, el("span", { class: "chip" }, size[0] + " × " + size[1]), el("span", { class: "chip" }, isLong() ? S.long[C.seconds] + " · " + Math.ceil(C.seconds / 15) + " × 15 s" : exact(framesOf(C))), est);
+    el("span", { class: "chip" }, engine + hand), encoderOf() ? el("span", { class: "chip" }, "text encoder: " + (C.textEncoder === "__own" ? "your own" : encoderName(encoderOf()))) : null, el("span", { class: "chip" }, size[0] + " × " + size[1]), lorasOf(C).length ? el("span", { class: "chip" }, "looks: " + lorasOf(C).map(p => (LORAS.find(r => r.id === p.id) || {}).name || p.id).join(", ")) : null, el("span", { class: "chip" }, isLong() ? S.long[C.seconds] + " · " + Math.ceil(C.seconds / 15) + " × 15 s" : exact(framesOf(C))), est);
 }
 function settingsRow(obj, after, keep = {}) {
   const presets = Object.entries(S.presets).filter(([k]) => !keep.presets || keep.presets(k));
@@ -770,16 +777,18 @@ function viewCreate() {
     return el("section", { class: "card" }, body);
   }
   if (C.step === 0) {
-    const est = el("span", { class: "eta" });
+    const est = el("span", { class: "eta" }), settings = videoControls(() => { render(); });
     put(body, el("h2", {}, "The shot"), goes,
       el("label", {}, "The clip starts from"), choice(C, "start", { text: ["Text only", "no first frame"], scout: ["A scout image", "make several with " + imageModels().map(m => m.label).join(" or ") + ", pick one"], own: ["Your own image", "upload a picture"],
         ...(S.ref2va ? { refs: S.ref_media ? ["References", "pictures, videos or audio: keep a face, a motion or a voice"] : ["Reference pictures", "keep a face or a thing, in a new scene"] } : {}) }, changed),
       isRef() ? el("div", { class: "note", style: "margin:8px 0" }, "You add them on the next screen: ", el("a", { href: "#", onclick: e => { e.preventDefault(); C.step = 1; render(); } }, "2. " + refWord()), ".") : null,
-      videoControls(() => { render(); }), summary(est), picture,
+      picture,
       field("What happens to the characters inside the scene / clip", bind(C, "action", el("textarea", { placeholder: "He lifts the loaf with both hands, sets it down, looks at the camera and smiles." }))),
       field("Camera (optional)", bind(C, "camera", el("input", { placeholder: "The camera slowly pushes in throughout the single continuous shot." }))),
+      settings[0],
       isLong() ? field("Story beats (optional): one line per 15 s clip, in order; the last line holds for the rest", bind(C, "beats", el("textarea", { placeholder: "He rides down the chute.\nHe stops at the river and looks back.\nHe wades across carrying the bike." }))) : null,
-      isLong() ? el("div", { class: "note" }, "The model makes at most 15 s at a time, so this is rendered as " + Math.ceil(C.seconds / 15) + " clips, each opening on the last frame of the one before, then joined. Finished clips appear in the queue as they land. Expect the look to drift over many clips; beats help it stay on a story.") : null);
+      isLong() ? el("div", { class: "note" }, "The model makes at most 15 s at a time, so this is rendered as " + Math.ceil(C.seconds / 15) + " clips, each opening on the last frame of the one before, then joined. Finished clips appear in the queue as they land. Expect the look to drift over many clips; beats help it stay on a story.") : null,
+      settings[1], summary(est));
     showEstimate(C, est);
   } else if (C.step === 1) {
     if (isRef()) {
@@ -1111,7 +1120,7 @@ function libOrganize() { const slot = el("div", { id: "library-organize" });
   return slot; }
 function libDraw(all_, bin) { const box = el("div", {}, el("h2", {}, "Library")); for (const p of [...LIBPICK]) if (!all_.some(m => m.path === p)) LIBPICK.delete(p);
   for (const p of [...LIB.media.keys()]) if (!all_.some(m => m.path === p)) LIB.media.delete(p);
-    put(box, el("section", { class: "panel", id: "library-trash", "aria-label": "Trash", style: "margin-bottom:12px" },
+    const trashBox = el("section", { class: "panel", id: "library-trash", "aria-label": "Trash", style: "margin:18px 0 12px" },
       el("h3", {}, "Trash"),
       bin.error ? el("div", { class: "note vt-bad" }, bin.error) : el("div", {},
         el("div", { class: "note" }, "Deleted files stay in this folder until you empty the trash:",
@@ -1124,8 +1133,8 @@ function libDraw(all_, bin) { const box = el("div", {}, el("h2", {}, "Library"))
           bin.last ? el("button", { class: "fit", title: "Puts the files of the last deletion back where they were, and its job cards back in the queue", onclick: restoreLast }, "Restore last deletion (" + count(bin.last.files, "file") + ")") : null,
           bin.files ? el("button", { class: "fit", title: "Erases the files in the trash folder for good", onclick: async () => { if (!confirm("Erase the " + count(bin.files, "file") + " (" + sizeText(bin.bytes) + ") in the trash folder for good?\n" + relHome(bin.folder) + "\nThis cannot be undone.")) return;
             try { const r = await api("/api/trash?confirm=erase", undefined, "DELETE"); toast("Erased " + count(r.files, "file") + ", " + sizeText(r.bytes) + " freed"); } catch (e) { toast(e.message); } render(); } }, "Empty trash") : null)),
-      typeof tbPanel === "function" ? tbPanel() : null));  // films in the trash, put back (trashbin.js): one trash, here
-    put(box, libOrganize());  // older takes into the readable folders, when there are any (issue #257)
+      typeof tbPanel === "function" ? tbPanel() : null);  // films in the trash, put back (trashbin.js): one trash, here
+    const organizeBox = libOrganize();  // older takes into the readable folders, when there are any (issue #257)
     // what the filter row shows: a kind (a redraw), and words in the file name or folder, filtered in place as they are typed
     // a kind is a clip, a still, or one of the sounds: a voice line, a song, a sound effect
     const kindOf = m => m.kind === "audio" ? (m.sound || "sfx") : m.kind, kindList = all_.filter(m => LIBF.kind === "all" || kindOf(m) === LIBF.kind);
@@ -1143,7 +1152,9 @@ function libDraw(all_, bin) { const box = el("div", {}, el("h2", {}, "Library"))
     const pool = () => { const f = capBar.found ? capBar.found() : []; return f.length ? f : list.map(m => m.path); };
     const all = el("button", { class: "fit", onclick: () => { const them = pool(), every = them.length && them.every(p => LIBPICK.has(p)); LIBPICK.clear(); if (!every) for (const p of them) LIBPICK.add(p); render(); } }, "Select all");
     const show = () => { const them = pool(); many.replaceChildren(icon("trash"), "Delete selected (" + LIBPICK.size + ")"); many.disabled = !LIBPICK.size; all.textContent = them.length && them.every(p => LIBPICK.has(p)) ? "Select none" : "Select all"; }; show();
-    put(box, el("div", { class: "row", style: "margin:10px 0" }, all, many, typeof finLibButton === "function" ? finLibButton() : null));
+    put(box, el("div", { class: "row", style: "margin:10px 0" }, all, many, typeof finLibButton === "function" ? finLibButton() : null,
+      el("button", { class: "fit small ghost", title: "The trash and its restore are at the foot of this page", onclick: () => { const n = document.querySelector("#library-trash"); if (n) n.scrollIntoView({ behavior: "smooth", block: "start" }); } },
+        bin.files ? "Trash (" + count(bin.files, "file") + ") ↓" : "Trash ↓")));
     const tally = el("span", {}, list.length + (list.length === all_.length ? "" : " of " + all_.length));
     const tiles = new Map(kindList.map(m => [m.path, m.kind === "audio" ? libSoundTile(m, true, show) :
     el("div", { class: "tile", "data-path": m.path, title: capText(m.path) }, libMedia(m.path), el("div", { class: "cap" }, libSelect(m.path, show),
@@ -1184,6 +1195,7 @@ function libDraw(all_, bin) { const box = el("div", {}, el("h2", {}, "Library"))
     put(box, el("div", { class: "note" }, tally, " files, grouped by file date, newest first. Open a dated section to browse older work. Click a path to copy it. Tick Select on cards, then Delete selected above; Select all follows the current filter and includes files in closed sections. The red trash icon deletes one. A deleted file is moved to the trash folder, not erased. Under a clip: Upscale, Remove a person, Restyle, Extend, Fix, Swap the character, Add a title and Caption this clip. Under a picture: Turnaround."), actPanel(),
       typeof rcLibrary === "function" ? rcLibrary() : null, typeof finLibPanel === "function" ? finLibPanel() : null,  // Trailer from these (roughcut.js), Finish these (finish.js)
       capBar.results, grid);
+    put(box, trashBox, organizeBox);  // housekeeping sits under the takes; "Trash" in the row above the takes goes to it
   LIB.box.replaceChildren(...box.childNodes);
   // an action just opened from elsewhere: its panel is only there once the listing is, so go to it then, once
   const opened = ACT.open ? ACT.open.kind + ":" + ACT.open.path : ""; if (opened && opened !== LIB.opened) setTimeout(() => { const n = document.querySelector("#actpanel"); if (n) n.scrollIntoView({ behavior: "smooth", block: "start" }); }, 0); LIB.opened = opened; }
@@ -1224,7 +1236,7 @@ function lessons() {
       { t: "Seed", d: ["The seed picks the variation. The same prompt, settings and seed give the same clip again; a different seed gives a different take on the same prompt."], tip: "When a clip is nearly right, keep the prompt and try seeds 2, 3 and 4 before rewriting anything.", go: go(0, "Seed") },
       { t: "Custom passes", d: ["Custom is a card of the Passes choice, right beside 20 passes. Choose it and a number box opens under the cards, starting at the count you had; type any number from " + S.custom.steps[0] + " to " + S.custom.steps[1] + ", for counts the cards do not offer, such as 6 or 12. Choosing another card again drops the custom count.", "With MiniMax H3 the Quality cards are recipes, and Custom sits in the same row after the two 20-step ones: it keeps the quality you had chosen (the note under the row names it) and changes only the count."], tip: "Like a custom size, this removes the time estimate.", go: go(0, "Passes") },
       { t: "Text encoder", d: ["“Regular” is MiniMax H3's own text encoder and the one to keep. The other cards are encoder files found on this machine, or “Your own” for a file you name. The Studio does not provide, check or recommend another encoder: the file and its licence are your choice."], go: go(0, "Text encoder") },
-      { t: "Read the summary strip", d: ["Under the settings a strip repeats your choices as chips: the mode, the engine and passes, the size and the length, with the time estimate on the right. Check it before you move on."], go: go(0, "Length") } ] },
+      { t: "Read the summary strip", d: ["At the foot of step 1 a strip repeats your choices as chips: the mode, the engine and passes, the size and the length, with the time estimate on the right. Check it before you move on."], go: go(0, "Length") } ] },
     { id: "speech", track: "Create", title: "Speech, sound and music", sub: "lines that are spoken as written", steps: [
       { t: "Add a spoken line", d: ["In step 3 press “+ Add a line”. Voice describes how the speaker sounds; Line is the exact words. The words go into the prompt unchanged."], eg: "Voice: " + BAKER.dialogue[0].voice + "\nLine: " + BAKER.dialogue[0].text, go: go(2, "+ Add a line") },
       { t: "Match the line to the clip length", d: ["People speak about three words a second. A 5 second clip holds about 15 words, 8 seconds about 25, 15 seconds about 45.", "A line much shorter than the clip leaves silence the model may fill with made-up speech. A line that is too long gets rushed or cut off."], tip: "Count the words, then set Length in step 1 to fit. This is the most common cause of gibberish at the end of a clip.", go: go(0, "Length") },
@@ -1266,7 +1278,7 @@ function lessons() {
       { t: "Reading a job", d: ["A running job shows its stage and the time left. “Cancel” stops a queued or running job. “Log” shows what the engine printed, which is where to look when a job fails.", "A finished job shows how long it took and which engine ran it. Lines under it can follow: the Wasserman QA gate, the shot check (with “Render it again at seed N”), what the prompt forbids by name, and Sound and movement for a motion reference. Each is a flag beside the clip, never a failed job."], tip: "The list lives in memory. It empties when the app restarts; the files stay in the Library." },
       { t: "Clear the list", d: ["🗑 on a finished job deletes the job and what it made: its clip or stills, its check sheets and a first frame only it used. Tick several jobs and press “Delete selected”. “Clear failed” takes the failed jobs out of the list; “Delete all finished” takes every finished or cancelled job and its files.", "Nothing is erased: the files go to the trash folder, and “Undo” in the message, or “Restore last deletion” in the Library, puts the last deletion back. A clip that is in a film (a project's timeline, a Slate take) stays where it is."], tip: "A queued or running job cannot be deleted: cancel it first.", go: { tab: "Create", spot: "Queue" } } ] },
     ...(S.sharp ? [{ id: "sharp", track: "Create", title: "Wasserman Sharp Spec", sub: "Sam Wasserman's locked recipe and QA gate", steps: [
-      { t: "One click, every setting", d: ["The Wasserman Sharp Spec button sits at the top of the video settings in step 1. It sets Sam Wasserman's recipe: 1376 × 768, FastH3 at 8 passes, seed 42, 8 or 10 seconds, one pass and no upscale. Every clip made with it is made the same way.", "Change any of those settings and the button is no longer ticked: the clip then renders as an ordinary one."], go: go(0, "Wasserman Sharp Spec", { start: "text" }) },
+      { t: "One click, every setting", d: ["The Wasserman Sharp Spec button sits at the top of “Advanced” in step 1, and the take sheet on the right has the same recipe as “Sharp Spec”. It sets Sam Wasserman's recipe: 1376 × 768, FastH3 at 8 passes, seed 42, 8 or 10 seconds, one pass and no upscale. Every clip made with it is made the same way.", "Change any of those settings and the button is no longer ticked: the clip then renders as an ordinary one."], go: go(0, "Wasserman Sharp Spec", { start: "text" }) },
       { t: "The QA gate", d: ["After a Sharp Spec clip renders, his QA gate checks it: the spoken line by its transcript, then three frames by a vision model (Claude Code, Codex or a local model, under your own sign-in). A clip that fails is made once more at the next seed.", "The job card shows “Wasserman QA gate” with each take's result and a contact sheet. A gate whose tool is missing on this machine says so and is skipped."], tip: "The next seed after 42 is a retake, not a new recipe. Keep the seed at 42 for the first try.", go: { tab: "Create", spot: "Queue" } },
       { t: "On a whole film", d: ["The same button is on the Production board, beside Output and Quality, and in a Slate film's Bible under “How this film renders”. There it sets every segment or shot to the recipe and seed 42."], go: on("Production", "Wasserman Sharp Spec") } ] }] : []),
     ...(S.platform === "spark" ? [{ id: "memory", track: "Create", title: card ? "Memory on this GPU" : "Memory on a DGX Spark", sub: "what the memory guard says, and what to do", steps: [
@@ -1389,7 +1401,7 @@ function spot(text, tries = 14, again = false) { if (!text) return; const want =
   document.querySelectorAll(".spot").forEach(n => n.classList.remove("spot")); marks.forEach(n => n.classList.add("spot"));
   if (!again) { marks[0].scrollIntoView({ block: "center", behavior: "smooth" }); setTimeout(() => { if (Date.now() >= T.spot[1] - 100) document.querySelectorAll(".spot").forEach(n => n.classList.remove("spot")); }, 7000); } }
 function tutorialGo(go) { if (go.set && Object.entries(go.set).some(([k, v]) => C[k] !== v)) { Object.assign(C, go.set); sync(); C.prompt = ""; }
-  if (go.step != null) C.step = go.step; if (go.tab === "Production") SL.mode = go.slate ? "slate" : "board"; tab = go.tab; T.coach = true; history.replaceState(null, "", "#" + tab); render(); spot(go.spot); }
+  if (go.step != null) C.step = go.step; if (go.tab === "Production") SL.mode = go.slate ? "slate" : "board"; tab = go.tab; T.coach = true; if (go.tab === "Create" && ADV_SPOTS.includes(String(go.spot || "").toLowerCase())) ADV.open = true; history.replaceState(null, "", "#" + tab); render(); spot(go.spot); }
 function tutorialMove(by) { const L = lessons().find(l => l.id === T.id), n = T.step + by; if (n < 0) return;
   if (n >= L.steps.length) { finish(L.id); T.coach = false; tab = "Tutorial"; render(); return; }
   T.step = n; if (L.steps[n].go) tutorialGo(L.steps[n].go); else { tab = "Tutorial"; render(); } }
@@ -1509,12 +1521,12 @@ let RENDER_TAB = null, RENDER_HOLD = null;
 function renderHold() { const view = $("#view"); if (!view || !view.style) return; clearTimeout(RENDER_HOLD);
   if (RENDER_TAB === tab && view.offsetHeight) { view.style.minHeight = view.offsetHeight + "px"; RENDER_HOLD = setTimeout(() => { view.style.minHeight = ""; }, 1500); } else view.style.minHeight = ""; RENDER_TAB = tab; }
 function render() { const back = keepScroll(); renderShell(); renderHold(); if (tab !== "Library") releaseMedia($("#view"));
-  $("#view").replaceChildren((StudioAddons.view(tab) || ({ Home: viewHome, Apps: typeof viewApps === "function" ? viewApps : () => el("div", { class: "note" }, "Apps is not in this build."), Story: viewStory, Image: viewImage, Video: viewVideo, Previs: viewPrevis, Sound: viewSound, Edit: viewEditHub, Looks: viewLooks, Updates: viewUpdates, Create: () => createLayout(viewCreate()), Production: viewProduction, Import: viewImport, "Motion Previs": viewMotion, Agent: viewAgent, Voice: viewVoice, Music: viewMusic, Foley: viewFoley, Editor: viewEditor, Graphics: viewGraphics, Finish: viewFinish, "Cast & Places": viewCast, Director: viewDirector, "Motion graphics": viewGraphics, "Night shift": viewNight, Library: viewLibrary,
+  $("#view").replaceChildren((StudioAddons.view(tab) || ({ Home: viewHome, Apps: typeof viewApps === "function" ? viewApps : () => el("div", { class: "note" }, "Apps is not in this build."), Story: viewStory, Image: viewImage, Video: viewVideo, Previs: viewPrevis, Sound: viewSound, Edit: viewEditHub, Looks: viewLooks, Updates: viewUpdates, Create: () => createLayout(viewCreate()), Production: viewProduction, Import: viewImport, "Motion Previs": viewMotion, Agent: viewAgent, Voice: viewVoice, Music: viewMusic, Foley: viewFoley, Editor: viewEditor, Graphics: viewGraphics, Finish: viewFinish, "Cast & Places": viewCast, Director: viewDirector, "Night shift": viewNight, Library: viewLibrary,
     Machine: viewMachine, Models: () => typeof viewDiscover === "function" ? viewDiscover() : el("div", { class: "note" }, "Models & weights is not in this build."), Sparks: viewSparks, Brains: viewBrains, Tutorial: viewTutorial, Settings: viewSettings,
     // Nodes is its own module (nodes.js): a page without it says so quietly
     Nodes: typeof viewNodes === "function" ? viewNodes : () => el("div", { class: "panel" }, el("h2", {}, "Nodes"), el("div", { class: "note m-flat" }, "The node canvas is not part of this install yet.")) }[tab]))());
   const feature = { Voice: "voice", Music: "music", Foley: typeof SFX !== "undefined" ? SFX.mode : "foley",
-    Finish: "finish", Graphics: "graphics", "Motion graphics": "graphics", "Motion Previs": "motion",
+    Finish: "finish", Graphics: "graphics", "Motion Previs": "motion",
     Create: C.mode === "image" ? null : C.mode === "edit" ? "edit" : "video" }[tab];
   const guidance = typeof featureGuidance === "function" ? featureGuidance(feature) : null;
   if (guidance) $("#view").prepend(guidance);
@@ -1522,7 +1534,7 @@ function render() { const back = keepScroll(); renderShell(); renderHold(); if (
   // a redraw (a job changed, a view finished loading) must not drop the outline a tutorial step just put on a control
   if (T.spot && Date.now() < T.spot[1]) spot(T.spot[0], 3, true);
   back(); }
-(async () => { await StudioAddons.load(); const want = decodeURIComponent(location.hash.slice(1)); if (TABS.includes(want)) tab = want; actLoad();
+(async () => { await StudioAddons.load(); const want = tabNow(decodeURIComponent(location.hash.slice(1))); if (TABS.includes(want)) tab = want; actLoad();
   // links can preset the Create form: ?goes=image, ?engine=h3&res=720p&up=1&step=4 ...
   for (const [k, v] of new URLSearchParams(location.search)) if (k in C && k !== "mode") C[k] = k === "up" ? v === "1" : (k === "step" || k === "count" ? Number(v) : v);
   S = await api("/api/state"); await loadLoras(); if (typeof settingsLoad === "function") await settingsLoad().catch(() => {}); if (!S.turbo) C.engine = "fasth3"; sync(); for (const h of ["#gohome", "#mhome"]) $(h).onclick = e => { e.preventDefault(); T.coach = false; go("Home"); }; $("#plat").textContent = platName(); if (S.ffmpeg_note) { $("#warnbar").textContent = S.ffmpeg_note; $("#warnbar").classList.remove("hide"); } document.body.dataset.platform = S.platform; document.title = "Imagination Studio · " + platName(); $("#ver").textContent = "Studio " + S.version; shellStart(); $("#home").textContent = S.home; await poll(); render(); setInterval(poll, 2000);

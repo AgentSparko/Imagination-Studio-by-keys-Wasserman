@@ -309,6 +309,9 @@ fi
 ok "torch $("$PY" -c 'import torch; print(torch.__version__, "on", torch.cuda.get_device_name(0))')"
 
 [ "$H3IMAGE" = 0 ] || COMFY_COMMIT="$COMFY_H3IMAGE_COMMIT"  # MiniMax-H3-Image's ComfyUI (see the pin above)
+# Its checkpoint on the disk keeps that ComfyUI in every run, not only --upgrade: the studio's Install of another option
+# (oneshot-setup-spark.sh --no-render --sound) runs this script too, and would otherwise move ComfyUI back under it
+[ ! -s "$MODELS/MiniMax-H3-Image-Comfy/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors" ] || COMFY_COMMIT="$COMFY_H3IMAGE_COMMIT"
 say "ComfyUI @ ${COMFY_COMMIT:0:8} -> $PREFIX/ComfyUI"
 if [ "$(git -C "$PREFIX/ComfyUI" rev-parse HEAD 2>/dev/null)" != "$COMFY_COMMIT" ]; then
   [ "$VERIFY" = 0 ] || die "ComfyUI is missing or not at the pinned commit"
