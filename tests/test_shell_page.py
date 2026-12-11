@@ -1797,9 +1797,16 @@ def test_a_remake_paint_stays_with_its_picture_and_a_new_clip_drops_the_old_jobs
           let box = remakePanel(o); button(box, "Remove").attrs.onclick();   // the first picture goes
           box = remakePanel(o); button(box, "Use the painted frame").attrs.onclick();
           out.paths = REMAKE.f.pictures.map(p => p.path); out.slotKept = slot === "remake-paint-" + REMAKE.f.pictures[0].id;
-          remakePaint(0); ACT.jobs.remake = "job-r"; remakePanel({ path: "b.mp4" }); out.left = Object.keys(ACT.jobs);""")
+          remakePaint(0); ACT.jobs.remake = "job-r"; ACT.jobs["remake-quick"] = "job-q"; remakePanel({ path: "b.mp4" }); out.left = Object.keys(ACT.jobs);
+          // one press, with no picture of one's own: the studio is asked to paint the first frame and follow with the remake
+          globalThis.asked = []; globalThis.api = async (url, body) => { asked.push([url, body]); return { id: "job-p" }; }; globalThis.poll = () => {}; globalThis.render = () => {};
+          REMAKE.length = 6; REMAKE.f.change = "an old sailor"; box = remakePanel({ path: "b.mp4" }); out.simple = !button(box, "Paint") && !!button(box, "More control");
+          await button(box, "Remake it").attrs.onclick(); out.asked = asked.map(([url, body]) => [url, body.video, body.change, body.pictures === undefined]); out.slot = ACT.jobs["remake-quick"];
+          globalThis.actJob = slot => slot === "remake-quick" ? { id: "job-p", next: "job-n" } : null; remakePanel({ path: "b.mp4" }); out.after = [ACT.jobs.remake, ACT.jobs["remake-quick"] === undefined];""")
         done = subprocess.run(["node", str(Path(scratch) / "harness.js"), str(Path(scratch) / "test.js"), str(ROOT / "app/static/remake.js")], capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr[-2000:]
     out = json.loads(done.stdout.strip().splitlines()[-1])
     assert out["paths"] == ["painted.png"] and out["slotKept"]
     assert out["left"] == []
+    assert out["simple"] and out["asked"] == [["/api/remake/quick", "b.mp4", "an old sailor", True]] and out["slot"] == "job-p"
+    assert out["after"] == ["job-n", True]                                            # the remake that followed takes the painted frame's place

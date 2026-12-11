@@ -338,12 +338,33 @@ length. A segment can open on the last frame of the one before; one button rende
 **Editor** is a single-track timeline: order the clips, set in and out points, preview the sequence, export one file.
 Once the Music tab has a song, *Song under the export* lays it under the whole export.
 
+**Notes** sit beside the Editor's player. Play the sequence, and at any moment that should change press **C** (or
+**+ Note here**): the player pauses there and you type what should change. Click the picture to pin the spot, or drag
+to box it; **Draw** and **Arrow** mark it freehand, and **More** makes the note about a stretch of time or the whole
+clip. **Enter** saves the note, **Shift+Enter** starts a new line, **Esc** cancels. Every note is a dot on the bar under
+the picture: click a dot to see its frame and its marks, click the bar to go anywhere in the sequence.
+
+**Send notes to the agent** sends every open note at once, each with its marked frame, to one conversation in the
+Agent room that this project keeps. The agent re-edits or regenerates what the notes ask for, puts the new versions on
+the timeline and resolves each note with what it changed; the page stays where it is and the list fills in as the
+agent works. A note that went out reads *sent*; a new or changed note makes the button count again. Untick a note to
+keep it back, **Choose where…** picks another conversation or agent, and **Notes** under any clip in the Library, or
+**Leave notes** on a finished render, opens that clip here.
+
+Where Remake is installed, a note about one thing in a clip ("make this helicopter red") is done at its own moment: the
+frame you wrote the note on is repainted, changing what your mark points at, and the clip is re-shot through that frame
+with its camera, motion, timing and sound kept. Up to four notes of one clip go into one re-shoot, each at its moment,
+so mark the thing in the frame where it is clearest. A 14 second clip takes about a quarter of an hour on a DGX Spark at
+480p. **Ctrl+Enter** (⌘+Enter on a Mac) saves the note you are writing and sends at once. If the agent could not work
+(it is not signed in, say), the reason shows above the button and the notes can be sent again, to another agent if you
+like. The local agent waits for the queue: while a render has this machine's memory it starts when the render is done.
+
 ![Library](../samples/ui_library.png)
 
 **Library** lists every render, scout and export. Under a picture: *use* makes it the first frame of a new clip,
 *last frame* ends a clip on it, *edit* opens Edit a picture, and *Turnaround* makes five views. Under a clip: *continue*
-starts a new clip on its last frame, *+ timeline* sends it to the editor, *Upscale*, *Remove a person*, *Remake* (see
-[Remake](#remake)) and *Layer Lab* (see [Layer Lab](#layer-lab)). 🗑 moves a
+starts a new clip on its last frame, *+ timeline* sends it to the editor, *Notes* opens it in the Editor to leave
+notes on, *Upscale*, *Remove a person*, *Remake* (see [Remake](#remake)) and *Layer Lab* (see [Layer Lab](#layer-lab)). 🗑 moves a
 file to `~/ImaginationStudio/trash`.
 
 ![Tutorial (screenshot from 2.4; the tab now has a part for each tab of the app)](../samples/ui_tutorial.png)
@@ -475,9 +496,9 @@ settings and queues ordinary jobs, so the queue, the Sparks and the QA gate trea
 
 | Button | Does | Settings | Needs |
 |---|---|---|---|
-| **Restyle** | The clip made again in a new look, in three steps. 1: the clip's first frame is redrawn in that look by the picture model. 2: Motion Previs reads the clip's motion as a depth layer. 3: the clip is made again from the depth layer and the redrawn frame, so its action, camera and timing stay and the look and the setting are the new frame's. The new clip has the clip's size (the preset of that size, else the nearest size of your own). | the new look (required), picture model, seconds (2 to 15, default the whole clip), keep the clip's sound (default on), seed | MiniMax H3 Ref2VA, Motion Previs and a picture model |
+| **Restyle** | The clip made again in a new look, in three steps. 1: the clip's first frame is redrawn in that look by the picture model. 2: Motion Previs reads the clip's motion as a depth layer. 3: the clip is made again from the depth layer and the redrawn frame, so its action, camera and timing stay and the look and the setting are the new frame's. The new clip has the clip's size (the preset of that size, else the nearest size of your own). Where Remake is installed it takes two steps instead: the frame is redrawn, then Viggle Remake re-shoots the clip from it (up to 14.4 s), which keeps the camera, the motion, the timing and the clip's own sound and takes minutes where the three steps take far longer. A clip without sound, a new soundtrack (keep the clip's sound off) or a look LoRA goes the three-step way. | the new look (required), picture model, seconds (2 to 15, default the whole clip), keep the clip's sound (default on), seed | MiniMax H3 Ref2VA, Motion Previs and a picture model |
 | **Extend** | The clip carried on: a new clip opens on its last frame, then the two are joined into one file, `renders/<job>-extended.mp4`, with the repeated frame at the join dropped. Over 15 seconds the new part is a long take (a chain of clips). | how much longer (5 to 30 s), what happens next (default: the clip's own prompt while the studio remembers it, else "continue the shot"), join (default on), seed | ffmpeg |
-| **Fix** | One thing changed from a sentence ("change the sky to a stormy sunset"), in the same three steps: the first frame is redrawn from the instruction, Motion Previs reads the clip's motion, and the clip is made again from its depth layer and the redrawn frame, so the motion and camera are the clip's and the look the new frame's. | what to change (required), picture model (Qwen 2.1 Turbo or Full, FLUX3-K Fast or Full), keep the clip's sound, seed | MiniMax H3 Ref2VA, Motion Previs and a picture model |
+| **Fix** | One thing changed from a sentence ("change the sky to a stormy sunset"), in the same three steps: the first frame is redrawn from the instruction, Motion Previs reads the clip's motion, and the clip is made again from its depth layer and the redrawn frame, so the motion and camera are the clip's and the look the new frame's. With Remake installed, the same two steps as Restyle. | what to change (required), picture model (Qwen 2.1 Turbo or Full, FLUX3-K Fast or Full), keep the clip's sound, seed | MiniMax H3 Ref2VA, Motion Previs and a picture model |
 
 Restyle and Fix go the way the create wizard goes for a control layer
 ([Motion Previs](production-guide.md#motion-previs-a-shot-into-control-layers-and-a-camera-move)): the clip's depth map is `<Video 1>`,
@@ -579,7 +600,14 @@ prompt say changes. Powered by Viggle Remake. In Apps it is **Remake**.
 - **Change things** (edit): an object is removed or replaced, or the setting, the weather or the light changes, and the
   people stay.
 
-1. Press **Remake** under a clip and choose the mode.
+**In one press.** Press **Remake** under a clip, choose the mode, say **who the person becomes** (or **what changes**) and
+press **Remake it**. The studio takes the clip's first frame, has the picture model repaint it from your words, and
+re-shoots the clip from that picture by itself: two jobs in the queue, the painted frame and then the remake. What cannot
+be remade is refused before anything is painted.
+
+**More control** opens the rest, for a part of the clip, pictures of your own or a prompt of your own:
+
+1. Press **Remake** under a clip, choose the mode and open **More control**.
 2. Choose **the part**: where it starts and its length (90 to 345 frames, 3.75 to 14.4 s, in the counts the model takes).
 3. Say **who the person becomes** (or **what changes**), optionally **what stays**, and **what happens** in the part, with
    times: every wave, turn and line, because the model does what the prompt names and leaves out what it does not
@@ -594,7 +622,7 @@ prompt say changes. Powered by Viggle Remake. In Apps it is **Remake**.
    the studio writes it when the job is queued. Either way the studio transcribes the part (the Captions action's
    speech-to-text) and writes the lines into it, so a recast person talks with the soundtrack instead of only smiling.
    Write a prompt of your own as the target video, not as an instruction.
-6. Choose the **size** (480p, 736p or **Sharp**, the studio's 1376x768) and the **weights**, then press **Remake**.
+6. Choose the **size** (480p, 736p or **Sharp**, the studio's 1376x768) and the **weights**, then press **Remake it**.
 
 **Weights.** **int8**, the default, is Viggle's merged int8 transformer for the mode, which carries its LoRA. **bf16** is
 MiniMax H3's own fl2va transformer with the mode's LoRA beside it on ComfyUI's bypass loader (`--h3-base`). A hub LoRA
@@ -657,7 +685,8 @@ next frame.
      from the clip's other frames and from what is round it: quick, and rough behind a thing that hardly moves.
      **Fill it in properly** makes the real background, in about a minute: the picture editor takes the thing out
      of one frame of the clip, and that frame is carried through the clip with the camera and each frame's light.
-     What a thing throws onto the scene (its shadow, its reflection in a table) is not part of the thing and stays.
+     The shadow or reflection the thing throws beside itself goes with it, for a thing that stays in its place; behind
+     someone who walks through the shot, and before **Fill it in properly** has run, it stays.
    - **Text on it** moves, turns and scales with the thing and takes its light and folds; **Place** puts it where you
      click.
    - **Depth looks:** **fog** (far things into haze), **defocus** (a lens blur away from the **focus** distance; a sharp

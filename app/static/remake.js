@@ -36,7 +36,7 @@ function remakePaint(i) { const f = REMAKE.f, p = f.pictures[i], words = String(
   actQueue("edit", { image: p.path, prompt, seed: Number(f.seed) || 0 }, remakePaintSlot(p)); }
 function remakePanel(o) { const f = REMAKE.f, st = REMAKE.state || {}, redraw = () => render();
   if (REMAKE.for !== o.path) { REMAKE.for = o.path; REMAKE.length = null; f.start = 0; f.frames = 0; f.pictures = []; f.prompt = "";
-    for (const slot of Object.keys(ACT.jobs)) if (slot === "remake" || slot.startsWith("remake-paint-")) delete ACT.jobs[slot]; }  // another clip: the last clip's jobs are not shown under it
+    for (const slot of Object.keys(ACT.jobs)) if (slot === "remake" || slot === "remake-quick" || slot.startsWith("remake-paint-")) delete ACT.jobs[slot]; }  // another clip: the last clip's jobs are not shown under it
   if (typeof LORAS !== "undefined" && !LORAS.length && typeof loadLoras === "function" && !REMAKE.lorasAsked) { REMAKE.lorasAsked = true; loadLoras().then(redraw); }
   const box = el("div", { class: "seg", id: "actpanel", style: "margin-top:12px" },
     el("div", { class: "seghead" }, el("b", {}, "Remake"), el("span", { class: "note", style: "margin:0" }, o.path.split("/").pop()), el("span", { style: "flex:1" }), actChange(o),
@@ -71,16 +71,35 @@ function remakePanel(o) { const f = REMAKE.f, st = REMAKE.state || {}, redraw = 
       if (r.speech && r.speech.length) toast("Heard: " + r.speech.map(s => "“" + s.text + "”").join(" ")); } catch (e) { toast(e.message); }
     REMAKE.writing = false; redraw(); } }, REMAKE.writing ? "Writing…" : "Write the prompt");
   const weights = remakeWeights(f), bf16Off = !!st.bf16_why;
+  // one press: with no painted picture of your own, the studio takes the part's first frame, paints it from the words and
+  // the remake follows by itself (POST /api/remake/quick); with pictures (More control) the remake is queued as it stands
+  const go = async () => { const pins = f.pictures.map(p => p.pin), pinned = pins.filter(p => p !== "");
+    if (pinned.length && pinned.length !== pins.length) return toast("Pin every picture, or none");
+    if (!String(f.prompt).trim() && !String(f.change).trim()) return toast(f.mode === "swap" ? "Say who the person becomes" : "Say what changes");
+    const common = { mode: f.mode, video: o.path, start: Number(f.start) || 0, ...(Number(f.frames) ? { frames: Number(f.frames) } : {}), size: Number(f.size), weights: remakeWeights(f), ...(f.loras.length ? { loras: f.loras } : {}), seed: Number(f.seed) || 0 };
+    if (f.pictures.length) return actQueue("remake", { ...common, pictures: f.pictures.map(p => p.path), ...(pinned.length ? { pins: pins.map(Number) } : {}), ...(String(f.prompt).trim() ? { prompt: f.prompt } : { change: f.change, keep: f.keep, happens: f.happens }) });
+    if (!String(f.change).trim()) return toast((f.mode === "swap" ? "Say who the person becomes" : "Say what changes") + ": the first frame is painted from those words");
+    if (ACT.busy) return; ACT.busy = true; render();
+    try { const job = await api("/api/remake/quick", { ...common, change: f.change, keep: f.keep, happens: f.happens }); ACT.jobs["remake-quick"] = job.id; delete ACT.jobs.remake; toast("Painting the first frame. The remake follows by itself."); poll(); } catch (e) { toast(e.message, 7000); }
+    ACT.busy = false; render(); };
+  const painted = typeof actJob === "function" ? actJob("remake-quick") : null; if (painted && painted.next) { const after = jobs.find(j => j.id === painted.next);  // another painted frame first, or the remake itself
+    if (after && after.kind === "edit") ACT.jobs["remake-quick"] = painted.next; else { ACT.jobs.remake = painted.next; delete ACT.jobs["remake-quick"]; } }
+  const more = !!REMAKE.more || f.pictures.length > 0 || !!String(f.prompt).trim();
   put(box, el("div", { class: "row", style: "align-items:flex-start" }, el("div", { style: "flex:0 0 260px" }, clip),
-    el("div", {}, el("div", { class: "note", style: "margin-top:0" }, "Re-shoots a part of this clip with Viggle Remake. The camera, the motion, the timing and the clip’s own sound stay; what your painted pictures and the prompt say changes. A painted picture is a frame of the clip repainted to show the result: take a frame, press Paint, and pin it at its frame so the result passes through it."),
+    el("div", {}, el("div", { class: "note", style: "margin-top:0" }, "Re-shoots this clip with Viggle Remake: say what it becomes and press Remake it. The camera, the motion, the timing and the clip’s own sound stay."),
       field("Mode", seg("Mode", f.mode, [["swap", "Recast people", "The people become other characters: an invented person, an animal, a mascot"],
         ["edit", "Change things", "An object removed or replaced, the setting, the weather or the light changed; the people stay"]], v => { f.mode = v; })),
+      field(f.mode === "swap" ? "Who the person becomes" : "What changes", bind(f, "change", el("input", { maxlength: 600,
+        placeholder: f.mode === "swap" ? "a tall woman in her sixties with silver braids, a teal fisherman sweater and red rubber boots" : "a heavy snowfall, snow on the pier and the boats; the lifebuoy on the left post is gone" }))),
+      el("div", { class: "row", style: "align-items:center;margin-top:10px" }, el("button", { class: "hot", disabled: ACT.busy || !counts.length, onclick: go }, "Remake it"),
+        el("span", { class: "note", style: "margin:0" }, (f.pictures.length ? "" : "The studio paints the first frame from your words, then re-shoots the clip from it. ") + remakeMinutes(f, st))),
+      el("div", { class: "row", style: "margin-top:10px" }, el("button", { class: "small fit", "aria-expanded": more ? "true" : "false", onclick: () => { REMAKE.more = !more; redraw(); } }, more ? "Less" : "More control"),
+        el("span", { class: "note", style: "margin:0" }, more ? "" : "A part of the clip, your own painted pictures, the prompt, the size, LoRAs and the seed")),
+      ...(!more ? [] : [el("div", { class: "note" }, "A painted picture is a frame of the clip repainted to show the result: take a frame, press Paint, and pin it at its frame so the result passes through it. With none, the first frame is painted for you."),
       el("div", { class: "row" }, field("Part starts at (s)", el("input", { type: "number", min: 0, step: 0.1, value: f.start, style: "max-width:110px", "aria-label": "Where the part starts, in seconds",
         oninput: e => { f.start = Math.max(0, Number(e.target.value) || 0); } , onchange: redraw })),
         field("Part length", el("select", { "aria-label": "How many frames the part has", onchange: e => { f.frames = Number(e.target.value); redraw(); } },
           counts.length ? counts.map(n => el("option", { value: n, selected: n === Number(f.frames) }, n + " frames · " + (n / 24).toFixed(2) + " s")) : el("option", { value: "" }, "the clip is shorter than 3.75 s")))),
-      field(f.mode === "swap" ? "Who the person becomes" : "What changes", bind(f, "change", el("input", { maxlength: 600,
-        placeholder: f.mode === "swap" ? "a tall woman in her sixties with silver braids, a teal fisherman sweater and red rubber boots" : "a heavy snowfall, snow on the pier and the boats; the lifebuoy on the left post is gone" }))),
       field("What stays (optional)", bind(f, "keep", el("input", { maxlength: 400, placeholder: "the pier, the boats and the sea" }))),
       field("What happens (optional, with times)", el("div", {}, bind(f, "happens", el("textarea", { rows: 2, maxlength: 800,
         placeholder: "walks toward the camera, waves from 0.6 s to 2.6 s, swings an arm out at 3.3 s, then talks to the camera in a close-up" })),
@@ -101,14 +120,8 @@ function remakePanel(o) { const f = REMAKE.f, st = REMAKE.state || {}, redraw = 
           el("input", { type: "number", step: 0.05, value: l.strength, style: "max-width:90px", "aria-label": "Strength", oninput: e => { l.strength = Number(e.target.value); } }),
           el("button", { class: "small", onclick: () => { f.loras.splice(i, 1); redraw(); } }, "Remove"))), bf16Off ? el("div", { class: "note" }, st.bf16_why) : loraPick,
         el("div", { class: "note" }, "A look LoRA changes little here: the look comes from the clip and your painted pictures, so paint the look into them (or Restyle the result)."))),
-      field("Seed", bind(f, "seed", el("input", { type: "number", min: 0, style: "max-width:120px" }))),
-      el("div", { class: "note" }, st.licence || ""),
-      el("button", { class: "hot", disabled: ACT.busy || !counts.length, onclick: () => { if (!f.pictures.length) return toast("Add a painted picture first");
-        const pins = f.pictures.map(p => p.pin), pinned = pins.filter(p => p !== "");
-        if (pinned.length && pinned.length !== pins.length) return toast("Pin every picture, or none");
-        if (!String(f.prompt).trim() && !String(f.change).trim()) return toast(f.mode === "swap" ? "Say who the person becomes, or write the prompt" : "Say what changes, or write the prompt");
-        actQueue("remake", { mode: f.mode, video: o.path, start: Number(f.start) || 0, frames: Number(f.frames), size: Number(f.size), weights: remakeWeights(f),
-          pictures: f.pictures.map(p => p.path), ...(pinned.length ? { pins: pins.map(Number) } : {}),
-          ...(String(f.prompt).trim() ? { prompt: f.prompt } : { change: f.change, keep: f.keep, happens: f.happens }), ...(f.loras.length ? { loras: f.loras } : {}), seed: Number(f.seed) || 0 }); } }, "Remake"))),
+      field("Seed", bind(f, "seed", el("input", { type: "number", min: 0, style: "max-width:120px" })))]),
+      el("div", { class: "note" }, st.licence || ""))),
+    actShow("remake-quick", job => el("div", { class: "note" }, "The first frame is painted. The remake is next in the queue.")),
     actShow("remake", job => el("div", { style: "margin-top:8px" }, el("label", {}, "Remade"), el("video", { class: "main", src: file(job.outputs[0]), controls: true }))));
   return box; }

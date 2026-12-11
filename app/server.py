@@ -1588,6 +1588,10 @@ def bolt_need(job: dict, resident_gb: float) -> tuple[bool, str] | None:
         left, floor = have - peak, one.guard_gb
         return left >= floor, (f"{have:.0f} GB available with Bolt resident, the job's measured peak about {peak:.0f} GB, "
                                f"{left:.0f} GB left against a floor of {floor:g}")
+    if kind in remake.KINDS:
+        # Remake's peaks are measured with the machine to itself, and they are ComfyUI's alone: with Bolt loading beside a
+        # 480p part the GPU ran out of memory and the render died, though the figures said it fitted. Bolt waits.
+        return False, "a remake's memory is measured with the machine to itself"
     room = bolt_room_mb(resident_gb)
     if room is None:
         return None
@@ -2798,6 +2802,8 @@ def perform_job(job: dict, worker: dict | None = None) -> None:
                 swap.tidy(HOME, job["id"])
             if job["kind"] in remake.KINDS:  # nor a remake's cut part
                 shutil.rmtree(HOME / "renders" / f".remake-{job['id']}", ignore_errors=True)
+            if job["kind"] == "edit" and job["status"] == "done" and isinstance(job["params"].get("remake"), dict):
+                remake_build.follow(job)  # Remake in one press: the painted frame is done, the remake follows (remake.py)
             if job["kind"] in layerlab.KINDS and job["status"] != "done":  # nor a Layer Lab step's half-made find, layer or edit
                 layerlab_tidy(job)
 
@@ -2824,7 +2830,7 @@ threading.Thread(target=work, daemon=True).start()
 def public(job: dict) -> dict:
     out = {k: job.get(k) for k in ("id", "kind", "status", "title", "outputs", "progress", "error", "created",
                                     "started", "finished", "estimate", "engine", "qa", "passes", "pace", "source", "shot",
-                                    "negations", "sparks", "spark", "placement", "moved", "voice", "music", "soundtrack", "render")}
+                                    "negations", "sparks", "spark", "placement", "moved", "voice", "music", "soundtrack", "render", "next")}
     # by this machine's clock: the page may be open on another one
     out["elapsed"] = (job.get("finished") or time.time()) - job["started"] if job.get("started") else None
     out["log"] = job["log"][-3000:]
@@ -4223,7 +4229,8 @@ swap_router, swap_build, swap_title, swap_source, swap_estimate = swap.attach(HO
 app.include_router(swap_router)
 import remake  # noqa: E402  (Remake: Viggle Remake recasts people or changes things in a part of a clip, a Library action, beside this file)
 remake_router, remake_build, remake_title, remake_source, remake_estimate = remake.attach(HOME, PACK, SPARK, inside, relative, media_seconds,
-                                                                                          held_room, lora_resolve, lora_lead)
+                                                                                          held_room, lora_resolve, lora_lead,
+                                                                                          queue=lambda body: queue_job(body), frame=lambda body: take_frame(body))
 app.include_router(remake_router)
 import layerlab  # noqa: E402  (Layer Lab: find a thing in a finished shot, make it a layer, delete or move it, a Library action, beside this file)
 layerlab_router, layerlab_build, layerlab_title, layerlab_source, layerlab_estimate, layerlab_measured, layerlab_tidy = layerlab.attach(HOME, PACK, SPARK, inside, relative, held_room)

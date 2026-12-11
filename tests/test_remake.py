@@ -44,7 +44,7 @@ def keep_environment(monkeypatch):
             os.environ[k] = v
 
 
-def stand_in(tmp_path, spark=True, length=8.0, installed=True, base=True, loras=None):
+def stand_in(tmp_path, spark=True, length=8.0, installed=True, base=True, loras=None, queue=None, frame=None):
     home = tmp_path / "home"
     for name in ("renders", "uploads"):
         (home / name).mkdir(parents=True, exist_ok=True)
@@ -79,7 +79,7 @@ def stand_in(tmp_path, spark=True, length=8.0, installed=True, base=True, loras=
         return prompt.replace("[Shot 1] ", "[Shot 1] 80s_horror_wk. ", 1)
 
     router, build, title, source, guess = remake.attach(home, ROOT, spark, inside, lambda p: str(Path(p).relative_to(home.resolve())),
-                                                        lambda path: (length, True), None, resolve, lead)
+                                                        lambda path: (length, True), None, resolve, lead, queue=queue, frame=frame)
     return SimpleNamespace(home=home, router=router, build=build, title=title, source=source, guess=guess, models=models, prefix=prefix)
 
 
@@ -411,3 +411,138 @@ def test_with_a_workload_governor_bolt_gives_way_before_a_job_starts_the_rendere
     assert not server.governed_start("music")
     monkeypatch.setattr(server.urllib.request, "urlopen", lambda *a, **k: contextlib.nullcontext())
     assert not server.governed_start("remake")  # the renderer runs inside its reservation: Bolt may stay beside it
+
+
+def test_one_press_paints_the_first_frame_and_the_remake_follows_with_it_pinned(tmp_path, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    queued, taken = [], []
+
+    def queue(body):
+        queued.append(body)
+        return {"id": f"job-{len(queued)}", **body}
+
+    def frame(body):
+        taken.append(body)
+        return {"path": "uploads/a.png"}
+
+    s = stand_in(tmp_path, queue=queue, frame=frame)
+    monkeypatch.setattr(remake, "speech_lines", lambda *a, **k: [], raising=False)
+    app = FastAPI()
+    app.include_router(s.router)
+    client = TestClient(app)
+    made = client.post("/api/remake/quick", json={"mode": "swap", "video": "uploads/clip.mp4", "start": 1, "frames": 124, "size": 480,
+                                                  "change": "  an old sailor   with a white beard ", "seed": 5}).json()
+    assert taken == [{"path": "uploads/clip.mp4", "at": 1.0}]                          # the part's own first frame
+    paint = queued[0]
+    assert paint["kind"] == "edit" and paint["params"]["image"] == "uploads/a.png" and paint["params"]["seed"] == 5
+    assert paint["params"]["prompt"] == remake.PAINT["swap"].format(change="an old sailor with a white beard")
+    want = paint["params"]["remake"]
+    assert want == {"video": "uploads/clip.mp4", "start": 1, "frames": 124, "size": 480, "seed": 5, "mode": "swap", "change": "an old sailor with a white beard"}
+    assert made["id"] == "job-1" and len(queued) == 1                                  # nothing is remade before the picture is
+
+    job = {"id": "job-1", "status": "done", "outputs": ["scouts/painted.png"], "params": paint["params"], "log": ""}
+    s.build.follow(job)
+    assert queued[1] == {"kind": "remake", "params": {**want, "pictures": ["scouts/painted.png"], "pins": [0]}}
+    assert job["next"] == "job-2" and "job-2" in job["log"]
+    # the frame of a moment: painted where a note was drawn, and the remake passes through it at that frame
+    client.post("/api/remake/quick", json={"mode": "edit", "video": "uploads/clip.mp4", "start": 1, "at": 3.5, "frames": 124, "change": "the helicopter is red"})
+    moment = queued[2]
+    assert taken[-1] == {"path": "uploads/clip.mp4", "at": 3.5} and moment["title"] == "Remake: paint the frame at 3.5 s"
+    s.build.follow({"id": "job-3", "status": "done", "outputs": ["scouts/moment.png"], "params": moment["params"], "log": ""})
+    assert queued[3]["params"]["pins"] == [60] and queued[3]["params"]["pictures"] == ["scouts/moment.png"]
+    late = client.post("/api/remake/quick", json={"mode": "edit", "video": "uploads/clip.mp4", "start": 1, "at": 7, "frames": 124, "change": "x"})
+    assert late.status_code == 400 and len(queued) == 4                               # a moment outside the part: refused, nothing painted
+    # two notes at two moments: each is painted with its own words, one after the other, then one remake passes through both
+    del queued[2:]
+    client.post("/api/remake/quick", json={"mode": "edit", "video": "uploads/clip.mp4", "start": 1, "frames": 124, "change": "two helicopters are red",
+                                           "moments": [{"at": 5, "change": "the last helicopter is red"}, {"at": 2, "change": "the near helicopter is red"}]})
+    one = queued[2]
+    assert one["title"] == "Remake: paint the frame at 2 s" and one["params"]["prompt"] == remake.PAINT["edit"].format(change="the near helicopter is red")
+    first = {"id": "job-3", "status": "done", "outputs": ["scouts/one.png"], "params": one["params"], "log": ""}
+    s.build.follow(first)
+    two = queued[3]
+    assert two["kind"] == "edit" and two["title"] == "Remake: paint the frame at 5 s" and taken[-1] == {"path": "uploads/clip.mp4", "at": 5.0}
+    assert two["params"]["prompt"] == remake.PAINT["edit"].format(change="the last helicopter is red") and first["next"] == "job-4"
+    s.build.follow({"id": "job-4", "status": "done", "outputs": ["scouts/two.png"], "params": two["params"], "log": ""})
+    assert queued[4]["kind"] == "remake" and queued[4]["params"]["pictures"] == ["scouts/one.png", "scouts/two.png"] and queued[4]["params"]["pins"] == [24, 96]
+    assert queued[4]["params"]["change"] == "two helicopters are red"
+    same = client.post("/api/remake/quick", json={"mode": "edit", "video": "uploads/clip.mp4", "frames": 124, "change": "x", "moments": [{"at": 2}, {"at": 2}]})
+    assert same.status_code == 400 and "its own time" in same.json()["detail"] and len(queued) == 5
+    del queued[2:]
+    for other in ({**job, "status": "failed"}, {**job, "outputs": []}, {**job, "params": {"image": "uploads/a.png"}}):
+        s.build.follow(other)                                                          # a failed paint, or an Edit of its own: no remake
+    assert len(queued) == 2
+
+    def refuses(body):
+        raise HTTPException(400, "the queue is closed")
+    (tmp_path / "second").mkdir()
+    closed = stand_in(tmp_path / "second", queue=refuses, frame=frame)
+    late = {"id": "job-9", "status": "done", "outputs": ["scouts/painted.png"], "params": paint["params"], "log": ""}
+    closed.build.follow(late)                                                          # never fails the paint job: it says why
+    assert "next" not in late and "could not follow: the queue is closed" in late["log"]
+
+
+@pytest.mark.parametrize("change, said", [({"change": " "}, "say who the person becomes"), ({"mode": "edit", "change": ""}, "say what changes"),
+                                          ({"frames": 91}, "17n + 5"), ({"video": "uploads/none.mp4"}, "clip"), ({"start": 7.5, "frames": 124}, "past its end")])
+def test_one_press_refuses_before_anything_is_painted(tmp_path, change, said):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    queued = []
+    s = stand_in(tmp_path, queue=lambda body: queued.append(body) or {"id": "x"}, frame=lambda body: {"path": "uploads/a.png"})
+    app = FastAPI()
+    app.include_router(s.router)
+    r = TestClient(app).post("/api/remake/quick", json={"mode": "swap", "video": "uploads/clip.mp4", "frames": 124, "change": "an old sailor", **change})
+    assert r.status_code == 400 and said in r.json()["detail"] and not queued
+
+
+def test_one_press_says_what_fits_before_painting_when_the_size_does_not(tmp_path, monkeypatch):
+    import sys
+    from types import SimpleNamespace as NS
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    queued = []
+    s = stand_in(tmp_path, queue=lambda body: queued.append(body) or {"id": "x"}, frame=lambda body: {"path": "uploads/a.png"})
+    monkeypatch.setitem(sys.modules, "memory_guard", NS(remake_check=lambda size, frames, weights, available_mb=None: {
+        "fits": size == 480, "reason": "" if size == 480 else "Remake at Sharp needs about 111 GB. 480p fits: choose it in the panel."}))
+    app = FastAPI()
+    app.include_router(s.router)
+    body = {"mode": "edit", "video": "uploads/clip.mp4", "frames": 124, "change": "the helicopter is red"}
+    r = TestClient(app).post("/api/remake/quick", json={**body, "size": 768})
+    assert r.status_code == 400 and "480p fits" in r.json()["detail"] and not queued
+    assert TestClient(app).post("/api/remake/quick", json={**body, "size": 480}).status_code == 200 and len(queued) == 1
+
+
+def test_the_page_paints_with_the_same_words_as_one_press():
+    page = (ROOT / "app/static/remake.js").read_text()
+    for mode in ("swap", "edit"):
+        before, after = remake.PAINT[mode].split("{change}")
+        assert before in page and after in page
+    assert "/api/remake/quick" in page and "More control" in page
+
+
+def test_an_agent_remakes_a_clip_in_one_call_and_is_told_what_followed(monkeypatch):
+    import importlib.util
+    import json
+    spec = importlib.util.spec_from_file_location("studio_mcp_remake", ROOT / "mcp/studio-mcp.py")
+    mcp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mcp)
+    sent = []
+    monkeypatch.setattr(mcp, "call", lambda method, path, body=None, **_: sent.append((method, path, body)) or
+                        {"id": "j1", "kind": "edit", "status": "queued", "outputs": [], "next": "j2"})
+    listed = {t["name"]: t for t in mcp.answer({"method": "tools/list"})["tools"]}
+    assert listed["remake_clip"]["inputSchema"]["required"] == ["video", "mode", "change"]
+    reply = mcp.answer({"method": "tools/call", "params": {"name": "remake_clip", "arguments": {
+        "video": "renders/a.mp4", "mode": "edit", "change": "the nearer helicopter is bright red", "start": 4, "seconds": 5.2, "keep": ""}}})
+    assert not reply.get("isError"), reply
+    assert json.loads(reply["content"][0]["text"])["next"] == "j2"                      # the remake that follows the painted frame
+    sent = [one for one in sent if one[:2] != ("GET", "/api/state")]
+    assert sent == [("POST", "/api/remake/quick", {"video": "renders/a.mp4", "mode": "edit", "change": "the nearer helicopter is bright red", "start": 4, "frames": 124})]
+    import agents
+    import review
+    assert "remake_clip" in agents.MAKERS and "remake_clip" in agents.STUDIO_TOOLS
+    assert "remake_clip" in (ROOT / "app/review.py").read_text() and review is not None

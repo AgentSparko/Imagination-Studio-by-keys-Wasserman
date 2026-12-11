@@ -12,6 +12,13 @@ itself as a reference video is followed so closely that the clip comes back unch
 edited first frame were both ignored), while a depth map of it carries only the structure, motion and camera, and
 the look and the setting come from the first-frame picture. The whole frame is redrawn, so small details can change.
 
+Where Viggle Remake is installed (app/remake.py), Restyle and Fix take two steps instead: the first frame redrawn, then
+the clip re-shot from it by Remake's edit mode with that frame pinned at the start, which keeps the camera, the motion,
+the timing and the clip's own sound with no depth layer between. Measured on a DGX Spark with the same clip and the same
+redrawn frame: the depth way lost a watercolour look (the depth map's grey and black came through), Remake held it for the
+whole clip, and a 15 s clip takes minutes where the depth way takes hours. The depth way stays for what Remake does not
+take: a clip without sound, a new soundtrack, a look LoRA, a chosen motion mode, ``engine: "depth"``.
+
 Each is queued through the studio's own jobs (``video``, ``long`` and ``edit``) and the Motion Previs analysis queue
 (motion.py), so the queues, the Sparks, the QA gate and the Library treat the results like any other. A step that
 follows another (Extend's join, the analysis after the frame, the clip after the analysis) is started by ``then``,
@@ -32,6 +39,8 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
 
+import remake
+
 KINDS = ("restyle", "extend", "fix")
 TITLES = {"restyle": "Restyle", "extend": "Extend", "fix": "Fix"}
 # presets the model renders at their own size (no 2x decoder, no crop of a larger picture): a clip of that size keeps it
@@ -40,7 +49,12 @@ REFERENCE_SECONDS = (2.0, 15.0)   # what Ref2VA takes of a reference video (serv
 EXTEND_SECONDS = (5, 30)
 REDRAW = "Redraw this frame as: {look}; keep the composition"   # Restyle's first frame
 LOOK = "The look of the clip is that of <Picture 1>: {look}."   # the shot's words in the final prompt
+# a Fix's words are an instruction ("make the helicopter red"), which is no look: the prompt says it is done in the picture
+FIXED = "The clip is as <Picture 1> shows it, with this change already made in it: {look}."
 STEPS = ("the first frame", "the motion", "the clip")
+# Remake's words for what changed (its prompt is written from them): a look is said of the whole picture
+REMADE = {"restyle": "the whole picture has the look of the painted picture: {look}", "fix": "{look}"}
+REMAKE_NOTE = "The clip is re-shot from the redrawn frame by Viggle Remake: the camera, the motion, the timing and the clip's own sound stay."
 WATCH = 2.0   # seconds between two looks at a running analysis
 CONTINUE = "continue the shot"
 IMAGE_MODELS = ("qwen", "qwen-full", "flux3k-fast", "flux3k-full")
@@ -242,6 +256,12 @@ def attach(studio):
         edit = {"image": studio.relative(frame), "prompt": words, "image_model": model, "seed": seed, "size": "source"}
         if loras and model == "qwen" and kind == "fix":
             edit["loras"] = loras
+        remade = by_remake(kind, clip, info, params, look, edit, frame, keep, loras, mode, seed)
+        if remade is not None:
+            title = TITLES[kind]
+            return {"steps": [{"kind": "edit", "title": f"{title}: {name} (1/2: {STEPS[0]})", "params": edit},
+                              {"kind": "remake", "title": f"{title}: {name} (2/2: {STEPS[2]})", "params": remade}],
+                    "notes": notes + [REMAKE_NOTE]}
         made = size(info)
         video = {"references": [], "reference_videos": [], "reference_video_sound": keep, "seconds": seconds, "seed": seed, **made}
         if loras and kind == "restyle":
@@ -265,6 +285,38 @@ def attach(studio):
                           {"kind": "video", "title": f"{title}: {name} (3/3: {STEPS[2]})", "params": video, "look": look,
                            "keep": keep, "sound_from": studio.relative(ref)}],
                 "notes": notes}
+
+    def by_remake(kind: str, clip: Path, info: dict, params: dict, look: str, edit: dict, frame: Path, keep: bool, loras, mode,
+                  seed: int) -> dict | None:
+        """The last step as a Remake job (edit mode, the redrawn frame pinned at the start), or None where the depth way
+        is the one: Remake not installed or not able to take this clip, a clip without sound or a new soundtrack asked
+        for (Remake keeps the clip's own), a look LoRA, a chosen motion mode, ``engine: "depth"``. For a Fix the frame is
+        repainted with Remake's own words, which hold the framing. The settings are checked now, with the clip's own frame
+        standing in; the memory is asked when the job starts, as for any remake."""
+
+        build = getattr(studio, "remake_build", None)
+        if build is None or params.get("engine") == "depth" or mode or not keep or (loras and kind == "restyle"):
+            return None
+        short = min(info["width"], info["height"])
+        chosen = params.get("size") if params.get("size") in remake.SIZES else 768 if short >= 760 else 736 if short >= 700 else 480
+        want = {"mode": "edit", "video": studio.relative(clip), "start": 0, "size": chosen, "weights": "int8", "seed": seed,
+                "change": REMADE[kind].format(look=look.rstrip("."))}
+        if kind == "restyle" and params.get("seconds") not in (None, ""):
+            want["frames"] = remake.frames_for(number(params, "seconds", 5))
+        try:
+            if build.missing("edit", "int8"):
+                return None
+            checked = build.settings({**want, "pictures": [studio.relative(frame)], "pins": [0], "prompt": "written when the frame is redrawn"})
+            # the clip's own size where this machine has the memory for it over that many frames, else the next smaller
+            fitting = [one for one in sorted(remake.SIZES, reverse=True) if one <= chosen and build.guard(one, checked["frames"], "int8")["fits"]]
+            if not fitting:
+                return None
+            want["size"], want["most"] = fitting[0], chosen  # most: the clip's own size, asked again when the frame is done
+        except Exception:  # noqa: BLE001 - a clip Remake does not take (shorter than its shortest part): the depth way
+            return None
+        if kind == "fix":
+            edit["prompt"] = remake.PAINT["edit"].format(change=look.rstrip("."))
+        return want
 
     def chosen_mode(described: dict) -> str:
         """actor-motion where the pose pass found a person in the clip, object-motion where it ran and found nobody,
@@ -297,7 +349,7 @@ def attach(studio):
         # the template's own sentences, with its "photorealistic" left out: the look is the redrawn frame's, which may
         # be a watercolour or a cartoon
         template = studio.motion_template(motion, 1)
-        fields = {"scene": LOOK.format(look=step["look"].rstrip(".")), "action": "", "camera": "", "dialogue": [], "soundscape": "",
+        fields = {"scene": (FIXED if chain.get("kind") == "fix" else LOOK).format(look=step["look"].rstrip(".")), "action": "", "camera": "", "dialogue": [], "soundscape": "",
                   "music": "N/A", "subjects": [""], "video_subjects": [""], "audio_notes": [], "video_sound": sound, "motion": motion,
                   "lead": template.get("lead", "").replace("A photorealistic video", "A video"),
                   "avoid": template.get("avoid", "").replace("The picture is photorealistic throughout, continuing the look of <Picture 1>",
@@ -456,6 +508,22 @@ def attach(studio):
                 job["outputs"] = [studio.relative(target)] + [p for p in job["outputs"] if p != studio.relative(target)]
                 chain["outputs"] = list(job["outputs"])
                 job["log"] = (job.get("log") or "") + f"[studio] joined with {chain['join']}: {studio.relative(target)}\n"
+            elif chain["pending"] and chain["pending"][0]["kind"] == "remake":
+                step = chain["pending"][0]  # the redrawn frame is the remake's one picture, pinned at its first frame
+                params = {k: v for k, v in step["params"].items() if k != "most"}
+                params.update(pictures=[job["outputs"][0]], pins=[0])
+                try:  # the size again, now that the frame is done: what was in memory when the chain was planned may be gone
+                    frames = studio.remake_build.settings({**params, "prompt": "written when the remake is queued"})["frames"]
+                    larger = [one for one in sorted(remake.SIZES, reverse=True)
+                              if params["size"] < one <= step["params"].get("most", 0) and studio.remake_build.guard(one, frames, "int8")["fits"]]
+                    if larger:
+                        params["size"] = larger[0]
+                except Exception:  # noqa: BLE001 - the planned size stands
+                    pass
+                made = studio.queue_job({"kind": "remake", "title": step["title"], "params": params})
+                chain["pending"].pop(0)
+                chain["steps"].append(made["id"])
+                job["log"] = (job.get("log") or "") + f"[studio] the clip is queued, re-shot from this frame by Remake: {made['id']}\n"
             elif chain["pending"]:
                 chain["frame"] = job["outputs"][0]  # the redrawn first frame
                 said = analyse(chain)

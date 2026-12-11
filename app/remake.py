@@ -239,7 +239,14 @@ def on_card() -> bool:
         return False
 
 
-def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds, room=None, lora_resolve=None, lora_lead=None):
+# What the picture model is told when it repaints a frame of the part (the page's Paint, and the one-press Remake):
+# the frame keeps its framing and its pose, so the result can pass through it where it is pinned.
+PAINT = {"swap": "Replace the person completely with {change}, in exactly the same pose, position and size in frame, at exactly the same camera distance "
+                 "and framing (a close-up stays a close-up). Only one person in the picture. Everything else in the picture stays exactly as it is.",
+         "edit": "Keep the picture exactly as it is, with exactly the same framing and camera distance and every person in the same pose, and change only this: {change}."}
+
+
+def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds, room=None, lora_resolve=None, lora_lead=None, queue=None, frame=None):
     """``media_seconds(path)``: (seconds, has sound) of a media file. ``room``: the memory a render has here (MB, or
     None), the server's held_room. ``lora_resolve(specs, target)`` and ``lora_lead(prompt, picked)``: the LoRA hub's
     (loras.py), the files to load and their trigger words put at the start of [Shot 1]."""
@@ -468,5 +475,92 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds,
         except (TypeError, ValueError):
             return None
 
+    @router.post("/api/remake/quick")
+    def quick(body: dict) -> dict:
+        """Remake in one press: the part's first frame is taken and repainted from the words (an Edit job), and the
+        remake follows by itself with that picture pinned at frame 0 (``follow``). What cannot be remade is refused
+        here, before anything is painted. Returns the Edit job; its ``next`` names the remake once it is queued."""
+
+        if queue is None or frame is None:
+            raise HTTPException(501, "Remake in one press is not available here")
+        if not isinstance(body, dict):
+            raise HTTPException(400, "the request is an object of the remake's settings")
+        mode = body.get("mode", "swap")
+        if mode not in MODES:
+            raise HTTPException(400, "the mode is swap or edit")
+        change = body.get("change")
+        if not isinstance(change, str) or not change.strip():
+            raise HTTPException(400, "say who the person becomes" if mode == "swap" else "say what changes")
+        why = missing(mode, body.get("weights", "int8") if body.get("weights") in WEIGHTS else "int8")
+        if why:
+            raise HTTPException(400, why)
+        clip = media(body.get("video"), CLIPS, "a clip")
+        start = number(body, "start", 0.0)
+        if start < 0:
+            raise HTTPException(400, "the part starts at 0 s or later")
+        want = {key: body[key] for key in ("video", "start", "frames", "size", "weights", "keep", "happens", "seed", "loras") if body.get(key) is not None}
+        want.update(mode=mode, change=" ".join(change.split())[:600])
+        # the frames that are painted: the part's first, or up to four moments of the clip (``moments``: [{at, change}],
+        # or one ``at``), each the moment a note was drawn on, say. The remake passes through each at its frame.
+        given = body.get("moments") if body.get("moments") not in (None, "", []) else [{"at": body.get("at")}]
+        if not isinstance(given, list) or not all(isinstance(m, dict) for m in given) or len(given) > PICTURES_MOST:
+            raise HTTPException(400, f"moments is a list of one to {PICTURES_MOST} objects, each with at (seconds of the clip) and optionally change")
+        moments = []
+        for one in given:
+            at = number(one, "at", start)
+            pin = int(round((at - start) * FPS))
+            if pin < 0:
+                raise HTTPException(400, "a frame to paint is in the part: at is its start or later")
+            words = " ".join(str(one.get("change") or "").split())[:600] or want["change"]
+            moments.append({"at": at, "pin": pin, "change": words})
+        moments.sort(key=lambda m: m["pin"])
+        if len({m["pin"] for m in moments}) != len(moments):
+            raise HTTPException(400, "two moments are the same frame: give each its own time")
+        first = frame({"path": relative(clip), "at": moments[0]["at"]})["path"]
+        chosen = settings({**want, "pictures": [first] * len(moments), "pins": [m["pin"] for m in moments],
+                           "prompt": "the remake's own, written when it follows"})
+        found = guard(chosen["size"], chosen["frames"], chosen["weights"])
+        if not found["fits"]:  # a size this machine has no memory for, said now with what fits, not after the frame is painted
+            raise HTTPException(400, found["reason"])
+        return paint(want, {"moments": moments, "made": []}, number(body, "seed", SEED, int), first)
+
+    def paint(want: dict, plan: dict, seed: int, taken: str | None = None) -> dict:
+        """The Edit job that paints the next moment of a one-press remake."""
+
+        moment = plan["moments"][len(plan["made"])]
+        if taken is None:
+            taken = frame({"path": want["video"], "at": moment["at"]})["path"]
+        title = "Remake: paint the first frame" if not moment["pin"] else f"Remake: paint the frame at {moment['at']:g} s"
+        return queue({"kind": "edit", "title": title, "params": {"image": taken, "prompt": PAINT[want["mode"]].format(change=moment["change"]),
+                                                               "seed": seed, "remake": want, "remake_plan": plan}})
+
+    def follow(job: dict) -> None:
+        """What follows a painted frame: called when an Edit job that carries ``remake`` is done. The next moment is
+        painted, or with all of them painted the remake is queued, each picture pinned at its frame. Never fails that
+        job: what went wrong is said in its log."""
+
+        params = job.get("params") or {}
+        want = params.get("remake")
+        if queue is None or not isinstance(want, dict) or job.get("status") != "done" or not job.get("outputs"):
+            return
+        try:
+            plan = params.get("remake_plan") or {"moments": [{"at": want.get("start") or 0, "pin": 0, "change": want.get("change")}], "made": []}
+            made = list(plan["made"]) + [job["outputs"][0]]
+            if len(made) < len(plan["moments"]):
+                after = paint(want, {"moments": plan["moments"], "made": made}, int(params.get("seed") or SEED))
+                job["next"] = after["id"]
+                job["log"] = (job.get("log") or "") + f"[studio] the next frame is painted before the remake: {after['id']}\n"
+                return
+            after = queue({"kind": "remake", "params": {**want, "pictures": made, "pins": [m["pin"] for m in plan["moments"]]}})
+            job["next"] = after["id"]
+            where = "its first frame" if plan["moments"][-1]["pin"] == 0 else "its frame" if len(made) == 1 else "their frames"
+            job["log"] = (job.get("log") or "") + (f"[studio] the remake follows with this picture pinned at {where}: {after['id']}\n" if len(made) == 1
+                                                   else f"[studio] the remake follows with the {len(made)} pictures pinned at {where}: {after['id']}\n")
+        except Exception as error:  # noqa: BLE001
+            job["log"] = (job.get("log") or "") + f"[studio] the remake could not follow: {getattr(error, 'detail', error)}\n"
+
+    build.follow = follow
+    build.settings = settings  # a remake's settings checked without building it (revise.py: Restyle and Fix through Remake)
+    build.guard = guard
     build.missing = missing  # why Remake cannot run here, for a Layer Lab swatch's final (layers.py, RECAST)
     return router, build, title, source_of, guess

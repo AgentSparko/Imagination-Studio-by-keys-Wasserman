@@ -121,7 +121,9 @@ TOOLS = [
     {"name": "restyle_clip", "description": "Make a Library clip again in a new look, in three steps: its first frame redrawn in the look, "
                                             "its motion read by Motion Previs, then the clip made from its depth layer and the new frame "
                                             "(Ref2VA), so its motion, camera and timing stay. At most 15 s (a longer clip is cut to its "
-                                            "first 15). Returns the first job; list_jobs shows the last (its title ends \"3/3: the clip\").",
+                                            "first 15). Where Remake is installed it is two steps: the frame, then the clip re-shot from it by Viggle Remake "
+                                            "(minutes). Returns the first job; list_jobs shows the "
+                                            "last (its title ends \"the clip\").",
      "inputSchema": text_schema({"video": {"type": "string", "description": "Library path of the clip"},
                                  "prompt": {"type": "string", "description": "the new look (\"a watercolour painting\", \"16 mm film\")"},
                                  "keep_sound": {"type": "boolean", "description": "keep the clip's own sound (default true)"},
@@ -138,12 +140,32 @@ TOOLS = [
     {"name": "fix_clip", "description": "Change one thing in a Library clip from an instruction, in three steps: its first frame is "
                                         "redrawn by the picture model (the whole frame, no mask), its motion is read by Motion Previs, "
                                         "then the clip is made again from its depth layer and that frame. Returns the first job; the "
-                                        "last is queued when the analysis finishes (list_jobs: its title ends \"3/3: the clip\").",
+                                        "last is queued when the analysis finishes (list_jobs: its title ends \"the clip\"). Where Remake is "
+                                        "installed it is two steps: the frame, then the clip re-shot from it by Viggle Remake (minutes).",
      "inputSchema": text_schema({"video": {"type": "string", "description": "Library path of the clip"},
                                  "instruction": {"type": "string", "description": "the change, e.g. change the sky to a stormy sunset"},
                                  "image_model": {"type": "string", "enum": ["qwen", "qwen-full", "flux3k-fast", "flux3k-full"]},
                                  "keep_sound": {"type": "boolean", "description": "keep the clip's own sound (default true)"},
                                  "seed": {"type": "integer"}}, ("video", "instruction"))},
+    {"name": "remake_clip", "description": "Remake (Viggle Remake): re-shoot a Library clip, or a 3.75 to 14.4 s part of it, with one "
+                                           "thing changed (mode edit: an object, a colour, the weather, the light, the setting) or its "
+                                           "people recast (mode swap). The camera, the motion, the timing and the clip's own sound stay. "
+                                           "The studio paints the part's first frame (or the moments you name) from your words and the remake follows "
+                                           "by itself: this returns the first paint job, and each finished job names the one after it (its `next`), "
+                                           "the last being the remake. "
+                                           "The first choice for one change in a clip where Remake is installed: minutes at 480, where "
+                                           "fix_clip takes far longer. Its first output is the remade part.",
+     "inputSchema": text_schema({"video": {"type": "string", "description": "Library path of the clip"},
+                                 "mode": {"type": "string", "enum": ["edit", "swap"], "description": "edit changes things and keeps the people; swap recasts the people"},
+                                 "change": {"type": "string", "description": "edit: what changes, as it should look (the nearer helicopter is bright red). swap: who the person becomes, described head to toe"},
+                                 "start": {"type": "number", "description": "where the part starts, in seconds (default 0)"},
+                                 "seconds": {"type": "number", "description": "how long the part is, 3.75 to 14.4 (default: to the clip's end, 14.4 at most)"},
+                                 "moments": {"type": "array", "maxItems": 4, "description": "optional: the frames to paint, one to four, instead of the part's first frame. For review notes give one per note: at is the note's own time in the clip (seconds) and change is what that note asks for, written as that frame should look with where in the frame its marks put it. Each frame is painted as it is at that moment and the remake passes through it there, so the thing a note points at is the thing that changes",
+                                             "items": {"type": "object", "properties": {"at": {"type": "number"}, "change": {"type": "string"}}, "required": ["at"]}},
+                                 "keep": {"type": "string", "description": "optional: what must stay as it is"},
+                                 "happens": {"type": "string", "description": "optional: what happens in the part, with times, every gesture and line named"},
+                                 "size": {"type": "integer", "enum": [480, 736, 768], "description": "the short side: 480 (default, fastest, fits any length), 736, or 768 (the studio's Sharp); a long part at 736 or 768 can be more than the machine's memory, and the call then says what fits"},
+                                 "seed": {"type": "integer"}}, ("video", "mode", "change"))},
     {"name": "swap_character", "description": "Character Swap: replace the person in a 5 to 15 s part of a Library clip (one "
                                               "continuous shot, the person in view in its first frame) with the character in a "
                                               "Library picture. The scene, the performance and the clip's own sound stay; with "
@@ -391,7 +413,7 @@ def call(method: str, path: str, body=None, raw: bytes | None = None, kind: str 
 
 def job_summary(job: dict) -> dict:
     out = {k: job.get(k) for k in ("id", "kind", "status", "title", "progress", "outputs", "error", "elapsed", "estimate")}
-    out.update({k: job[k] for k in ("qa", "pack") if job.get(k)})
+    out.update({k: job[k] for k in ("qa", "pack", "next") if job.get(k)})  # next: the job that followed this one by itself
     if "stages" in job and "kind" not in job:  # a Motion Previs analysis
         out["kind"] = "motion"
     return out
@@ -613,6 +635,11 @@ def run(name: str, args: dict):
                 "fix_clip": ("video", "instruction", "image_model", "keep_sound", "seed")}[name]
         made = call("POST", "/api/revise", {"kind": name.split("_")[0], "params": {k: args[k] for k in keys if args.get(k) not in (None, "")}})
         return {**job_summary(made), "revise": made.get("revise")}
+    if name == "remake_clip":  # Remake in one press (app/remake.py): the paint job, and the remake that follows it
+        body = {k: args[k] for k in ("video", "mode", "change", "start", "moments", "keep", "happens", "size", "seed") if args.get(k) not in (None, "", [])}
+        if args.get("seconds") not in (None, ""):
+            body["frames"] = max(90, min(345, 17 * round((float(args["seconds"]) * 24 - 5) / 17) + 5))
+        return job_summary(call("POST", "/api/remake/quick", body))
     if name == "swap_character":  # Character Swap (app/swap.py): one job of kind swap
         params = {"video": args.get("clip"), "image": args.get("picture"),
                   **{k: args[k] for k in ("start", "seconds", "quality", "direction", "anchor", "seed") if args.get(k) not in (None, "")}}
