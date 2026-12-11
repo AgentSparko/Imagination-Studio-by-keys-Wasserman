@@ -192,6 +192,8 @@ def reviewing(monkeypatch):
             return {"changed": True, "comment": {"id": body["commentId"], "status": "resolved", "resolution": body["change"]}}
         if path.endswith("/replace"):
             return {"project": "p1", "clip": {"id": "clip-a", "path": body["path"]}, "clips": 3}
+        if path.endswith("/trim"):
+            return {"project": "p1", "clip": {"id": "clip-a", "in": body.get("in", 0), "out": body.get("out", 0)}, "clips": 3, "plays": 4.7}
         raise AssertionError(path)
     monkeypatch.setattr(mcp, "call", call)
     return sent, film
@@ -212,6 +214,13 @@ def test_replacing_a_clip_names_the_placement(reviewing):
     sent, _ = reviewing
     out = tool("replace_timeline_clip", project="p1", clip_id="clip-a", path="renders/new.mp4", keep_trim=False, expected_source_hash="aa")
     assert out["clip_id"] == "clip-a" and sent[-1][1] == "/api/projects/p1/timeline/clip-a/replace" and sent[-1][2] == {"path": "renders/new.mp4", "keep_trim": False, "expectedSourceHash": "aa"}
+
+
+def test_trimming_a_clip_sends_only_the_points_given(reviewing):
+    sent, _ = reviewing
+    out = tool("trim_timeline_clip", project="p1", clip_id="clip-a", out=4.7)
+    assert sent[-1] == ("POST", "/api/projects/p1/timeline/clip-a/trim", {"out": 4.7}) and out == {"project": "p1", "name": None, "clip_id": "clip-a", "in": 0, "out": 4.7, "plays": 4.7}
+    assert "trim_timeline_clip" in {t["name"] for t in mcp.TOOLS}
 
 
 def test_regenerating_keeps_the_old_take_and_prompt_and_leaves_the_notes_open(reviewing):

@@ -657,7 +657,7 @@ app.add_middleware(SecurityHeaders)
 
 WINDOWS_WRITES = re.compile(
     r"/api/(?:key(?:/new)?|settings|compose|prompt/check|estimate|upload|frame|clear|trash(?:/restore)?|storage/refresh|motion/packs/import|jobs(?:/[A-Za-z0-9_-]+/cancel)?|"
-    r"projects(?:/[A-Za-z0-9_-]+(?:/review(?:/snapshot|/relink|/frames/[A-Za-z0-9_-]+)?|/timeline/[A-Za-z0-9_-]+/replace)?)?|reviews/[A-Za-z0-9_-]+/(?:resolve|reopen|attempt)|slate/(?:projects(?:/[A-Za-z0-9_-]+)?|exists|compile|brain|revise|package|trash/[A-Za-z0-9_-]+/restore)|"
+    r"projects(?:/[A-Za-z0-9_-]+(?:/review(?:/snapshot|/relink|/frames/[A-Za-z0-9_-]+)?|/timeline/[A-Za-z0-9_-]+/(?:replace|trim))?)?|reviews/[A-Za-z0-9_-]+/(?:resolve|reopen|attempt)|slate/(?:projects(?:/[A-Za-z0-9_-]+)?|exists|compile|brain|revise|package|trash/[A-Za-z0-9_-]+/restore)|"
     r"suite/import|suite/imports/[A-Za-z0-9_-]+/(?:slate|attach|motion)|"
     r"brains/(?:settings|test|(?:copilot|local)/(?:verify|default))|agent/(?:tasks(?:/[A-Za-z0-9_-]+/cancel)?|"
     r"threads(?:/[A-Za-z0-9_-]+(?:/(?:messages|cancel))?)?)|"

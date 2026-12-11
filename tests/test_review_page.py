@@ -142,3 +142,15 @@ def test_cmd_z_takes_back_a_mark_of_the_note_being_drawn_not_a_timeline_step():
     out = json.loads(done.stdout.strip().splitlines()[-1])
     assert out["stopped"] and out["shapes"] == 0 and out["pin"] and out["redo"] and out["timeline"] == 0
     assert out["after"] == 1  # with no note being drawn the keys go to the Timeline's Undo as before
+
+
+def test_notes_go_first_to_an_agent_whose_last_run_worked():
+    out = run("""api = async path => path === "/api/agent/threads" ? { threads: [] } : path === "/api/brains" ? { backends: [
+        { id: "claude", label: "Claude Code", found: true, harness: true }, { id: "codex", label: "Codex", found: true, harness: true }, { id: "local", label: "Bolt", found: true, harness: true },
+        { id: "gemini", found: false, harness: false }] }
+      : { tasks: [{ backend: "local", status: "done" }, { backend: "claude", status: "failed", error: "its sign-in has expired" }, { backend: "claude", status: "done" }] };
+      const places = await rvPlaces(); out.order = places.agents.map(b => [b.id, b.failed]);
+      api = async path => { if (path === "/api/agent/tasks") throw new Error("gone"); return path === "/api/brains" ? { backends: [{ id: "claude", found: true, harness: true }, { id: "local", found: true, harness: true }] } : []; };
+      out.plain = (await rvPlaces()).agents.map(b => b.id);""")
+    # the one that worked, then the one never tried, then the one whose newest run failed, with its reason; without the list of runs, the order as it was
+    assert out["order"] == [["local", ""], ["codex", ""], ["claude", "its sign-in has expired"]] and out["plain"] == ["claude", "local"]

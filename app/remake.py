@@ -500,11 +500,12 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds,
             raise HTTPException(400, "the part starts at 0 s or later")
         want = {key: body[key] for key in ("video", "start", "frames", "size", "weights", "keep", "happens", "seed", "loras") if body.get(key) is not None}
         want.update(mode=mode, change=" ".join(change.split())[:600])
-        # the frames that are painted: the part's first, or up to four moments of the clip (``moments``: [{at, change}],
-        # or one ``at``), each the moment a note was drawn on, say. The remake passes through each at its frame.
+        # the frames that are painted: the part's first, or up to four moments of the clip (``moments``: [{at, change,
+        # where}], or one ``at``), each the moment a note was drawn on, say. The remake passes through each at its frame.
+        # ``where`` is the place in that frame; a moment's change is painted in the other moments' frames too (``paint``).
         given = body.get("moments") if body.get("moments") not in (None, "", []) else [{"at": body.get("at")}]
         if not isinstance(given, list) or not all(isinstance(m, dict) for m in given) or len(given) > PICTURES_MOST:
-            raise HTTPException(400, f"moments is a list of one to {PICTURES_MOST} objects, each with at (seconds of the clip) and optionally change")
+            raise HTTPException(400, f"moments is a list of one to {PICTURES_MOST} objects, each with at (seconds of the clip) and optionally change and where")
         moments = []
         for one in given:
             at = number(one, "at", start)
@@ -512,7 +513,7 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds,
             if pin < 0:
                 raise HTTPException(400, "a frame to paint is in the part: at is its start or later")
             words = " ".join(str(one.get("change") or "").split())[:600] or want["change"]
-            moments.append({"at": at, "pin": pin, "change": words})
+            moments.append({"at": at, "pin": pin, "change": words, "where": " ".join(str(one.get("where") or "").split())[:200]})
         moments.sort(key=lambda m: m["pin"])
         if len({m["pin"] for m in moments}) != len(moments):
             raise HTTPException(400, "two moments are the same frame: give each its own time")
@@ -525,13 +526,20 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds,
         return paint(want, {"moments": moments, "made": []}, number(body, "seed", SEED, int), first)
 
     def paint(want: dict, plan: dict, seed: int, taken: str | None = None) -> dict:
-        """The Edit job that paints the next moment of a one-press remake."""
+        """The Edit job that paints the next moment of a one-press remake. In edit mode a frame is painted with its own
+        moment's change, at its place, and with what the other moments change as well: between two pinned frames the
+        remake follows them, so a sweater made blue in one frame and left green in the next turned green again
+        (measured on a DGX Spark with two notes on one clip)."""
 
         moment = plan["moments"][len(plan["made"])]
+        words = moment["change"].rstrip(". ") + (", " + moment["where"] if moment.get("where") else "")
+        others = list(dict.fromkeys(m["change"].rstrip(". ") for m in plan["moments"] if m is not moment and m["change"] != moment["change"]))
+        if want["mode"] == "edit" and others:
+            words += ". Also, wherever this frame shows the same things: " + "; ".join(others)
         if taken is None:
             taken = frame({"path": want["video"], "at": moment["at"]})["path"]
         title = "Remake: paint the first frame" if not moment["pin"] else f"Remake: paint the frame at {moment['at']:g} s"
-        return queue({"kind": "edit", "title": title, "params": {"image": taken, "prompt": PAINT[want["mode"]].format(change=moment["change"]),
+        return queue({"kind": "edit", "title": title, "params": {"image": taken, "prompt": PAINT[want["mode"]].format(change=words),
                                                                "seed": seed, "remake": want, "remake_plan": plan}})
 
     def follow(job: dict) -> None:

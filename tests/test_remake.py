@@ -454,17 +454,18 @@ def test_one_press_paints_the_first_frame_and_the_remake_follows_with_it_pinned(
     assert queued[3]["params"]["pins"] == [60] and queued[3]["params"]["pictures"] == ["scouts/moment.png"]
     late = client.post("/api/remake/quick", json={"mode": "edit", "video": "uploads/clip.mp4", "start": 1, "at": 7, "frames": 124, "change": "x"})
     assert late.status_code == 400 and len(queued) == 4                               # a moment outside the part: refused, nothing painted
-    # two notes at two moments: each is painted with its own words, one after the other, then one remake passes through both
+    # two notes at two moments: each is painted with its own words at its place and with the other's change too (a change
+    # that one frame has and the next has not is lost between them), one after the other, then one remake passes through both
     del queued[2:]
     client.post("/api/remake/quick", json={"mode": "edit", "video": "uploads/clip.mp4", "start": 1, "frames": 124, "change": "two helicopters are red",
-                                           "moments": [{"at": 5, "change": "the last helicopter is red"}, {"at": 2, "change": "the near helicopter is red"}]})
+                                           "moments": [{"at": 5, "change": "the last helicopter is red."}, {"at": 2, "change": "the near helicopter is red", "where": "top right"}]})
     one = queued[2]
-    assert one["title"] == "Remake: paint the frame at 2 s" and one["params"]["prompt"] == remake.PAINT["edit"].format(change="the near helicopter is red")
+    assert one["title"] == "Remake: paint the frame at 2 s" and one["params"]["prompt"] == remake.PAINT["edit"].format(change="the near helicopter is red, top right. Also, wherever this frame shows the same things: the last helicopter is red")
     first = {"id": "job-3", "status": "done", "outputs": ["scouts/one.png"], "params": one["params"], "log": ""}
     s.build.follow(first)
     two = queued[3]
     assert two["kind"] == "edit" and two["title"] == "Remake: paint the frame at 5 s" and taken[-1] == {"path": "uploads/clip.mp4", "at": 5.0}
-    assert two["params"]["prompt"] == remake.PAINT["edit"].format(change="the last helicopter is red") and first["next"] == "job-4"
+    assert two["params"]["prompt"] == remake.PAINT["edit"].format(change="the last helicopter is red. Also, wherever this frame shows the same things: the near helicopter is red") and first["next"] == "job-4"
     s.build.follow({"id": "job-4", "status": "done", "outputs": ["scouts/two.png"], "params": two["params"], "log": ""})
     assert queued[4]["kind"] == "remake" and queued[4]["params"]["pictures"] == ["scouts/one.png", "scouts/two.png"] and queued[4]["params"]["pins"] == [24, 96]
     assert queued[4]["params"]["change"] == "two helicopters are red"

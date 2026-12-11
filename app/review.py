@@ -615,15 +615,20 @@ def context_text(snapshot: dict, current: dict | None = None) -> str:
                 lines.append("Already changed: " + json.dumps(state["resolution"], ensure_ascii=False))
             if note.get("thumbnailPath"):
                 lines.append(f"Marked still: the attachment named {attachment_name(note)} (Library path {note['thumbnailPath']}) shows the frame of this note, [{note['id']}], at source {seconds_text(note['thumbnailTimeUs'] or 0)}, with these marks drawn on it.")
-    lines += ["", "How to act: a note about trim, cut or order is a change of the timeline only. A note about sound, music, a title or captions is a finishing change. "
+    lines += ["", "How to act: a note about where a clip starts or ends (trim it, end it here, cut the start) is a change of the timeline only: trim_timeline_clip with the placement id, "
+                  "in and out in seconds of the clip (the note's own time when it says here). A note that asks for something no tool of yours does (the order of clips, say) stays open: say so. A note about sound, music, a title or captions is a finishing change. "
                   "A visual, action, camera or speech note on a placement from Slate: slate_regenerate_shot with the shot and take its origin gives, one job for all the open notes of that placement. "
                   "One thing to change in a clip from the Library (an object, a colour, the weather, a person recast): remake_clip, once for all the open notes of that clip, "
                   "with change saying all of it as it should look, and moments holding one entry per note (at most four): at is the note's own time and change what that note "
-                  "asks for and where in the frame its marks put it, so each frame is painted at the moment its note was written on; "
+                  "asks for, said as the thing should look and without its place, and where the place in the frame its marks put it, so each frame is painted at the moment its note was written on "
+                  "and a change holds through the clip; "
                   "fix_clip only where remake_clip says Remake is not installed. "
                   "The whole look: restyle_clip. Action to carry on: extend_clip. "
                   "To put a new version on the timeline: replace_timeline_clip with the placement id, only when replacing was asked for or plainly follows from the note.",
-              "After actually addressing a note, call review_resolve with its id and a short description of what you changed. A finished render alone does not address a note. "
+              "After actually addressing a note, call review_resolve with its id and a short description of what you changed. A finished render alone does not address a note, "
+              "and a note is only resolved by a tool call that did what it asks: never say a clip was trimmed, moved or changed when no call of yours did that. "
+              "The description is read by the filmmaker beside the note: one or two plain sentences on what is different in the picture or the sound now, "
+              "without tool names, ids, file paths, hashes or frame coordinates. "
               "Do not resolve notes you did not address, and say which notes you left open and why."]
     return "\n".join(lines)
 
@@ -874,6 +879,37 @@ def replace_clip(project_id: str, clip_id: str, body: dict) -> dict:
         return {"project": project_id, "name": project.get("name"), "clip": clip, "clips": len(project["timeline"]), "timelineRevision": project["timelineRevision"]}
 
 
+def trim_clip(project_id: str, clip_id: str, body: dict) -> dict:
+    """One placement's in and out points, in seconds of its clip (out 0 plays it to its end). The clip itself is not changed and nothing is rendered."""
+
+    if not isinstance(body, dict) or (body.get("in") is None and body.get("out") is None):
+        raise ReviewError("give in, out or both, in seconds of the clip")
+    for key in ("in", "out"):
+        if body.get(key) is not None and (not number(body[key]) or float(body[key]) < 0):
+            raise ReviewError(f"{key} is a time in the clip, in seconds, 0 or more")
+    with project_lock(project_id):
+        project = read_project(project_id)
+        stamp_timeline(project, project)
+        clip = next((c for c in project.get("timeline") or [] if isinstance(c, dict) and c.get("id") == clip_id), None)
+        if clip is None:
+            raise ReviewError(f"no placement {clip_id} on this timeline", 404)
+        seconds = sec(clip.get("duration")) or source_seconds(clip.get("path")) or 0.0
+        start = sec(body["in"]) if body.get("in") is not None else sec(clip.get("in"))
+        end = sec(body["out"]) if body.get("out") is not None else sec(clip.get("out"))
+        if seconds and end >= seconds:
+            end = 0.0  # to the clip's end
+        if seconds and start >= seconds:
+            raise ReviewError(f"the clip is {seconds:g} s long: its in point comes before that")
+        if end and end - start < 0.1:
+            raise ReviewError("the out point comes after the in point")
+        before = json.loads(json.dumps(project))
+        clip.update(**{"in": start, "out": end})
+        stamp_timeline(project, before)
+        write_json(project_path(project_id), project)
+        return {"project": project_id, "name": project.get("name"), "clip": clip, "clips": len(project["timeline"]), "timelineRevision": project["timelineRevision"],
+                "plays": round((end or seconds) - start, 3)}
+
+
 # ---------- routes ----------
 
 router = APIRouter()
@@ -920,6 +956,11 @@ async def route_frame(project_id: str, note_id: str, request: Request) -> dict:
 @router.post("/api/projects/{project_id}/timeline/{clip_id}/replace")
 def route_replace(project_id: str, clip_id: str, body: dict) -> dict:
     return answer(replace_clip, project_id, clip_id, body)
+
+
+@router.post("/api/projects/{project_id}/timeline/{clip_id}/trim")
+def route_trim(project_id: str, clip_id: str, body: dict) -> dict:
+    return answer(trim_clip, project_id, clip_id, body)
 
 
 @router.get("/api/reviews/{review_id}")

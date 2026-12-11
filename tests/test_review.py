@@ -445,6 +445,19 @@ def test_only_the_placement_named_is_replaced(project):
     assert (HOME / "renders/a.mp4").is_file()  # the old version is still in the Library
 
 
+def test_a_placement_is_trimmed_by_its_id_and_nothing_else_changes(project):
+    ids = [c["id"] for c in project["timeline"]]
+    url = f"/api/projects/{project['id']}/timeline/{ids[2]}/trim"
+    done = client.post(url, json={"out": 3.5}).json()
+    after = client.get(f"/api/projects/{project['id']}").json()["timeline"]
+    assert after[2]["in"] == 2 and after[2]["out"] == 3.5 and done["plays"] == 1.5 and after[2]["path"] == project["timeline"][2]["path"]
+    assert [(c["in"], c["out"]) for c in after[:2]] == [(c["in"], c["out"]) for c in project["timeline"][:2]]
+    assert client.post(url, json={"in": 0, "out": 0}).json()["clip"]["out"] == 0           # to the clip's end
+    assert client.post(url, json={"in": 3, "out": 3.05}).status_code == 400                # an out point at the in point
+    assert client.post(url, json={}).status_code == 400 and client.post(url, json={"in": -1}).status_code == 400
+    assert client.post(f"/api/projects/{project['id']}/timeline/clip-none/trim", json={"out": 1}).status_code == 404
+
+
 def test_replacing_can_clear_the_trim_and_a_note_on_the_old_version_goes_stale(project):
     added(project, note(project, index=2))
     (HOME / "renders/new.mp4").write_bytes(b"new version" * 100)

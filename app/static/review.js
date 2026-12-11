@@ -143,12 +143,17 @@ const rvPlural = n => n + " note" + (n === 1 ? "" : "s");
 // the conversation this project's notes go to: kept in this browser, so the next round reaches the agent that did the last
 const rvKept = () => { try { return JSON.parse(localStorage.getItem("rv-thread:" + RV.project) || "null"); } catch { return null; } };
 const rvKeep = t => { try { localStorage.setItem("rv-thread:" + RV.project, JSON.stringify(t)); } catch {} };
-async function rvPlaces() { const [threads, brains] = await Promise.all([api("/api/agent/threads"), api("/api/brains")]);
-  return { threads: (Array.isArray(threads) ? threads : threads.threads || []).slice(0, 8), agents: ((brains && brains.backends) || []).filter(b => b.found && !b.error && (["claude", "codex"].includes(b.id) || b.harness)) }; }
+// the agents that can take notes, the one whose last run worked first: an agent whose last run failed (a sign-in that expired) is the last choice, and says so
+async function rvPlaces() { const [threads, brains, tasks] = await Promise.all([api("/api/agent/threads"), api("/api/brains"), api("/api/agent/tasks").catch(() => [])]);
+  const runs = Array.isArray(tasks) ? tasks : (tasks && tasks.tasks) || [], last = id => runs.find(t => t.backend === id), rank = b => b.failed ? 2 : last(b.id) ? 0 : 1;
+  const agents = ((brains && brains.backends) || []).filter(b => b.found && !b.error && (["claude", "codex"].includes(b.id) || b.harness))
+    .map(b => { const t = last(b.id); return { ...b, failed: t && t.status === "failed" ? t.error || "its last run failed" : "" }; });
+  return { threads: (Array.isArray(threads) ? threads : threads.threads || []).slice(0, 8), agents: agents.map((b, i) => [rank(b), i, b]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(x => x[2]) }; }
 // the notes, with their marked frames, to a conversation (target.thread) or a new one (target.backend); the page stays here
 async function rvDeliver(ids, target, ask) { const shot = await rvSnapshot(ids), text = ((ask || "").trim() || RV_ASK) + "\n\n" + shot.context; let thread = target.thread;
   if (thread) { await api("/api/agent/threads/" + encodeURIComponent(thread) + "/messages", { text, backend: target.backend, attach: shot.attachments }); }
-  else { const r = await api("/api/agent/tasks", { prompt: text, backend: target.backend, tools: ["studio"], attach: shot.attachments }); thread = r && (typeof r.thread === "string" ? r.thread : r.thread && r.thread.id) || null; }
+  else { const r = await api("/api/agent/tasks", { prompt: text, backend: target.backend, tools: ["studio"], attach: shot.attachments }); thread = r && (typeof r.thread === "string" ? r.thread : r.thread && r.thread.id) || null;
+    if (thread) api("/api/agent/threads/" + encodeURIComponent(thread), { title: ("Notes on " + ((typeof project !== "undefined" && project && project.name) || "a timeline")).slice(0, 80) }).catch(() => {}); }  // named for what it is, not by its first words
   if (thread) rvKeep({ thread, backend: target.backend }); RV.sent = { thread, count: ids.length, status: "working" }; await rvRead(); return thread; }
 // one press: every open note the agent has not seen goes to this project's conversation, or to a new one with the first agent that is ready
 async function rvSendNow() { if (RV.busy) return; if (RV.draft) return toast("Save or cancel the note you are writing first"); if (RV.sent && RV.sent.status === "failed") return rvOpenSend(); const fresh = rvFresh(), stale = fresh.filter(n => n.live && n.live.stale), ids = fresh.filter(n => !(n.live && n.live.stale)).map(n => n.id);
@@ -206,10 +211,13 @@ function rvDrawActions() { const n = document.querySelector("[data-rv=actions]")
       sent && sent.thread ? el("button", { class: "small fit", onclick: rvOpenTalk }, sent.status === "working" ? "The agent is working · open" : "Open the conversation") : null)].filter(Boolean));
   const s = document.querySelector("[data-rv=send]"); if (s) s.replaceChildren(...rvSendBox()); }
 function rvSendBox() { const s = RV.send; if (!s) return []; const threads = s.threads, agents = s.agents; if (!threads) return [el("div", { class: "note" }, "Reading the Agent room…")];
-  const opt = (label, target, sub) => { const on = !!s.target && s.target.thread === target.thread && s.target.backend === target.backend; return el("button", { class: "rv-target" + (on ? " on" : ""), onclick: () => { s.target = target; rvDrawActions(); } }, el("b", {}, label), sub ? el("span", {}, sub) : null); };
+  const opt = (label, target, sub, tip) => { const on = !!s.target && s.target.thread === target.thread && s.target.backend === target.backend; return el("button", { class: "rv-target" + (on ? " on" : ""), title: tip || "", onclick: () => { s.target = target; rvDrawActions(); } }, el("b", {}, label), sub ? el("span", {}, sub) : null); };
+  const names = Object.fromEntries(agents.map(b => [b.id, b.label || b.id])), when = t => new Date((t.updated || t.created || 0) * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  const named = t => !t.title || t.title.startsWith(RV_ASK.slice(0, 24)) ? "Earlier notes" : t.title;  // a conversation named by the words every send begins with says nothing
   const ask = el("textarea", { rows: 2, placeholder: "Anything to add for the agent (optional)", oninput: e => { s.text = e.target.value; } }); ask.value = s.text;
   return [el("div", { class: "rv-send" }, el("div", { class: "rv-send-head" }, el("b", {}, "Send " + rvPickedNotes().length + " note" + (rvPickedNotes().length === 1 ? "" : "s") + " to"), el("button", { class: "small fit", onclick: () => { RV.send = null; rvDrawActions(); } }, "Close")),
-    el("div", { class: "rv-targets" }, threads.map(t => opt(t.title || "A conversation", { thread: t.id, backend: t.backend }, t.backend)), agents.map(b => opt("New conversation", { backend: b.id }, b.label || b.id)), !threads.length && !agents.length ? el("div", { class: "note" }, "No agent is ready. Connect one in the Agent room.") : null), ask,
+    el("div", { class: "rv-targets" }, agents.map(b => opt("New conversation", { backend: b.id }, (b.label || b.id) + (b.failed ? " · its last run failed" : ""), b.failed)),
+      threads.map(t => opt(named(t), { thread: t.id, backend: t.backend }, (names[t.backend] || t.backend) + " · " + when(t))), !threads.length && !agents.length ? el("div", { class: "note" }, "No agent is ready. Connect one in the Agent room.") : null), ask,
     el("button", { class: "primary fit", disabled: !s.target || !!RV.busy, onclick: rvSend }, RV.busy === "sending" ? "Sending…" : "Send"))]; }
 // tools and form of the draft: drawn once for a draft, then only its buttons change, so the words typed stay
 function rvDraftBox() { const d = RV.draft; if (!d) return null;

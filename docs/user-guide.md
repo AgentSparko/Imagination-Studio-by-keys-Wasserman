@@ -349,7 +349,8 @@ Agent room that this project keeps. The agent re-edits or regenerates what the n
 the timeline and resolves each note with what it changed; the page stays where it is and the list fills in as the
 agent works. A note that went out reads *sent*; a new or changed note makes the button count again. Untick a note to
 keep it back, **Choose where…** picks another conversation or agent, and **Notes** under any clip in the Library, or
-**Leave notes** on a finished render, opens that clip here.
+**Leave notes** on a finished render, opens that clip here. The first send of a project goes to an agent whose last run
+worked; one whose last run failed is offered last and says so.
 
 Where Remake is installed, a note about one thing in a clip ("make this helicopter red") is done at its own moment: the
 frame you wrote the note on is repainted, changing what your mark points at, and the clip is re-shot through that frame

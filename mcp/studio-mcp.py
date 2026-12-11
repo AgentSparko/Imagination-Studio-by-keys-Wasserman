@@ -160,8 +160,8 @@ TOOLS = [
                                  "change": {"type": "string", "description": "edit: what changes, as it should look (the nearer helicopter is bright red). swap: who the person becomes, described head to toe"},
                                  "start": {"type": "number", "description": "where the part starts, in seconds (default 0)"},
                                  "seconds": {"type": "number", "description": "how long the part is, 3.75 to 14.4 (default: to the clip's end, 14.4 at most)"},
-                                 "moments": {"type": "array", "maxItems": 4, "description": "optional: the frames to paint, one to four, instead of the part's first frame. For review notes give one per note: at is the note's own time in the clip (seconds) and change is what that note asks for, written as that frame should look with where in the frame its marks put it. Each frame is painted as it is at that moment and the remake passes through it there, so the thing a note points at is the thing that changes",
-                                             "items": {"type": "object", "properties": {"at": {"type": "number"}, "change": {"type": "string"}}, "required": ["at"]}},
+                                 "moments": {"type": "array", "maxItems": 4, "description": "optional: the frames to paint, one to four, instead of the part's first frame. For review notes give one per note: at is the note's own time in the clip (seconds), change is what that note asks for, written as the thing should look and without its place (her sweater is dark navy blue), and where is the place in the frame its marks put it (bottom centre). Each frame is painted as it is at that moment and the remake passes through it there, so the thing a note points at is the thing that changes; every painted frame gets the other moments' changes too, so a change holds through the clip",
+                                             "items": {"type": "object", "properties": {"at": {"type": "number"}, "change": {"type": "string"}, "where": {"type": "string"}}, "required": ["at"]}},
                                  "keep": {"type": "string", "description": "optional: what must stay as it is"},
                                  "happens": {"type": "string", "description": "optional: what happens in the part, with times, every gesture and line named"},
                                  "size": {"type": "integer", "enum": [480, 736, 768], "description": "the short side: 480 (default, fastest, fits any length), 736, or 768 (the studio's Sharp); a long part at 736 or 768 can be more than the machine's memory, and the call then says what fits"},
@@ -257,7 +257,12 @@ TOOLS = [
     {"name": "review_resolve", "description": "Mark one review note as done, after you have actually done it, saying what you changed. One note a call, named by id; a finished render alone does not address a note. "
                                               "Never resolve a note you did not address: leave it open and say why.",
      "inputSchema": text_schema({"review_id": {"type": "string", "description": "the snapshot or review id"}, "comment_id": {"type": "string", "description": "the note's id, the one in square brackets"},
-                                 "change": {"type": "string", "description": "what you actually changed, up to 500 characters"}}, ("review_id", "comment_id", "change"))},
+                                 "change": {"type": "string", "description": "what is different now, for the filmmaker who wrote the note: one or two plain sentences, up to 500 characters, without tool names, ids, paths or coordinates"}}, ("review_id", "comment_id", "change"))},
+    {"name": "trim_timeline_clip", "description": "Set where one clip placement of an Editor timeline starts and ends, in seconds of its clip: for a note about trim, a cut, or where a clip should start or end. "
+                                                  "The clip itself is not changed and nothing is rendered. After replace_timeline_clip, if both are asked for.",
+     "inputSchema": text_schema({"project": {"type": "string", "description": "the Editor project's id"}, "clip_id": {"type": "string", "description": "the placement's id, as in the review notes"},
+                                 "in": {"type": "number", "description": "where the placement starts, seconds of the clip (leave out to keep it)"},
+                                 "out": {"type": "number", "description": "where it ends, seconds of the clip; 0 plays it to its end (leave out to keep it)"}}, ("project", "clip_id"))},
     {"name": "replace_timeline_clip", "description": "Put a new version in one clip placement of an Editor timeline, by the placement's id: other places the same file is used stay as they are. "
                                                      "The earlier version stays in the Library and on the placement's record. Only when the filmmaker asked for it or the note plainly calls for it.",
      "inputSchema": text_schema({"project": {"type": "string", "description": "the Editor project's id"}, "clip_id": {"type": "string", "description": "the placement's id, as in the review notes"},
@@ -723,6 +728,10 @@ def run(name: str, args: dict):
     if name == "review_resolve":
         done = call("POST", "/api/reviews/" + urllib.request.quote(str(args["review_id"]), safe="") + "/resolve", {"commentId": str(args["comment_id"]), "change": str(args["change"]), "by": "agent"})
         return {"comment_id": done["comment"]["id"], "status": done["comment"]["status"], "resolution": done["comment"]["resolution"], "changed": done["changed"]}
+    if name == "trim_timeline_clip":
+        done = call("POST", "/api/projects/" + urllib.request.quote(str(args["project"]), safe="") + "/timeline/" + urllib.request.quote(str(args["clip_id"]), safe="") + "/trim",
+                    {k: args[k] for k in ("in", "out") if args.get(k) not in (None, "")})
+        return {"project": done["project"], "name": done.get("name"), "clip_id": done["clip"]["id"], "in": done["clip"].get("in"), "out": done["clip"].get("out"), "plays": done.get("plays")}
     if name == "replace_timeline_clip":
         done = call("POST", "/api/projects/" + urllib.request.quote(str(args["project"]), safe="") + "/timeline/" + urllib.request.quote(str(args["clip_id"]), safe="") + "/replace",
                     {"path": str(args["path"]), "keep_trim": args.get("keep_trim", True) is not False, **({"expectedSourceHash": str(args["expected_source_hash"])} if args.get("expected_source_hash") else {})})
@@ -894,7 +903,7 @@ def answer(message: dict):
             state = {}
         if not isinstance(state, dict) or state.get("platform") != "windows":
             return {"tools": TOOLS}
-        allowed = {"studio_state", "memory_status", "release_memory", "list_library", "search_library", "cancel_job", "list_projects", "add_to_timeline", "review_open", "review_resolve", "replace_timeline_clip",
+        allowed = {"studio_state", "memory_status", "release_memory", "list_library", "search_library", "cancel_job", "list_projects", "add_to_timeline", "review_open", "review_resolve", "replace_timeline_clip", "trim_timeline_clip",
                    "job_status", "wait_for_jobs", "list_jobs", "slate_films", "slate_film", "slate_new_film",
                    "slate_add_scene", "slate_add_shot", "suite_imports", "suite_attach", "upload_file"}
         for name, kind in {"queue_still": "scout", "queue_sound": "sfx", "make_graphics": "graphics", "export_timeline": "export", "music_beats": "beats"}.items():
