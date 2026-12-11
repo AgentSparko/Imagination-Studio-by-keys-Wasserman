@@ -789,6 +789,44 @@ def test_soundtrack_and_export_jobs_take_a_song():
     assert done["params"]["soundtrack"]["song"] == "music/song-t.wav"
 
 
+def test_an_export_is_brought_to_a_delivery_loudness_with_one_gain():
+    if not shutil.which("ffmpeg"):
+        return
+    folder = server.HOME / "renders"
+    folder.mkdir(parents=True, exist_ok=True)
+
+    def clip(name: str, volume: str) -> Path:
+        path = folder / name
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=128x72:r=24:d=4", "-f", "lavfi", "-i",
+                        "sine=f=440:d=4", "-af", f"volume={volume}", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(path)],
+                       check=True, timeout=120)
+        return path
+
+    quiet, faint, loud = clip("level-quiet.mp4", "-2dB"), clip("level-faint.mp4", "-30dB"), clip("level-loud.mp4", "15dB")  # the tone itself is at about -22 LUFS
+    before = music.loudness_lufs(quiet)
+    said = music.level(quiet, folder / "level-out.mp4", "online")
+    assert abs(said["before_lufs"] - before) < 0.2 and abs(said["lufs"] - music.LOUDNESS["online"]) < 1.0 and said["gain_db"] > 5
+    said = music.level(faint, folder / "level-out2.mp4", "online")      # a very quiet film is raised by LIFT_DB at most
+    assert said["gain_db"] == music.LIFT_DB and said["lufs"] < music.LOUDNESS["online"] - 10
+    said = music.level(loud, folder / "level-out3.mp4", "broadcast")    # a loud one comes down, and never peaks over the limit
+    assert said["gain_db"] < -10 and abs(said["lufs"] - music.LOUDNESS["broadcast"]) < 1.0
+    assert music.peak_dbfs(folder / "level-out3.mp4") <= music.PEAK_DBFS
+    silent = folder / "level-silent.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=128x72:r=24:d=2", "-f", "lavfi", "-i",
+                    "anullsrc=r=48000:cl=stereo", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(silent)], check=True, timeout=120)
+    said = music.level(silent, folder / "level-out4.mp4", "online")
+    assert said["gain_db"] == 0 and said["before_lufs"] is None and not (folder / "level-out4.mp4").exists()
+    # the Editor's export: the level asked for is checked when queued, and the job says what it did
+    one = {"clips": [{"path": "renders/level-quiet.mp4", "in": 0, "out": 0, "duration": 4}], "width": 320, "height": 180}
+    assert client.post("/api/jobs", json={"kind": "export", "params": {**one, "loudness": "louder"}}).status_code == 400
+    done = wait(client.post("/api/jobs", json={"kind": "export", "params": {**one, "loudness": "online"}}).json()["id"], 180)
+    assert done["status"] == "done", done
+    assert done["loudness"]["gain_db"] > 5 and "LUFS as mixed, raised by" in done["log"]
+    assert abs(music.loudness_lufs(server.HOME / done["outputs"][0]) - music.LOUDNESS["online"]) < 1.0
+    done = wait(client.post("/api/jobs", json={"kind": "export", "params": {**one, "loudness": "mixed"}}).json()["id"], 180)
+    assert done["status"] == "done" and done["loudness"] is None and abs(music.loudness_lufs(server.HOME / done["outputs"][0]) - before) < 1.0
+
+
 if __name__ == "__main__":
     for name, test in list(globals().items()):
         if name.startswith("test_"):

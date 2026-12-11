@@ -61,7 +61,7 @@
    "camera"
   ],
   "needs": "text",
-  "what": "Camera moves the base model tends to miss: push-in, pull-back, orbit, tracking, aerial, crane, pan, macro.",
+  "what": "Makes a camera move you name larger and faster: push-in, pull-back, orbit, tracking, crane, tilt. The model makes the move without it; this strengthens it.",
   "status": "ready",
   "why": "",
   "notes": "Write the prompt as: subject, place, the camera move, light and style. Name the move in plain words, for example 'slow push-in with subtle lateral tracking' or 'slow pull-back combined with a gentle orbit'. 0.8 is gentle, 1.0 is definite, above 1.2 the picture can turn unstable. The author's page has a library of 55 prompts. The Camera move choices are the author's own phrases, with the author's note on how steady each is; the phrase is added to the prompt after the trigger. The model already makes a move the prompt names: this LoRA makes that move larger rather than adding one.",
@@ -322,7 +322,7 @@
   "what": "Removes a chosen person from a video and rebuilds the background.",
   "status": "action",
   "why": "Press Remove a person under a clip in the Library: the person is found from a few words (SAM 3.1), painted green, and removed in windows of 22 frames through Akatz Labs' H3 Relay.",
-  "notes": "Strength 1.0, 12 passes, windows of 22 frames, as its author set them. What the person holds (a lantern, a staff) stays in the picture, and the first second can still show someone: best on a person with empty hands, and trim the start if it shows.",
+  "notes": "Strength 1.0, 12 passes, windows of 22 frames, as its author set them. Name what the person holds (a lantern, a bag) under What they hold and it goes with them; left unnamed it stays in the air. A thin thing that moves fast, like a staff in a fight, is only partly found and can show on some frames. The removal starts from the clip's first frame with the person taken out by the picture editor, and a pale green cast left where the person stood is taken out afterwards.",
   "action": "remove",
   "platforms": [
    "mac",
@@ -432,7 +432,7 @@
   "size": 155110272,
   "trigger": "BUNNY",
   "styles": {},
-  "strength": 0.6,
+  "strength": 0.9,
   "range": [
    0.45,
    1.0
@@ -447,7 +447,7 @@
   "what": "Sword, staff and other weapon fights that hold together better.",
   "status": "ready",
   "why": "",
-  "notes": "Use it alone: stacked with Combat Base V2 or Motion Continuity Repair it can turn unstable. The author says its training includes finishing moves and dismemberment, so it can produce graphic violence if the prompt asks for a kill.",
+  "notes": "At 0.9 each fighter keeps one weapon and the moves the prompt names appear (measured: a low sweep the model alone left out); at 0.6 the clip is close to the model alone. Name each move in order: who strikes, who blocks, what follows. Use it alone: stacked with Combat Base V2 or Motion Continuity Repair it can turn unstable. The author says its training includes finishing moves and dismemberment, so it can produce graphic violence if the prompt asks for a kill.",
   "tested": "Mac, DGX Spark"
  },
  {
@@ -613,9 +613,9 @@
   "trigger": "vh5tape",
   "comma": true,
   "styles": {
-   "Medium wear": "worn VHS tape recording with visible tape damage.",
-   "Light wear": "lightly worn VHS tape with slight analog noise.",
-   "Heavy damage": "badly damaged VHS tape with heavy tracking errors and distortion."
+   "Medium wear": "worn VHS home-video footage with visible tracking lines and dropouts.",
+   "Light wear": "lightly worn VHS home-video footage with slight analog noise.",
+   "Heavy damage": "badly damaged VHS home-video footage with heavy tracking errors and distortion."
   },
   "strength": 1.0,
   "range": [
@@ -629,10 +629,10 @@
    "fun"
   ],
   "needs": "text",
-  "what": "A 1980s home-video look with a damage dial: light wear, visible tape damage, or heavy tracking errors.",
+  "what": "A 1980s home-video look with a damage dial: light wear, tracking lines and dropouts, or heavy tracking errors.",
   "status": "ready",
   "why": "",
-  "notes": "Trigger first, damage level second, then the scene: the hub writes the first two for you. Period details help: wood panelling, studio lighting, 4:3, 1980s clothes. 0.7 to 0.9 softens the wear. A clip sometimes opens on about a second of a VHS cassette in close-up before the scene: trim it off in the Editor.",
+  "notes": "Trigger first, damage level second, then the scene: the hub writes the first two for you. Period details help: wood panelling, studio lighting, 4:3, 1980s clothes. 0.7 to 0.9 softens the wear. The damage levels say 'home-video footage', not 'tape': with the word 'tape' at the start of the prompt a clip opened on a second of a VHS cassette in close-up. If you write the look yourself, keep that word out.",
   "tested": "Mac, DGX Spark"
  },
  {
@@ -658,10 +658,10 @@
    "fun"
   ],
   "needs": "text",
-  "what": "Kung fu and wushu moves with weight behind them: punches, kicks, spins, staff work.",
+  "what": "A wushu flavour for unarmed kung fu: lower stances and a little more movement. A small gain: the model fights well without it, and this mutes colour.",
   "status": "ready",
   "why": "",
-  "notes": "Write: who, the moves and how the force travels ('powerful hip rotation and weight transfer'), the place, the shot ('full-body shot, stable camera'). The author pairs it at 0.5 with Spatial Physics at 0.3. The page's current file sits in its 'old' folder (v5, 3000 steps). It mutes colour, more as the strength rises, and above 0.5 a staff starts to bend: it is at its best on unarmed moves.",
+  "notes": "Write: who, the moves and how the force travels ('powerful hip rotation and weight transfer'), the place, the shot ('full-body shot, stable camera'). The author pairs it at 0.5 with Spatial Physics at 0.3. The page's current file sits in its 'old' folder (v5, 3000 steps). It mutes colour, more as the strength rises, and above 0.5 a staff starts to bend: it is at its best on unarmed moves. Measured on an unarmed spar at 0.5: the same punches, kick and sweep as the model alone, in a wider framing, with a third less colour.",
   "tested": "Mac, DGX Spark"
  },
  {

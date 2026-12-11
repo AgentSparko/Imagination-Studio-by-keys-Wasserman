@@ -115,6 +115,13 @@ MiniMax H3 and FastH3 make clips of `17n + 5` frames at 24 frames a second and n
 lengths are four of those counts, and their names are rounded: "10 s" is 243 frames, 10.125 s. *Another length…*
 in the Length box opens a slider over every count, and the page writes the frames and the exact seconds beside it.
 
+A clip of 8 seconds or more drifts from its prompt near its end: the last step does not come, or a thing changes
+shape. What holds it is a time on each step and, in each, what is seen then: "From 6 to 8 seconds the vase is at its
+tallest. From 8 to 10 seconds she lifts her hands away; the tall vase keeps spinning." For those lengths *Give the
+steps their times* under the action box writes the times onto your own steps (its sentences and its "then"s, in equal
+shares) for you to finish. Times alone on a short action did not hold a 10 second clip in our test; saying what is
+seen at each time did.
+
 | | Frames | Seconds |
 |---|---|---|
 | Shortest | 22 | 0.917 |
@@ -336,7 +343,10 @@ length. A segment can open on the last frame of the one before; one button rende
 ![Editor](../samples/ui_editor.png)
 
 **Editor** is a single-track timeline: order the clips, set in and out points, preview the sequence, export one file.
-Once the Music tab has a song, *Song under the export* lays it under the whole export.
+Once the Music tab has a song, *Song under the export* lays it under the whole export. *Loudness* beside the size sets
+how loud the film plays: *online* (-14 LUFS, what the video sites play at), *broadcast* (-23 LUFS) or *as mixed*
+(every clip at the level it was made at, which is often quiet). It is one level for the whole film, so quiet and loud
+scenes keep their distance; a quiet film is raised by 12 dB at most and no peak goes over -1 dBFS.
 
 **Notes** sit beside the Editor's player. Play the sequence, and at any moment that should change press **C** (or
 **+ Note here**): the player pauses there and you type what should change. Click the picture to pin the spot, or drag
@@ -420,7 +430,7 @@ bfloat16. Credit and licences: [CREDITS.md](../CREDITS.md), [THIRD_PARTY_NOTICES
 | **Turnaround** | a picture | Five views of the picture's subject, turning from where it faces now, made together so they agree. Each is a picture of its own: a first frame, or reference pictures of one character. | Turnaround LoRA by matlod; contact-sheet nodes by MATLOWAI | yes: the MLX engine packs and decodes the five views itself (`h3_generate.py --sheet`) | yes |
 | **keys-HDR LORA** (HDR finish) | a clip | The clip graded very bright and contrasty and written as real HDR (BT.2020, HLG, 10-bit HEVC) with an SDR copy; its own sound stays. A grade on the processor with no model: it adds no detail. Finish a joined film as one clip. | ITU-R BT.2100 / ARIB STD-B67 (the HLG curve), FFmpeg and x265 |
 | **Upscale** | a clip | The clip made larger and sharper: a latent upscale, then one light re-draw in tiles that the clip itself guides. Motion, mouths and the clip's own sound stay. | Video Upscaler LoRA and H3 Video Upsampler by dntpi; latent upscaler by LBH-123-AI | yes: the same nodes on the Mac's ComfyUI (`oneshot-setup.sh --upscale`) | yes |
-| **Remove a person** | a clip | One person taken out and the background drawn again. The person is found from a few words and followed through the clip; "1. Find the person" shows the mask alone first. | Person Remover LoRA and H3 Relay by Akatz Labs; SAM 3.1 by Meta | yes: SAM 3.1 and the H3 Relay nodes on the Mac's ComfyUI (`oneshot-setup.sh --remove`) | yes |
+| **Remove a person** | a clip | One person taken out and the background drawn again. The person is found from a few words and followed through the clip; "1. Find the person" shows the mask alone first. *What they hold* (a lantern, a bag) goes with them when it is named; a thin thing that moves fast, like a staff in a fight, is only partly found. | Person Remover LoRA and H3 Relay by Akatz Labs; SAM 3.1 by Meta | yes: SAM 3.1 and the H3 Relay nodes on the Mac's ComfyUI (`oneshot-setup.sh --remove`) | yes |
 
 **Turnaround.** The LoRA's own instruction, "the camera orbits the subject of `<Picture 1>` ninety degrees
 clockwise", was read as a roll of the picture on some seeds, on both engines (the model without the LoRA always reads

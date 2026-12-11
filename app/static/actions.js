@@ -7,7 +7,7 @@
 const ACT = { state: null, open: null, busy: false, jobs: {},
   turn: { size: "1024", strength: "1", seed: 1, prompt: "" },
   up: { megapixels: "2", denoise: "0.1" },
-  rm: { person: "", clean: "auto", clean_frame: null, window: "22", steps: 12, seed: 904234, silent: false, mask: null } };
+  rm: { person: "", also: "", clean: "auto", clean_frame: null, window: "22", steps: 12, seed: 904234, silent: false, mask: null } };
 const ACT_KEY = { turnaround: "turn", upscale: "up", remove: "rm" };
 async function actLoad() { try { ACT.state = await api("/api/actions"); } catch { ACT.state = {}; } }
 const actOf = kind => (ACT.state || {})[kind] || { ready: false, why: "" };
@@ -88,18 +88,19 @@ function actPanel() { const o = ACT.open; if (!o) return null; if (typeof REV_KI
     const up = pickButton("Choose a picture", { need: "image", frames: true, title: "Choose a clean first frame", then: path => { f.clean_frame = path; render(); } });
     const need = () => { if (!f.person.trim()) { toast("Say who to remove in a few words"); return false; } return true; };
     put(box, el("div", { class: "note", style: "margin-top:0" }, "Takes one person out of a clip and draws the background again. The person is found from a few words and followed through the clip; the removal then runs in overlapping windows of 22 frames. The whole picture is drawn again, so small details outside the person can change too. Best on a short continuous shot."),
-      field("Who to remove", bind(f, "person", el("input", { placeholder: "man in a gray shirt · woman in a red coat · person on the left" }))),
-      el("div", { class: "row" }, el("button", { class: "fit", disabled: ACT.busy, onclick: () => { if (need()) actQueue("mask", { video: o.path, person: f.person }, "mask"); } }, "1. Find the person"),
-        el("span", { class: "note", style: "margin:0" }, "A quick look before the long render: the person painted green. If hands, hair or a shadow are left out, or someone else is green, describe the person more exactly.")),
-      actShow("mask", job => el("div", { class: "row", style: "align-items:flex-start;margin-top:8px" }, el("div", {}, el("label", {}, "The person, in green"), el("video", { src: file(job.outputs[0]), controls: true, loop: true, style: "width:100%;border-radius:8px" })),
+      el("div", { class: "row" }, field("Who to remove", bind(f, "person", el("input", { placeholder: "man in a gray shirt · woman in a red coat · person on the left" }))),
+        field("What they hold (optional)", bind(f, "also", el("input", { placeholder: "lantern · umbrella · bag", title: "One or two plain names. What the person holds goes with them; without this a lantern or a bag stays in the air where they stood. The same thing in someone else’s hands stays." })))),
+      el("div", { class: "row" }, el("button", { class: "fit", disabled: ACT.busy, onclick: () => { if (need()) actQueue("mask", { video: o.path, person: f.person, also: f.also }, "mask"); } }, "1. Find the person"),
+        el("span", { class: "note", style: "margin:0" }, "A quick look before the long render: what goes is painted green. If hands, hair or a shadow are left out, or someone else is green, describe the person more exactly. If something they hold is not green, name it under What they hold.")),
+      actShow("mask", job => el("div", { class: "row", style: "align-items:flex-start;margin-top:8px" }, el("div", {}, (job.log || "").split("\n").filter(l => l.includes("] check: ")).map(l => el("div", { class: "note", style: "color:var(--warn)" }, l.split("] check: ")[1])), el("label", {}, "What goes, in green"), el("video", { src: file(job.outputs[0]), controls: true, loop: true, style: "width:100%;border-radius:8px" })),
         job.outputs[2] ? el("div", {}, el("label", {}, "A first frame without the person, built from the clip"), el("img", { src: file(job.outputs[2]), style: "width:100%;border-radius:8px" })) : null)),
-      field("The clean first frame", choice(f, "clean", { auto: ["Build it for me", "from the clip’s other frames, then drawn sharp by the remover"], own: ["My own picture", "the first frame with the person edited out, same size"] }, redraw, true)),
+      field("The clean first frame", choice(f, "clean", { auto: ["Build it for me", "the person taken out of the clip’s first frame by the picture editor"], own: ["My own picture", "the first frame with the person edited out, same size"] }, redraw, true)),
       f.clean === "own" ? el("div", { class: "row" }, up, f.clean_frame ? el("img", { src: file(f.clean_frame), style: "max-width:220px;border-radius:8px" }) : el("span", { class: "note", style: "margin:0" }, "Edit the person out of the clip’s first frame in any picture editor and load it here.")) : null,
       el("div", { class: "row" }, field("Window", select(f, "window", { 22: "22 frames (proven)", 39: "39 frames", 56: "56 frames" })), field("Passes", bind(f, "steps", el("input", { type: "number", min: 4, max: 30, style: "max-width:90px" }))),
         field("Seed", bind(f, "seed", el("input", { type: "number", min: 0, style: "max-width:120px" }))),
         el("label", { style: "display:flex;gap:6px;align-items:center;flex:none", title: "The clip’s own sound is put back under the result. It still holds the removed person’s voice: tick this to leave the sound out." }, bind(f, "silent", el("input", { type: "checkbox", style: "width:auto" })), "No sound")),
       by, el("button", { class: "hot", disabled: ACT.busy, onclick: () => { if (!need()) return; if (f.clean === "own" && !f.clean_frame) return toast("Load the clean first frame, or choose “Build it for me”");
-        actQueue("remove", { video: o.path, person: f.person, window: Number(f.window), steps: Number(f.steps), seed: Number(f.seed), silent: !!f.silent, ...(f.clean === "own" ? { clean_frame: f.clean_frame } : {}) }); } }, "2. Remove the person"),
+        actQueue("remove", { video: o.path, person: f.person, also: f.also, window: Number(f.window), steps: Number(f.steps), seed: Number(f.seed), silent: !!f.silent, ...(f.clean === "own" ? { clean_frame: f.clean_frame } : {}) }); } }, "2. Remove the person"),
       actShow("remove", job => el("div", {}, (job.log || "").split("\n").filter(l => l.includes("] check: ")).map(l => el("div", { class: "note", style: l.includes("still show green") ? "color:var(--warn)" : "" }, l.split("] check: ")[1])),
         el("div", { class: "row", style: "align-items:flex-start;margin-top:8px" }, el("div", {}, el("label", {}, "Without the person"), el("video", { class: "main", src: file(job.outputs[0]), controls: true })),
         el("div", {}, el("label", {}, "The clip as it was"), el("video", { class: "main", src: file(o.path), controls: true }))))));

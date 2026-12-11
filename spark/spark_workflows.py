@@ -478,6 +478,43 @@ def mend(clip: Path, size: dict, reach: int = 4) -> tuple[int, int]:
     return mended, len(set(green_of(out)[1]) | {i for i in alien if (out[i] == frames[i]).all()})
 
 
+def untinted(frames, masks, reach: int = 12):
+    """The frames with the green cast taken out of the place the person was: a window that half took them out leaves
+    the mask's green as a pale wash on the new sky or wall (measured: a green patch over 40 frames of a 5 second clip).
+    A point there may be as green as the picture is on its own rows outside that place, no more: the sky beside the
+    patch says what the sky is, and grass stays grass. Returns (frames, how many were changed)."""
+
+    import numpy as np
+
+    out, changed = frames.astype(np.float32), 0
+    area = spread(masks, reach)
+    excess = out[..., 1] - (out[..., 0] + out[..., 2]) / 2           # how much greener than grey each point is
+    height = frames.shape[1]
+    for i in range(len(frames)):
+        if not area[i].any():
+            continue
+        allowed = np.full(height, np.nan, np.float32)
+        for y in np.nonzero(area[i].any(1))[0]:
+            beside = excess[i, y][~area[i, y]]
+            if len(beside) >= 24:
+                allowed[y] = np.percentile(beside, 90)
+        known = np.nonzero(~np.isnan(allowed))[0]
+        if not len(known):
+            continue                                                 # the person fills the picture's width: nothing to go by
+        allowed = np.interp(np.arange(height), known, allowed[known])
+        edge = np.pad(allowed, 4, mode="edge")                      # as green as any row within 4: a horizon is not a cast
+        allowed = np.max([edge[k:k + height] for k in range(9)], axis=0)
+        over = np.clip(excess[i] - allowed[:, None] - 1.0, 0, None) * area[i]
+        if (over > 3).mean() < 0.002:
+            continue
+        # two thirds off the green and a third onto red and blue: the point turns grey and keeps its brightness
+        out[i, ..., 1] -= over * 2 / 3
+        out[i, ..., 0] += over / 3
+        out[i, ..., 2] += over / 3
+        changed += 1
+    return (np.clip(out, 0, 255).round().astype(np.uint8), changed) if changed else (frames, 0)
+
+
 def grown(mask, by: int):
     """`mask` made wider by `by` points each way."""
 
@@ -587,9 +624,11 @@ def cut(source: Path, target: Path, frames: int, sound: str | None = None) -> bo
     return subprocess.run(command, capture_output=True, text=True).returncode == 0 and target.is_file() and target.stat().st_size > 0
 
 
-def mask_nodes(w: dict, source: str, person: str, expand: int, matte: str = "") -> None:
+def mask_nodes(w: dict, source: str, person: str, expand: int, matte: str = "", things: int = 0) -> None:
     """SAM 3.1 finds `person` in the first frame and follows it; the relay's node paints it green (nodes 20 to 27).
-    With `matte` (an uploaded matte video, white where something goes) the matte is the mask and nothing is searched."""
+    With `matte` (an uploaded matte video, white where something goes) the matte is the mask and nothing is searched.
+    With `things` the words name a thing, not a person: up to that many are found, each followed on its own and looked
+    for again every other frame (a staff in a fight leaves the picture and blurs), and node 27 holds them all."""
 
     if matte:
         w.update({
@@ -616,7 +655,7 @@ def mask_nodes(w: dict, source: str, person: str, expand: int, matte: str = "") 
     })
     # widget values in the order the author's workflow saved them, by each node's own input names
     info = sg.call("/object_info")
-    for node, values in (("25", [0.4, 2, False]), ("26", [0.5, 1, 12]), ("27", [""])):
+    for node, values in (("25", [0.4, 2, bool(things)]), ("26", [0.4, things, 2] if things else [0.5, 1, 12]), ("27", [""])):
         spec = info[w[node]["class_type"]]["input"]
         names = [n for group in ("required", "optional") for n, d in spec.get(group, {}).items()
                  if n not in w[node]["inputs"] and not (isinstance(d[0], str) and d[0].isupper() and d[0] not in ("INT", "FLOAT", "STRING", "BOOLEAN"))]
@@ -693,36 +732,135 @@ def plate(source: Path, matte: Path, size: dict, target: Path) -> float:
     return float(filled)
 
 
+def spread(masks, by: int):
+    """Masks of a whole clip (frames, height, width), each made wider by `by` points each way."""
+
+    import numpy as np
+
+    for axis in (1, 2):
+        wide = masks.copy()
+        for step in range(1, by + 1):
+            wide |= np.roll(masks, step, axis) | np.roll(masks, -step, axis)
+        masks = wide
+    return masks
+
+
+THINGS = 4   # of one name, followed at once: the person's own and the others' (the other fighter's staff)
+
+
+def held_by(things: list, person, reach: int):
+    """Of `things` (each one's masks through the clip), those the person holds, as one mask: a thing that meets the
+    person on most of the frames it is seen in. The other fighter's staff only crosses; a lantern on a table never
+    meets them."""
+
+    import numpy as np
+
+    near, out = spread(person, reach), np.zeros_like(person)
+    for thing in things:
+        seen = thing.reshape(len(thing), -1).any(1)
+        if seen.sum() < 6:
+            continue
+        meets = (thing & near).reshape(len(thing), -1).sum(1) > max(4, reach)
+        if meets[seen].mean() >= 0.6:
+            out |= thing
+    return out
+
+
 def find_person(args, scratch: Path) -> tuple[str, dict, Path, Path]:
-    """Upload the prepared clip and run the mask alone; returns (uploaded name, sizes, green clip, matte clip)."""
+    """Upload the prepared clip and run the mask alone; returns (uploaded name, sizes, green clip, matte clip).
+    With --also (what the person holds, one or two plain names) each thing is found the same way and what is joined
+    to the person goes into the mask with them: a lantern or a staff left in the air is what a removal otherwise shows."""
+
+    import numpy as np
 
     source, size = prepared_source(args.video, scratch)
     name = sg.upload(str(source))
     matte = sg.upload(str(prepared_matte(args.matte, args.video, size, scratch))) if getattr(args, "matte", "") else ""
     args.matte_name = matte
-    w = {}
-    mask_nodes(w, name, args.person, args.expand, matte)
-    prefix = f"studio/mask_{uuid.uuid4().hex[:8]}"
-    w.update({
-        "40": {"class_type": "CreateVideo", "inputs": {"images": ["28", 0], "fps": ["21", 2]}},
-        "41": {"class_type": "SaveVideo", "inputs": {"video": ["40", 0], "filename_prefix": prefix + "_green", "format": "auto", "codec": "auto"}},
-        "42": {"class_type": "MaskToImage", "inputs": {"mask": ["27", 0]}},
-        "43": {"class_type": "CreateVideo", "inputs": {"images": ["42", 0], "fps": ["21", 2]}},
-        "44": {"class_type": "SaveVideo", "inputs": {"video": ["43", 0], "filename_prefix": prefix + "_matte", "format": "auto", "codec": "auto"}},
-    })
-    say(f"engine: {sg.ENGINE} (ComfyUI" + (", the matte given" if matte else f", SAM 3.1), finding \"{args.person}\"") +
-        f" in {size['frames']} frames of {size['width']}x{size['height']}" + (")" if matte else ""))
-    saved, seconds = execute(w, "26")
-    if not saved.get("41") or not saved.get("44"):
-        sys.exit("ComfyUI finished without the mask")
-    green, matte = scratch / "green.mp4", scratch / "matte.mp4"
-    for item, target in ((saved["41"][0], green), (saved["44"][0], matte)):   # without the copies of the last frame
+
+    def cut_to(item: dict) -> Path:   # a saved clip without the copies of the last frame
+        target = scratch / f"cut_{uuid.uuid4().hex[:6]}.mp4"
         take(item, scratch / "long.mp4")
         if not cut(scratch / "long.mp4", target, size["frames"]):
             (scratch / "long.mp4").replace(target)
-    import numpy as np
+        return target
 
-    covered = read_frames(matte, size["width"], size["height"])[..., 0] > 127
+    def each(words: str) -> tuple[list, float]:
+        """Every thing of that name, each one's masks through the clip."""
+
+        w = {}
+        mask_nodes(w, name, words, args.expand, things=THINGS)
+        del w["28"]
+        prefix = f"studio/mask_{uuid.uuid4().hex[:8]}"
+        for i in range(THINGS):
+            w[str(50 + i)] = {"class_type": "SAM3_TrackToMask", "inputs": {"track_data": ["26", 0], "object_indices": str(i)}}
+            w[str(60 + i)] = {"class_type": "MaskToImage", "inputs": {"mask": [str(50 + i), 0]}}
+            w[str(70 + i)] = {"class_type": "CreateVideo", "inputs": {"images": [str(60 + i), 0], "fps": ["21", 2]}}
+            w[str(80 + i)] = {"class_type": "SaveVideo", "inputs": {"video": [str(70 + i), 0], "filename_prefix": f"{prefix}_{i}",
+                                                                   "format": "auto", "codec": "auto"}}
+        saved, took = execute(w, "26")
+        masks = []
+        for i in range(THINGS):
+            if saved.get(str(80 + i)):
+                masks.append(read_frames(cut_to(saved[str(80 + i)][0]), size["width"], size["height"])[..., 0] > 127)
+        return masks, took
+
+    def found(words: str, given: str) -> tuple[Path, Path, float]:
+        w = {}
+        mask_nodes(w, name, words, args.expand, given)
+        prefix = f"studio/mask_{uuid.uuid4().hex[:8]}"
+        w.update({
+            "40": {"class_type": "CreateVideo", "inputs": {"images": ["28", 0], "fps": ["21", 2]}},
+            "41": {"class_type": "SaveVideo", "inputs": {"video": ["40", 0], "filename_prefix": prefix + "_green", "format": "auto", "codec": "auto"}},
+            "42": {"class_type": "MaskToImage", "inputs": {"mask": ["27", 0]}},
+            "43": {"class_type": "CreateVideo", "inputs": {"images": ["42", 0], "fps": ["21", 2]}},
+            "44": {"class_type": "SaveVideo", "inputs": {"video": ["43", 0], "filename_prefix": prefix + "_matte", "format": "auto", "codec": "auto"}},
+        })
+        saved, took = execute(w, "26")
+        if not saved.get("41") or not saved.get("44"):
+            sys.exit("ComfyUI finished without the mask")
+        return cut_to(saved["41"][0]), cut_to(saved["44"][0]), took
+
+    say(f"engine: {sg.ENGINE} (ComfyUI" + (", the matte given" if matte else f", SAM 3.1), finding \"{args.person}\"") +
+        f" in {size['frames']} frames of {size['width']}x{size['height']}" + (")" if matte else ""))
+    green, matte_file, seconds = found(args.person, matte)
+    things = [" ".join(t.split()) for t in (getattr(args, "also", "") or "").split(",") if t.strip()][:2]
+    if things and not matte:
+        person = read_frames(matte_file, size["width"], size["height"])[..., 0] > 127
+        both, taken = person.copy(), []
+        for thing in things:
+            try:
+                masks, took = each(thing)
+            except SystemExit as error:  # nothing by that name in the first frame: the person alone
+                say(f"also: \"{thing}\" was not found ({str(error)[:160]})")
+                continue
+            seconds += took
+            held = held_by(masks, person, max(8, size["width"] // 50))
+            if not held.any():
+                say(f"also: {len(masks)} \"{thing}\" found, none in the person's hands: left in the picture" if masks
+                    else f"also: no \"{thing}\" was found: the person alone")
+                continue
+            both |= spread(held, 3)
+            taken.append(thing)
+            there, with_it = person.reshape(len(person), -1).any(1), held.reshape(len(held), -1).any(1)
+            if with_it[there].mean() < 0.85:   # said at the job's end, where the page reads the checks from
+                size.setdefault("checks", []).append(f"the {thing} was found on {int(with_it[there].sum())} of {int(there.sum())} frames "
+                                                     "only (it is thin, or moves fast): it can show on the others")
+        if taken:
+            union = scratch / "union.mp4"
+            white = np.repeat((both[..., None] * 255).astype(np.uint8), 3, axis=3)
+            if write_frames(white, union, size, crf=0):
+                args.matte_name = matte = sg.upload(str(prepared_matte(str(union), args.video, size, scratch)))
+                green, matte_file, took = found(args.person, matte)
+                seconds += took
+                size["also"] = taken
+                say(f"also: {' and '.join(taken)}, joined to the person, goes with them")
+    matte = bool(matte)
+    green_named, matte_named = scratch / "green.mp4", scratch / "matte.mp4"
+    green.replace(green_named); matte_file.replace(matte_named)
+    green, matte_file = green_named, matte_named
+
+    covered = read_frames(matte_file, size["width"], size["height"])[..., 0] > 127
     share = covered.reshape(len(covered), -1).mean(1)
     size.update(mask_s=round(seconds, 1), mask_first=round(float(share[0]), 4), mask_mean=round(float(share.mean()), 4),
                 mask_frames=int((share > 0).sum()))
@@ -732,7 +870,7 @@ def find_person(args, scratch: Path) -> tuple[str, dict, Path, Path]:
         sys.exit(f"nobody matching \"{args.person}\" was found in the first frame: describe the person differently "
                  "(clothes, position), or start the clip where the person is in the picture")
     say(f"mask: {share[0] * 100:.1f}% of the first frame, on {size['mask_frames']} of {len(share)} frames, {seconds:.0f} s")
-    return name, size, green, matte
+    return name, size, green, matte_file
 
 
 def mask(args) -> None:
@@ -750,6 +888,8 @@ def mask(args) -> None:
             green.replace(outputs[0]); matte.replace(outputs[1])
     finally:
         sg.forget_uploads()
+    for line in size.get("checks", []):
+        say("check: " + line)
     say(json.dumps({"outputs": outputs, "engine": sg.ENGINE, "action": "mask", **size}))
 
 
@@ -790,7 +930,13 @@ def remove(args) -> None:
                 from PIL import Image
 
                 clean = scratch / "clean.png"
-                Image.open(args.clean_frame).convert("RGB").resize((size["width"], size["height"]), Image.LANCZOS).save(clean)
+                # brought to the prepared clip as the clip itself was (prepared_source): scaled to cover, cropped about the
+                # centre, so a frame of this clip that was edited lands on its own picture, point for point
+                given = Image.open(args.clean_frame).convert("RGB")
+                scale = max(size["width"] / given.width, size["height"] / given.height)
+                given = given.resize((max(size["width"], round(given.width * scale)), max(size["height"], round(given.height * scale))), Image.LANCZOS)
+                left, top = (given.width - size["width"]) // 2, (given.height - size["height"]) // 2
+                given.crop((left, top, left + size["width"], top + size["height"])).save(clean)
                 report["clean_frame"] = "given"
             else:
                 rough = scratch / "plate.png"
@@ -844,6 +990,14 @@ def remove(args) -> None:
             if left:
                 say(f"check: {left} of {size['frames']} frames still show green: that part was not removed. Another seed "
                     "draws those windows again.")
+            where = read_frames(matte, size["width"], size["height"])[..., 0] > 127
+            result = read_frames(trimmed, size["width"], size["height"])
+            if len(where) == len(result):
+                clear, cast = untinted(result, where)
+                if cast and write_frames(clear, scratch / "untinted.mp4", size):
+                    (scratch / "untinted.mp4").replace(trimmed)
+                    report["untinted_frames"] = cast
+                    say(f"check: a pale green cast where the person stood was taken out of {cast} of {size['frames']} frames")
             # under the clip's own sound, as the author's guide has it: the removed person's voice stays in it
             if size["sound"] and not args.silent and subprocess.run(
                     [sg._tool("ffmpeg"), "-v", "error", "-y", "-i", str(trimmed), "-i", args.video, "-map", "0:v:0", "-map", "1:a:0",
@@ -861,6 +1015,8 @@ def remove(args) -> None:
                 report["kept"] = [str(keep.parent / f"{keep.name}_mask.mp4"), str(keep.parent / f"{keep.name}_clean.png")]
     finally:
         sg.forget_uploads()
+    for line in size.get("checks", []):
+        say("check: " + line)
     say(json.dumps({"output": str(target), "engine": sg.ENGINE, "action": "remove", "windows": len(starts), "window": window,
                     "forwards": args.steps, "total_s": round(seconds, 1), **size, **report}))
 
@@ -883,6 +1039,7 @@ def main() -> None:
         m = sub.add_parser(name)
         m.add_argument("--video", required=True); m.add_argument("--person", default="", help="a few words: man in a gray shirt")
         m.add_argument("--matte", default="", help="a matte video (white where it goes) in place of --person")
+        m.add_argument("--also", default="", help="what the person holds, one or two plain names with a comma between: lantern")
         m.add_argument("-o", "--output", required=True)
         m.add_argument("--expand", type=int, default=5, help="points the mask grows by (the author's 5)")
         if name == "remove":

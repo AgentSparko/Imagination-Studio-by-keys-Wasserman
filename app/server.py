@@ -1073,6 +1073,36 @@ def compose_references(fields: dict, count: int) -> str:
             + f"\n\ndetailed_description:\n[Shot 1] {shot.strip()}\n\noverall_soundscape:\n{sound}")
 
 
+# From 8 seconds on a clip drifts from its prompt near its end. Measured on a 10 second clip: its last step never came
+# and the vase it shaped shrank to a bowl. With a time on each step and, in each, what is seen then ("From 6 to 8
+# seconds the vase is at its tallest"), it held to the end; times alone on the steps as first written did not. So the
+# page offers the times (POST /api/compose/steps) for the person to fill in, and compose() writes the action as given.
+TIMED_FROM = 8.0
+BEATS_AT = re.compile(r"(?<=[.;!?])\s+|,?\s+(?:and\s+)?then\s+", re.I)
+OPENERS = {"She", "He", "They", "It", "The", "A", "An", "His", "Her", "Their", "Then", "One", "Both", "Each", "Someone", "We", "You"}
+
+
+def timed(action: str, seconds: float) -> str:
+    """The action of a long clip with a time on each of its steps: "She kneads the clay, then she lifts her hands away."
+    becomes "From 0 to 5 seconds she kneads the clay. From 5 to 10 seconds she lifts her hands away." The steps are the
+    action's own sentences and its "then"s, in order, each given an equal share; nothing is added or left out. An
+    action of one step, of more than five, or with times of its own is left as it is written, and so is a shorter clip.
+    A start for the person to finish (see TIMED_FROM), offered on the page, not applied when a prompt is composed."""
+
+    text = " ".join(str(action or "").split())
+    if seconds < TIMED_FROM or re.search(r"\bseconds?\b|\b\d+(?:\.\d+)?\s*s\b|<d>", text, re.I):
+        return text
+    steps = [re.sub(r"^(?:and\s+)?then\s+", "", part.strip(" .;"), flags=re.I) for part in BEATS_AT.split(text) if part and part.strip(" .;")]
+    if not 2 <= len(steps) <= 5:
+        return text
+    span, out = round(seconds) / len(steps), []
+    for index, step in enumerate(steps):
+        word, _, rest = step.partition(" ")
+        step = (word.lower() + " " + rest) if word in OPENERS and rest else step
+        out.append(f"From {round(index * span, 1):g} to {round((index + 1) * span, 1):g} seconds {step}" + ("" if step[-1] in "!?" else "."))
+    return " ".join(out)
+
+
 def compose(fields: dict, first_frame: bool, last_frame: bool = False, seconds: float = 5, frames: int | None = None) -> str:
     """MiniMax H3's three-field prompt from the wizard's parts."""
 
@@ -2087,6 +2117,18 @@ def export(job: dict) -> None:
         job["soundtrack"] = laid
         job["log"] += f"[tensorfold] soundtrack: {json.dumps(laid)}\n"
         job["progress"] = None
+    if params.get("loudness") in music.LOUDNESS:  # the whole film brought to a delivery loudness (music.level), after the song
+        job["progress"] = {"stage": "setting the loudness", "at": 0, "of": 1}
+        levelled = target.with_suffix(".level.mp4")
+        said = music.level(target, levelled, params["loudness"], log=lambda line: job.update(log=job["log"] + line))
+        if levelled.is_file():
+            levelled.replace(target)
+        job["loudness"] = said
+        job["log"] += ("[tensorfold] loudness: the export has no sound to measure\n" if said["before_lufs"] is None else
+                       f"[tensorfold] loudness: {said['before_lufs']:.1f} LUFS as mixed, " +
+                       (f"{'raised' if said['gain_db'] > 0 else 'lowered'} by {abs(said['gain_db']):g} dB to {said['lufs']:.1f} LUFS"
+                        if said["gain_db"] else "left as it is") + f" (the {params['loudness']} level is {music.LOUDNESS[params['loudness']]:g})\n")
+        job["progress"] = None
 
 
 STEP = re.compile(r"\[tensorfold\] (step|voice|ar|dit|train|frame) (\d+)/(\d+)")
@@ -2480,6 +2522,43 @@ def layers_fill(job: dict) -> bool:
     return True
 
 
+def remove_clean(job: dict, params: dict) -> dict | None:
+    """Remove a person: the clean first frame the removal starts from, made by the picture editor from the clip's own
+    first frame (the person and what they hold taken out of one sharp picture). Measured: a frame built from the
+    clip's other frames is soft and can still hold someone, and the removal carries that through its first second.
+    Where the editor cannot be used the remover builds the frame as before. The settings to render with, or None when
+    cancelled."""
+
+    folder = HOME / "masks" / job["id"]
+    folder.mkdir(parents=True, exist_ok=True)
+    first = folder / "person_first.png"
+    try:
+        done = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(inside(str(params.get("video") or ""))), "-frames:v", "1", str(first)],
+                              capture_output=True, text=True, env=environment({}), timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        return params
+    if done.returncode or not first.is_file():
+        return params
+    prompt = actions.clean_words(params.get("person"), params.get("also"))
+    try:
+        command, env, made = edit_build({"image": relative(first), "prompt": prompt}, job["id"])
+    except HTTPException as error:
+        job["log"] += f"[studio] the clean first frame is built from the clip: the picture editor cannot be used ({error.detail})\n"
+        return params
+    job["log"] += f"[studio] the clean first frame, by the picture editor: {prompt}\n"
+    if not run(job, command, env, "the clean first frame · "):
+        return None
+    picture = next((Path(p) for p in made if Path(p).suffix == ".png" and Path(p).is_file()), None)
+    if picture is None:
+        job["log"] += "[studio] the picture editor wrote no picture: the clean first frame is built from the clip\n"
+        return params
+    clean = folder / "person_given.png"
+    shutil.move(str(picture), str(clean))
+    if picture.parent != folder and picture.parent.name.endswith(job["id"].rsplit("-", 1)[-1]):
+        shutil.rmtree(picture.parent, ignore_errors=True)  # the editor's own folder held only this picture
+    return {**params, "clean_frame": relative(clean)}
+
+
 def beat_of(beats: list, index: int, pieces: int) -> str:
     """What happens in piece `index` of a long video, from its story beats: one line a piece, the last line holding
     for the pieces after it. With more lines than pieces the lines are shared out in order, so none is dropped (three
@@ -2731,6 +2810,11 @@ def perform_job(job: dict, worker: dict | None = None) -> None:
             if not music_soundtrack(job):
                 return
         else:
+            if (job["kind"] == "remove" and not params.get("clean_frame") and params.get("clean") != "clip" and worker is None
+                    and not job.get("remote") and not (WINDOWS or WIN32)):
+                params = remove_clean(job, params)   # one sharp frame without the person, for the removal to start from
+                if params is None:
+                    return
             done, env, outputs = take(job, params)
             if not done:
                 return
@@ -2830,7 +2914,7 @@ threading.Thread(target=work, daemon=True).start()
 def public(job: dict) -> dict:
     out = {k: job.get(k) for k in ("id", "kind", "status", "title", "outputs", "progress", "error", "created",
                                     "started", "finished", "estimate", "engine", "qa", "passes", "pace", "source", "shot",
-                                    "negations", "sparks", "spark", "placement", "moved", "voice", "music", "soundtrack", "render", "next")}
+                                    "negations", "sparks", "spark", "placement", "moved", "voice", "music", "soundtrack", "loudness", "render", "next")}
     # by this machine's clock: the page may be open on another one
     out["elapsed"] = (job.get("finished") or time.time()) - job["started"] if job.get("started") else None
     out["log"] = job["log"][-3000:]
@@ -2986,6 +3070,18 @@ def compose_prompt(body: dict) -> dict:
             **negation.check_fields(body.get("fields", {}))}
 
 
+@app.post("/api/compose/steps")
+def compose_steps(body: dict) -> dict:
+    """A long clip's action with a time on each of its steps (timed), for the page's "Give the steps their times"."""
+
+    try:
+        seconds = float(body.get("seconds") or 0)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "seconds is a number") from None
+    action = str(body.get("action") or "")
+    return {"action": timed(action, seconds), "from": TIMED_FROM}
+
+
 @app.post("/api/prompt/check")
 def check_prompt(body: dict) -> dict:
     """What a finished video prompt forbids by name (negation.py): for a prompt typed or edited by hand, before it is
@@ -3056,6 +3152,8 @@ def export_clips(params: dict) -> None:
         for key in ("in", "out", "duration"):
             if clip.get(key) is not None and (isinstance(clip[key], bool) or not isinstance(clip[key], (int, float))):
                 raise HTTPException(400, f"a clip's {key} is a number of seconds")
+    if params.get("loudness") not in (None, "", "mixed", *music.LOUDNESS):
+        raise HTTPException(400, 'an export\'s loudness is "mixed" (as it is), "online" (-14 LUFS) or "broadcast" (-23 LUFS)')
 
 
 @app.post("/api/jobs")

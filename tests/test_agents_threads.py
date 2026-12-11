@@ -382,3 +382,4 @@ def test_the_studio_mcp_makes_voice_songs_timelines_and_exports(tmp_path):
     assert posts["/api/music/takes"] == {"caption": "slow synth", "seconds": 30}
     assert project["timeline"] == [{"path": "renders/a.mp4", "in": 0.0, "out": 0.0, "duration": 8.1}]
     assert posts["/api/jobs"]["kind"] == "export" and posts["/api/jobs"]["params"]["width"] == 1344 and posts["/api/jobs"]["params"]["clips"] == project["timeline"]
+    assert posts["/api/jobs"]["params"]["loudness"] == "online"  # as the Editor's own button: the film at a delivery level

@@ -1059,6 +1059,51 @@ def peak_dbfs(path: Path) -> float | None:
     return round(20 * math.log10(float(np.abs(wave).max())), 2)
 
 
+LOUDNESS = {"online": -14.0, "broadcast": -23.0}  # integrated LUFS: what the video sites play at, and EBU R 128
+LIFT_DB = 12.0  # the most a quiet film is raised: a night scene's room tone is not made as loud as a shout
+
+
+def loudness_lufs(path: Path) -> float | None:
+    """How loud a file's sound is over its whole length (integrated loudness, EBU R 128), or None for silence."""
+
+    ffmpeg = tool("ffmpeg")
+    if not ffmpeg:
+        return None
+    done = subprocess.run([ffmpeg, "-hide_banner", "-nostats", "-i", str(path), "-vn", "-af", "ebur128", "-f", "null", "-"],
+                          capture_output=True, text=True, timeout=1800)
+    found = re.findall(r"\bI:\s*(-?\d+(?:\.\d+)?) LUFS", done.stderr)
+    value = float(found[-1]) if found else None
+    return None if value is None or value <= -69 else value
+
+
+def level(video: Path, target: Path, standard: str, log=None) -> dict:
+    """``video`` into ``target`` at a delivery loudness (LOUDNESS): one gain for the whole film, so its quiet and loud
+    parts keep their distance, a quiet film raised by LIFT_DB at most, no peak over PEAK_DBFS. The picture is copied.
+    Returns {"standard", "lufs", "before_lufs", "gain_db"}; with gain_db 0 nothing was written."""
+
+    goal, before = LOUDNESS[standard], loudness_lufs(video)
+    if before is None:
+        return {"standard": standard, "lufs": None, "before_lufs": None, "gain_db": 0.0}
+    gain = round(min(goal - before, LIFT_DB), 1)
+    if abs(gain) < 0.5:
+        return {"standard": standard, "lufs": before, "before_lufs": before, "gain_db": 0.0}
+    limit = PEAK_DBFS - 0.5
+    for _ in range(3):  # AAC can overshoot what the limiter let through: lower the limit and make it again
+        chain = f"volume={gain}dB,alimiter=limit={10 ** (limit / 20):.4f}:level=disabled:attack=2:release=40,aresample=48000"
+        done = subprocess.run([tool("ffmpeg"), "-v", "error", "-y", "-i", str(video), "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy",
+                               "-af", chain, "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-movflags", "+faststart", str(target)],
+                              capture_output=True, text=True, timeout=1800)
+        if done.returncode or not target.is_file():
+            raise RuntimeError("ffmpeg could not set the export's loudness: " + done.stderr.strip()[-300:])
+        peak = peak_dbfs(target)
+        if peak is None or peak <= PEAK_DBFS:
+            break
+        if log:
+            log(f"[tensorfold] loudness: peak {peak:+.2f} dBFS after AAC, limit lowered\n")
+        limit -= 0.7
+    return {"standard": standard, "lufs": loudness_lufs(target), "before_lufs": before, "gain_db": gain}
+
+
 def mix_filter(has_sound: bool, length: float, music_db: float, duck_db: float, limit_dbfs: float) -> str:
     """The ffmpeg filter that lays input 1 (the song) under input 0 (the clip) as ``[a]``: the song brought to
     ``music_db``, faded in and out at the clip's ends; under the clip's dialogue (its sound filtered to the band of

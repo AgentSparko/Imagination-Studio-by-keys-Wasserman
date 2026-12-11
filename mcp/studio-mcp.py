@@ -276,7 +276,11 @@ TOOLS = [
     {"name": "export_timeline", "description": "Queue the export of an Editor timeline as one .mp4 (needs ffmpeg). Follow it with job_status.",
      "inputSchema": text_schema({"project": {"type": "string", "description": "a project id (default: the newest)"},
                                  "size": {"type": "string", "enum": ["1920x1080", "2560x1440", "2048x1152", "1344x768"],
-                                          "description": "default 1920x1080"}})},
+                                          "description": "default 1920x1080"},
+                                 "loudness": {"type": "string", "enum": ["online", "broadcast", "mixed"],
+                                              "description": "how loud the film plays: online (-14 LUFS), broadcast (-23 LUFS) or mixed "
+                                                             "(each clip as it was made, often quiet). Default: the project's own choice in "
+                                                             "the Editor, else online"}})},
     {"name": "finish_cut", "description": "Finish a timeline (or clips) as the final cut and mix through Tesseract: each clip's own sound "
                                           "kept, the song under it lowered wherever someone speaks, an optional title scene. Makes an .mp4, "
                                           "its editable .tsrct project and FCPXML/EDL for DaVinci Resolve. Follow it with job_status; "
@@ -741,7 +745,9 @@ def run(name: str, args: dict):
         if not project.get("timeline"):
             raise StudioError(f"the timeline of {project.get('name') or project['id']} is empty: add clips with add_to_timeline first")
         width, height = (int(n) for n in str(args.get("size") or "1920x1080").split("x"))
-        params = {"clips": project["timeline"], "width": width, "height": height, **({"soundtrack": project["soundtrack"]} if project.get("soundtrack") else {})}
+        loudness = str(args.get("loudness") or project.get("exportLoudness") or "online")
+        params = {"clips": project["timeline"], "width": width, "height": height, **({"soundtrack": project["soundtrack"]} if project.get("soundtrack") else {}),
+                  **({"loudness": loudness} if loudness != "mixed" else {})}
         return job_summary(call("POST", "/api/jobs", {"kind": "export", "title": "Export " + str(project.get("name") or project["id"]), "params": params}))
     if name == "finish_cut":
         params = {k: args[k] for k in ("voice", "mix", "size", "fps", "captions") if args.get(k) not in (None, "")}

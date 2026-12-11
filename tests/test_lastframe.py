@@ -104,3 +104,20 @@ if __name__ == "__main__":
         if name.startswith("test_"):
             test()
             print("ok", name)
+
+
+def test_the_steps_of_a_long_clip_s_action_are_given_their_times():
+    action = "She presses her thumbs into the clay, the vase rises taller, then she lifts her hands away and smiles."
+    assert server.timed(action, 10) == ("From 0 to 5 seconds she presses her thumbs into the clay, the vase rises taller. "
+                                        "From 5 to 10 seconds she lifts her hands away and smiles.")
+    assert server.timed(action, 5) == action                                    # a short clip holds to its prompt as written
+    three = server.timed("Maria opens the door. She looks left; then she runs!", 10.04)
+    assert three == "From 0 to 3.3 seconds Maria opens the door. From 3.3 to 6.7 seconds she looks left. From 6.7 to 10 seconds she runs!"
+    for own in ("At 4 seconds she turns. Then she leaves.", "She turns for 3 s, then she leaves.", "She walks slowly to the window."):
+        assert server.timed(own, 10) == own                                     # times of its own, or one step: left alone
+    many = " ".join(f"Step {i}." for i in range(6))
+    assert server.timed(many, 15) == many
+    # offered on the page for the person to finish; a prompt is composed from the action as it is written
+    assert "From 0 to" not in server.compose({"scene": "A workshop.", "camera": "Slow orbit.", "action": action}, False, frames=241)
+    assert server.compose_steps({"action": action, "seconds": 10})["action"].startswith("From 0 to 5 seconds she presses")
+    assert server.compose_steps({"action": action, "seconds": 5})["action"] == action
