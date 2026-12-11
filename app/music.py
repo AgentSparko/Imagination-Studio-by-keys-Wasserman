@@ -846,7 +846,9 @@ def engine_state(name: str) -> dict:
                 "duck_db": DUCK_DB, "server": one.status(), "stream": False, "stream_lead": None, "fallback": None,
                 "weights": one.weights, "rate": 48000, "installed": not one.present() if SPARK else False,
                 # the song models installed here (music_yue2.MODELS), the default first in its own field
-                "models": [{"id": key, "label": mod.MODELS[key][1], "note": mod.MODELS[key][4]} for key in mod.models_here(one.model)],
+                "models": [{"id": key, "label": mod.MODELS[key][1], "note": mod.MODELS[key][4], "slower": one.slower(key),
+                            "runs_on": "PyTorch CUDA, full precision" if mod.MODELS[key][5] else one.label}
+                           for key in mod.models_here(one.model)],
                 "model": one.default_model(), "ftw_licence": mod.FTW_LICENCE}
     one = engine("music3")
     why = one.check()

@@ -406,7 +406,8 @@ def test_a_yue2_song_runs_on_its_server_holds_the_lock_and_gives_way(tmp_path):
 
 def test_a_song_can_ask_for_the_4_6b_and_the_server_is_swapped_for_it(tmp_path):
     """YuE2-RS-FTW-4.6B beside the 3B (spark/setup-yue2.sh --ftw): offered where its weights are, one model loaded at a
-    time, the take says which made it, and the memory guard sizes it above the 3B."""
+    time, always at full precision on PyTorch whatever the studio's own engine (the best-quality choice), the take says
+    which made it, and the memory guard and the estimate size it above the 3B."""
 
     import memory_guard
 
@@ -427,9 +428,19 @@ def test_a_song_can_ask_for_the_4_6b_and_the_server_is_swapped_for_it(tmp_path):
                 (here.folder / "yue2/weights/YuE2-RS-FTW-4.6B" / name).write_bytes(b"0")
             state = client.get("/api/music/state").json()["engines"]["yue2"]
             assert [m["id"] for m in state["models"]] == ["3b", "ftw-4.6b"] and "CC BY-NC-SA 4.0" in state["ftw_licence"]
-            assert "music-yue2" in one.route_for({}) and one.route_for({"yue2_model": "ftw-4.6b"}) == one.guard_route + "-ftw"
-            fixed, per_second = memory_guard.MUSIC_YUE2_FTW_ESTIMATE[one.guard_route + "-ftw"]
+            assert "music-yue2" in one.route_for({}) and one.route_for({"yue2_model": "ftw-4.6b"}) == "music-yue2-bf16-ftw"
+            fixed, per_second = memory_guard.MUSIC_YUE2_FTW_ESTIMATE["music-yue2-bf16-ftw"]
             assert fixed > memory_guard.MUSIC_YUE2_ESTIMATE[one.guard_route][0] and one.estimate(60, "ftw-4.6b") > one.estimate(60, "3b")
+            ftw = next(m for m in state["models"] if m["id"] == "ftw-4.6b")
+            assert ftw["slower"] > 1 and "full precision" in ftw["runs_on"] and "best quality" in ftw["label"]
+            assert one.runs_on("ftw-4.6b") == ("bf16", "torch")
+            was = one.backend, one.weights, one.plan_s, one.song_rtf
+            # the studio on TensorFold's engine: the 3B runs there, the 4.6B still bf16 on PyTorch
+            one.backend, one.weights = "blocks", "int8"
+            one.plan_s, one.song_rtf = one.BLOCKS_PLAN_S_OF["int8"], one.BLOCKS_SONG_RTF_OF["int8"]
+            assert one.runs_on("3b") == ("int8", "blocks") and one.runs_on("ftw-4.6b") == ("bf16", "torch")
+            assert 2.5 < one.slower("ftw-4.6b") < 3.2  # measured: 146 s against 54 s for a 100 s song
+            one.backend, one.weights, one.plan_s, one.song_rtf = was
             job = client.post("/api/music/takes", json={"caption": "Folk", "lyrics": "[Verse]\nRiver", "seconds": 20, "yue2_model": "ftw-4.6b"}).json()
             assert job["params"]["yue2_model"] == "ftw-4.6b"
             done = wait(job["id"])
@@ -437,11 +448,13 @@ def test_a_song_can_ask_for_the_4_6b_and_the_server_is_swapped_for_it(tmp_path):
             assert done["music"]["yue2_model"] == "ftw-4.6b" and "goldhub" in done["music"]["credit"]
             started = [r["argv"] for r in requests_of(here.folder) if "argv" in r]
             assert started[-1][started[-1].index("--model") + 1].endswith("YuE2-RS-FTW-4.6B")
+            assert started[-1][started[-1].index("--quant") + 1] == "bf16" and started[-1][started[-1].index("--backend") + 1] == "torch"
             pid = one.process.pid
             back = wait(client.post("/api/music/takes", json={"caption": "Folk", "lyrics": "[Verse]\nRiver", "seconds": 20}).json()["id"])
             assert back["status"] == "done" and back["music"]["yue2_model"] == "3b" and back["music"]["credit"] == "YuE2"
             started = [r["argv"] for r in requests_of(here.folder) if "argv" in r]
             assert one.process.pid != pid and started[-1][started[-1].index("--model") + 1].endswith("YuE2-3B")
+            assert started[-1][started[-1].index("--quant") + 1] == "int8"
             with pytest.raises(HTTPException):
                 music.checked({"caption": "x", "lyrics": "", "seconds": 30, "engine": "yue2", "yue2_model": "7b"})
         finally:
