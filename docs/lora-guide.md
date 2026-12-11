@@ -34,7 +34,6 @@ author's, for credit.
 |---|---|---|---|---|---|
 | Camera Motion | Jojocodex | Camera moves the base model tends to miss: push-in, pull-back, orbit, tracking, aerial, crane, pan, macro. | text or a first frame | Apache-2.0 | Mac (84 s), DGX Spark (150 s) |
 | Head-mounted FPV | neph1 | A first-person view from a camera on the head, with the bob of walking or running. | text or a first frame | H3 Community | Mac (84 s), DGX Spark (150 s) |
-| Equirectangular 360° | shamanic | A full-sphere 360° panorama video with sound, for VR players. | text or a first frame | H3 Community | Mac (108 s), DGX Spark (180 s) |
 | 360° Orbit | pablodawson | One photo becomes a frozen-moment 360° orbit that ends on the frame it started from. | first and last frame | H3 Community | Mac (140 s), DGX Spark (230 s), 768x768 |
 
 **02 Transformation & Morphing**
@@ -118,8 +117,7 @@ steady each is sits beside it), and **Head-mounted FPV** a *View* choice in the 
 gives none. A **slider LoRA** has a track centred on 0 with its two ends named (for Anime Slider: photographic at -5,
 2D anime at +5), the number beside it, and *Off (0)*.
 
-What was tested (2026-10-12, one seed each, 5 seconds at 864x480, FastH3 8 passes, text to video; 1120x480 for the 360°
-LoRA): each usable LoRA was installed through the hub and rendered twice at the same seed, at 0.01 (the same engine
+What was tested (2026-10-12, one seed each, 5 seconds at 864x480, FastH3 8 passes, text to video): each usable LoRA was installed through the hub and rendered twice at the same seed, at 0.01 (the same engine
 path with no visible effect) and at the strength in its recipe. "Change" is the mean absolute difference of the two
 clips' frames on a 0 to 255 scale; the contact sheets were looked at.
 
@@ -127,7 +125,6 @@ clips' frames on a 0 to 255 scale; the contact sheets were looked at.
 |---|---|---|---|
 | Camera Motion | 0.9 | 84 s, 52.1 | 150 s, 50.9 |
 | Head-mounted FPV | 1 | 84 s, 62.6 | 150 s, 41.4 |
-| Equirectangular 360° | 1 | 108 s, 63.8 | 180 s, 26.8 |
 | Natural Face Speech | 0.7 | 84 s, 55.0 | 150 s, 29.9 |
 | Motion Continuity Repair | 0.9 | 84 s, 41.0 | 150 s, 22.4 |
 | Combat Base V2 | 1 | 84 s, 57.8 | 144 s, 46.6 |
@@ -137,8 +134,7 @@ clips' frames on a 0 to 255 scale; the contact sheets were looked at.
 | VH5 Tape (VHS) | 1 | 138 s, 56.8 | 150 s, 45.4 |
 | Wushu Action | 0.5 | 84 s, 34.9 | 150 s, 33.6 |
 
-Seen on the sheets: the Anime Slider turns a 3D-leaning picture into flat 2D anime; Equirectangular 360° gives a
-level panorama where the base model drew a "little planet"; Head-mounted FPV widens the view and puts it at head
+Seen on the sheets: the Anime Slider turns a 3D-leaning picture into flat 2D anime; Head-mounted FPV widens the view and puts it at head
 height; Camera Motion pulls back from a close-up to a wide shot where the base clip only followed the fox; Combat Base
 V2 gives larger, faster strikes; Natural Face Speech moves in on the speaker at the microphone; VH5 Tape turns a clean
 studio shot into a worn 4:3 tape recording. The numbers say the clip changed, not that it improved: judge the others by eye for your own prompt.

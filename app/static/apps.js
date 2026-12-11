@@ -7,7 +7,7 @@ const AP = { cat: "all", q: "" };
 const AP_CATS = [
   { id: "cinema", name: "Cinema", line: "A film from a logline, a plan or one prompt" },
   { id: "people", name: "Characters", line: "The same face in every shot, swapped, cast or speaking" },
-  { id: "camera", name: "Camera", line: "Moves, angles, POV and 360°" },
+  { id: "camera", name: "Camera", line: "Moves, angles, POV and orbits" },
   { id: "vfx", name: "Effects", line: "Change a clip after it is made" },
   { id: "style", name: "Styles", line: "Looks and motion the base model misses" },
   { id: "sound", name: "Sound", line: "Voices, songs, effects and foley" },
@@ -73,7 +73,6 @@ const APPS = () => [
   { id: "angles", cat: "camera", title: "Multiple angles", one: "The same subject from 12 directions, from one picture", art: "look-qwen-multiple-angles", sign: "image", lora: "qwen-multiple-angles" },
   { id: "orbit", cat: "camera", title: "360° bullet time", one: "One photo, a frozen-moment orbit all the way round", art: "look-orbit-360", sign: "video", lora: "orbit-360" },
   { id: "fpv", cat: "camera", title: "Head-mounted POV", one: "First person, with the bob of walking and running", art: "look-headmounted-fpv", sign: "video", lora: "headmounted-fpv" },
-  { id: "vr", cat: "camera", title: "360° VR video", one: "A full-sphere panorama with sound, for VR players", art: "look-equi360", sign: "video", lora: "equi360" },
   { id: "previs", cat: "camera", title: "Motion previs", one: "Camera move, pose and depth from any clip, to guide a shot", art: "act-previs-motion", sign: "previs", run: () => go("Motion Previs") },
 
   { id: "edit-picture", cat: "vfx", title: "Edit a picture", one: "Change a still from a sentence: outfit, product, place, light", art: "act-image-edit", sign: "image", run: apCreate({ goes: "edit" }) },

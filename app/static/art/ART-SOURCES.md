@@ -65,7 +65,6 @@ Rendered for this app on 2026-10-18 with the studio's own Image Engine (FLUX3-K 
 - art/look-camera-motion.webp
 - art/look-character-swap.webp
 - art/look-combat-base-v2.webp
-- art/look-equi360.webp
 - art/look-headmounted-fpv.webp
 - art/look-keyframe-animation.webp
 - art/look-lineart-anime.webp

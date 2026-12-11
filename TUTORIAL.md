@@ -134,8 +134,6 @@ A LoRA is a small file that teaches the video model one thing: a camera move, a 
 A slider LoRA such as *Anime Slider* has a track centred on 0: drag right for flat 2D anime (3 is plenty on a clip
 from text), left for a photographic look, or press *Off (0)*. On a Mac, a slider on a clip *from references* pulls
 about half as hard as on a DGX Spark: use about twice the strength there.
-*Equirectangular 360°* wants the Custom size 1120x480; the clip is the whole sphere, to be resized to 2:1 for a VR
-player.
 
 ### LoRAs for a clip made from references
 

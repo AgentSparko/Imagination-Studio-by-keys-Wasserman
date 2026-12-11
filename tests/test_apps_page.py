@@ -10,7 +10,7 @@ globalThis.ART = { ready: new Set(["start-clip", "look-camera-motion"]) };
 globalThis.ICON = globalThis.ICON || {}; globalThis.mark = id => el("span", {}, id);
 globalThis.LORAS = [{ id: "camera-motion", name: "Camera Motion", installed: true, status: "ready", strength: 0.9, styles: { "Push-in": "slow push-in" } },
   { id: "combat-base-v2", name: "Combat Base V2", installed: false, status: "ready" },
-  { id: "equi360", name: "Equirectangular 360", installed: false, status: "unsupported", why: "DGX Spark only" }];
+  { id: "orbit-360", name: "360° Orbit", installed: false, status: "unsupported", why: "DGX Spark only" }];
 globalThis.HUB = { q: "", tab: "all", mine: false, groups: [] }; globalThis.loadLoras = async () => {};
 ACT.state = { upscale: { ready: false, why: "Install the Video Upscaler LoRA first" }, remove: { ready: true }, turnaround: { ready: true } };
 SWAP.state = { ready: true };
@@ -48,7 +48,7 @@ def test_a_lora_app_uses_installs_or_says_why():
     out = run("""const v = viewApps();
       card(v, "camera").attrs.onclick(); out.used = [tab, C.goes, C.loras.map(l => l.id)];
       tab = "Apps"; card(viewApps(), "fight").attrs.onclick(); out.install = [tab, HUB.q, toasts.slice(-1)[0]];
-      out.need = text(card(viewApps(), "fight")); out.vr = [card(viewApps(), "vr").attrs.disabled, text(card(viewApps(), "vr"))];""")
+      out.need = text(card(viewApps(), "fight")); out.vr = [card(viewApps(), "orbit").attrs.disabled, text(card(viewApps(), "orbit"))];""")
     assert out["used"] == ["Create", "video", ["camera-motion"]]
     assert out["install"][0] == "Looks" and out["install"][1] == "Combat Base V2" and "Install" in out["install"][2]
     assert "Install" in out["need"]

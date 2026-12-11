@@ -89,21 +89,6 @@
     "sha256": "c5a1ee92c6e8eab0a7014d129180ee5626bce0a7a82de130ea519d3389917771"
    }
   },
-  "equi360": {
-   "category": [
-    "camera"
-   ],
-   "spark": {
-    "file": "01-camera-viewpoint/equi360/spark/equi360.safetensors",
-    "size": 131229760,
-    "sha256": "a1e3ebd2b79be92d5e970c6f516519f8bd7f8e4271a71e7a7d7c8e938e157cf7"
-   },
-   "mac": {
-    "file": "01-camera-viewpoint/equi360/mac/equi360.mlx.safetensors",
-    "size": 131226400,
-    "sha256": "915599e62eb683953deaa0ce9865b31edeb28451881dae8944a1468657499fbb"
-   }
-  },
   "orbit-360": {
    "category": [
     "camera"

@@ -72,8 +72,10 @@ def link_found(lora_id: str, target: Path) -> bool:
     return target.exists()
 
 PRESETS = Path(__file__).with_name("lora-presets.json")
-# LoRAs the studio no longer offers, though a package's own menu (bundle.json) still lists them: not brought back from it
-WITHDRAWN = {"3d-animation-style"}  # on the DGX Spark's FastH3 it barely changed a clip, even at full strength
+# LoRAs the studio no longer offers, though a package's own menu (bundle.json) still lists them: not brought back from it.
+# 3D Animation Style barely changed a clip on the DGX Spark's FastH3, even at full strength; Equirectangular 360° went
+# with its VR app
+WITHDRAWN = {"3d-animation-style", "equi360"}
 FIELDS = ("name", "author", "url", "page", "sha256", "trigger", "styles", "strength", "range", "base", "licence", "notes")
 LIMIT = 4  # LoRAs on one clip
 # the hub's sections, in the order they are shown (lora-groups.json, which the essential bundle's folders follow)

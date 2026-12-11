@@ -111,7 +111,8 @@ def test_a_withdrawn_lora_is_not_brought_back_by_a_bundles_menu(tmp_path, monkey
     folder.mkdir()
     (folder / "bundle.json").write_text(json.dumps({"loras": [
         {"id": "3d-animation-style", "name": "3D Animation Style", "url": "https://example.com/a.safetensors"},
+        {"id": "equi360", "name": "Equirectangular 360", "url": "https://example.com/e.safetensors"},
         {"id": "brand-new-look", "name": "Brand New Look", "url": "https://example.com/b.safetensors"}]}))
     monkeypatch.setenv("LORA_BUNDLE", str(folder))
     ids = {r["id"] for r in client.get("/api/loras").json()}
-    assert "brand-new-look" in ids and "3d-animation-style" not in ids
+    assert "brand-new-look" in ids and "3d-animation-style" not in ids and "equi360" not in ids

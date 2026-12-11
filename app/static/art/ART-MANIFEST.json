@@ -266,14 +266,6 @@
    "ready": true
   },
   {
-   "name": "look-equi360",
-   "file": "art/look-equi360.webp",
-   "size": "1024x1024",
-   "aspect": "1:1",
-   "purpose": "cover for the Equirectangular 360\u00b0 look card",
-   "ready": true
-  },
-  {
    "name": "look-orbit-360",
    "file": "art/look-orbit-360.webp",
    "size": "1024x1024",

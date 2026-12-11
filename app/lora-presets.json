@@ -104,36 +104,6 @@
   "choice": "View"
  },
  {
-  "id": "equi360",
-  "name": "Equirectangular 360°",
-  "author": "shamanic",
-  "url": "https://huggingface.co/shamanic/minimax-h3-equi360-lora/resolve/main/h3-equi360-reviewed-v2-step2500.safetensors",
-  "page": "huggingface.co/shamanic/minimax-h3-equi360-lora",
-  "sha256": "a1e3ebd2b79be92d5e970c6f516519f8bd7f8e4271a71e7a7d7c8e938e157cf7",
-  "size": 131229760,
-  "trigger": "equirect360",
-  "styles": {
-   "360° layout": "Equirectangular 360-degree panoramic video: the frame is a full spherical projection, a complete environment wrapping around the viewer on all sides, with the horizon at the vertical middle of the frame."
-  },
-  "strength": 1.0,
-  "range": [
-   0.5,
-   1.2
-  ],
-  "base": "MiniMax H3",
-  "licence": "The weights are a Model Derivative of MiniMax H3 under the MiniMax H3 Community License Agreement, with its territory limits, commercial terms and Acceptable Use Policy. Read the licence on the LoRA's page before downloading.",
-  "licence_tag": "H3 Community",
-  "category": [
-   "camera"
-  ],
-  "needs": "text",
-  "what": "A full-sphere 360° panorama video with sound, for VR players.",
-  "status": "ready",
-  "why": "",
-  "notes": "Made for a 21:9 frame: pick Custom size, 1120x480. The whole frame is the sphere: resize the clip to 2:1 and add 360 metadata for a VR player. Describe the place, the motion and the sound; a still camera works best. Seams at the wrap and stretching at the poles can still happen.",
-  "tested": "Mac, DGX Spark"
- },
- {
   "id": "orbit-360",
   "name": "360° Orbit",
   "author": "pablodawson",

@@ -78,8 +78,8 @@ on (14 of the 22) from one hosted copy, `huggingface.co/drowzeys/keys-studio-lor
 its author's page; each keeps its author's model card and licence beside it. Two have come since, each from its
 author's page: Style Transfer for MiniMax H3 and Character Swap for pictures, for MiniMax-H3-Image.
 
-- **Camera & Viewpoint:** Camera Motion by Jojocodex; Head-mounted FPV by neph1; Equirectangular 360° by shamanic;
-  360° Orbit by pablodawson.
+- **Camera & Viewpoint:** Camera Motion by Jojocodex; Head-mounted FPV by neph1; 360° Orbit
+  by pablodawson.
 - **Transformation & Morphing:** Transformation by Ashmotv; Turnaround by matlod; Keyframe Animation by alvdansen.
 - **Character Editing:** Character Swap and Person Remover by Akatz Labs (akatz-ai); Character Swap for pictures, for
   MiniMax-H3-Image, by Akatz Labs (MiniMax-H3-Image Community License); Natural Face Speech by vpakarinen.
