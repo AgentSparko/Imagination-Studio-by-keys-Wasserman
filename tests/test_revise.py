@@ -215,6 +215,25 @@ def test_restyle_redraws_the_first_frame_reads_the_motion_and_renders_from_the_d
     assert "outside" in refused(s.queue, {"kind": "restyle", "params": {"video": "/etc/hosts", "prompt": "x"}})
 
 
+def test_a_chain_never_says_done_while_its_last_step_is_still_being_queued(monkeypatch):
+    monkeypatch.setattr(revise, "WATCH", 0.01)
+    s = studio()
+    a_clip(s, monkeypatch)
+    job = s.queue({"kind": "restyle", "params": {"video": "renders/a.mp4", "prompt": "a watercolour painting"}})
+    finish(s, job["id"], "scouts/j1/edit.png")
+    seen, queue_job = [], s.queue_job
+
+    def slow(body):  # what a page that asks just then is told
+        seen.append(s.chain(job["revise"]["id"]))
+        return queue_job(body)
+    s.queue_job = slow
+    s.packs["p1"] = {"layers": ["reference", "depth", "ai-depth", "openpose"], "pose": {"totalFrames": 72, "detectedFrames": 0}}
+    s.analyses["m1"].update(status="done", pack="p1")
+    until(lambda: len(s.queued) == 2)
+    assert [(c["status"], c["of"], c["outputs"]) for c in seen] == [("running", 3, [])]
+    until(lambda: s.chain(job["revise"]["id"])["of"] == 3 and len(s.chain(job["revise"]["id"])["steps"]) == 3)
+
+
 def test_restyle_and_fix_say_when_motion_previs_or_ref2va_is_missing(monkeypatch):
     s = studio(motion=False)
     a_clip(s, monkeypatch)

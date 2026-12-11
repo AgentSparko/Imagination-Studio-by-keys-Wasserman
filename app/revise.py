@@ -513,12 +513,15 @@ def attach(studio):
             chain["error"] = str(getattr(error, "detail", error))
 
     def render(chain: dict, pack: str) -> None:
-        step = chain["pending"].pop(0)
+        # the step stays among those to come until its job is queued: taken first, the chain had no step to come
+        # and a last step done, and said "done" with nothing made while the clip was still being put together
+        step = chain["pending"][0]
         params = final(chain, step, pack)
         if chain.get("lay"):
             params["then"] = chain["id"]
         made = studio.queue_job({"kind": step["kind"], "title": step["title"], "params": params})
         chain["steps"].append(made["id"])
+        chain["pending"].remove(step)
 
     def lay(new: Path, source: Path, target: Path) -> None:
         """The source clip's sound under the new picture, where the depth layer could not carry it to the model."""
