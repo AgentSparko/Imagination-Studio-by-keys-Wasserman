@@ -149,3 +149,22 @@ def test_every_app_is_in_the_palette():
     out = run("""const a = (ico, label, hint, run, words) => ({ label, hint }); out.n = appsPalette(a).length; out.all = APPS().length;
       out.room = palActions().some(x => x.label === "Apps & Looks");""")
     assert out["n"] == out["all"] and out["room"] is True
+
+
+def test_no_two_apps_show_the_same_drawing():
+    """With every picture of the art list made, each app card has a drawing of its own (a look's card shows its look's)."""
+    import json
+    from pathlib import Path
+    art = Path(__file__).resolve().parent.parent / "app" / "static" / "art"
+    slots = [s["name"] for s in json.loads((art / "ART-MANIFEST.json").read_text())["slots"] if s["ready"]]
+    out = run(f"""ART.ready = new Set({json.dumps(slots)});
+      const seen = {{}}; for (const a of APPS()) if (a.art && !a.lora && !a.look) (seen[a.art] = seen[a.art] || []).push(a.id);
+      out.shared = Object.entries(seen).filter(([, ids]) => ids.length > 1);
+      out.own = ["cinema-studio", "train", "add-look"].map(id => APPS().find(a => a.id === id).art);""")
+    assert out["own"] == ["app-cinema-studio", "app-train", "app-add-look"]
+    for name in out["own"]:
+        assert (art / (name + ".webp")).stat().st_size <= 250 * 1024
+    # the same drawing saved under two names: one picture, two cards
+    same = {"act-story-slate": "vault-suite", "act-image-looks": "vault-looks", "act-edit-library": "vault-library"}
+    used = run(f"""ART.ready = new Set({json.dumps(slots)}); out.art = APPS().filter(a => !a.lora && !a.look).map(a => a.art).filter(Boolean);""")["art"]
+    assert out["shared"] == [] and not [a for a, b in same.items() if a in used and b in used]

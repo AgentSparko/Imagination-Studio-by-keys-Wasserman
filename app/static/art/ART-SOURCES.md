@@ -106,6 +106,9 @@ style of the key art above. Invented content only.
 - art/app-faces.webp: a darkroom under an amber safelight, an enlarger throwing a woman's face large and sharp onto its easel, and beside it a small print of a town square with the same woman tiny and far off (made 2026-12-13 with the studio's own Image Engine, Qwen-Image-2.1 Turbo; an invented person)
 - art/app-notes.webp: a film still of a waiter's tray on an editing desk under an amber lamp, the glass on it circled in red grease pencil with an arrow, the pencil and three blank paper tabs beside it (made 2026-12-13 with the studio's own Image Engine, Qwen-Image-2.1 Turbo)
 - art/app-swap-lora.webp: a dressing room at night, a green coat and scarf on a tailor's mannequin beside a mirror ringed with bulbs, a portrait photograph and a blank clapperboard on the table (made 2026-12-13 with the studio's own Image Engine, Qwen-Image-2.1 Turbo; an invented person)
+- art/app-cinema-studio.webp: a production designer's table at night, a small cardboard model of a street corner with a red diner and a yellow taxi under a brass lamp, a script, paint pots and colour swatches round it, rows of blank cards joined by red thread on a cork board behind (made 2026-12-13 with the studio's own Image Engine, Qwen-Image-2.1 Turbo; invented content)
+- art/app-train.webp: a workbench under an amber lamp, a grid of small photographs of one hand-made puppet in a yellow coat from every side, the puppet itself standing on a stack of film cans beside a strip of negatives (made 2026-12-13 with the studio's own Image Engine, Qwen-Image-2.1 Turbo; invented content)
+- art/app-add-look.webp: an open leather case of coloured glass lens filters on a desk at night, one amber filter leaning on a brass lamp and tinting half of a black and white photograph of a lighthouse (made 2026-12-13 with the studio's own Image Engine, Qwen-Image-2.1 Turbo; invented content)
 
 ## Look banners
 

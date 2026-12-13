@@ -48,7 +48,7 @@ const apLayerLabReady = () => { if (typeof LL === "undefined") return "Layer Lab
 
 // the apps: [id, category, title, one line, art slot (or {src}), sign, what it opens]; `lora` apps are the hub's LoRAs
 const APPS = () => [
-  { id: "cinema-studio", cat: "cinema", title: "Cinema Studio", one: "Plan a film like a crew: script, cast, shot list, renders and the cut", art: "act-story-slate", sign: "story", run: () => go("Production") },
+  { id: "cinema-studio", cat: "cinema", title: "Cinema Studio", one: "Plan a film like a crew: script, cast, shot list, renders and the cut", art: apArt("app-cinema-studio", "act-story-slate"), sign: "story", run: () => go("Production") },
   { id: "director", cat: "cinema", title: "AI Director", one: "A logline in, a written, rendered, checked and cut film out", art: "engine-director", sign: "director", run: () => go("Director") },
   { id: "text-video", cat: "cinema", title: "Text to video", one: "A clip with dialogue, sound and score from one prompt", art: "start-clip", sign: "video", run: apCreate({ goes: "video", start: "text" }) },
   { id: "image-video", cat: "cinema", title: "Image to video", one: "Bring a still to life: your picture is the first frame", art: "act-video-own", sign: "video", run: apCreate({ goes: "video", start: "own" }, 1) },
@@ -102,9 +102,9 @@ const APPS = () => [
   { id: "vhs", cat: "style", title: "VHS tape", one: "1980s home video, with a dial for the tape damage", art: "look-vh5tape-vhs", sign: "looks", lora: "vh5tape-vhs" },
   { id: "continuity", cat: "style", title: "Fast motion repair", one: "Fast movement that stays connected: fewer broken transitions, less unwanted slow motion", art: "look-motion-continuity-repair", sign: "video", lora: "motion-continuity-repair" },
 
-  { id: "train", cat: "mine", title: "Train a LoRA", one: "A look or a character of your own, from your clips and stills", art: "act-image-looks", sign: "train", words: "training character person face style",
+  { id: "train", cat: "mine", title: "Train a LoRA", one: "A look or a character of your own, from your clips and stills", art: apArt("app-train", "act-image-looks"), sign: "train", words: "training character person face style",
     off: () => typeof trainPanel === "function" ? "" : "Training is not in this build", run: () => go("Train") },
-  { id: "add-look", cat: "mine", title: "Add your own LoRA", one: "A LoRA you already have: its file or its download address, and how it is used", art: "vault-looks", sign: "looks", words: "safetensors import upload download recipe",
+  { id: "add-look", cat: "mine", title: "Add your own LoRA", one: "A LoRA you already have: its file or its download address, and how it is used", art: apArt("app-add-look", "vault-looks"), sign: "looks", words: "safetensors import upload download recipe",
     off: () => typeof lookForm === "function" ? "" : "Looks are not in this build", run: apAddLook },
 
   { id: "voice", cat: "sound", title: "Voices & cloning", one: "Fish Audio Drama 3: cast a voice or clone your own", art: "start-voice", sign: "sound", run: () => go("Voice") },

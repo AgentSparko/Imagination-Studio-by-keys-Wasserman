@@ -544,6 +544,30 @@
    "aspect": "16:9",
    "purpose": "Apps: Character swap LoRA, a costume waiting for the person in a picture",
    "ready": true
+  },
+  {
+   "name": "app-cinema-studio",
+   "file": "art/app-cinema-studio.webp",
+   "size": "1280x720",
+   "aspect": "16:9",
+   "purpose": "Apps: the Cinema Studio card",
+   "ready": true
+  },
+  {
+   "name": "app-train",
+   "file": "art/app-train.webp",
+   "size": "1280x720",
+   "aspect": "16:9",
+   "purpose": "Apps: the Train a LoRA card",
+   "ready": true
+  },
+  {
+   "name": "app-add-look",
+   "file": "art/app-add-look.webp",
+   "size": "1280x720",
+   "aspect": "16:9",
+   "purpose": "Apps: the Add your own LoRA card",
+   "ready": true
   }
  ]
 }
