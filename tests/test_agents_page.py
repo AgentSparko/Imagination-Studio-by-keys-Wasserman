@@ -249,3 +249,46 @@ def test_with_only_an_agent_the_room_does_not_offer_ready_none_of_it_is_chosen()
       BR.data.backends = [{ id: "elsewhere", label: "An agent the room leaves out", found: true, where: "here", harness: true }];
       AG.backend = "elsewhere"; viewAgent(); out.backend = AG.backend;""")
     assert out["backend"] == "claude"  # not ready here, so the room says so instead of sending to it
+
+
+def test_not_sure_what_to_make_gives_three_ideas_and_writes_the_chosen_one_in_the_box():
+    out = run(BRAINS + """
+      let page = viewAgent(); const open = cls(page, "agr-idea-open"); out.offer = text(open); out.closed = !cls(page, "agr-idea");
+      open.attrs.onclick(); page = viewAgent(); let panel = cls(page, "agr-idea");
+      const pills = () => all(panel, n => n.tag === "button" && /agr-pill/.test(n.attrs.class || ""));
+      out.kinds = pills().slice(0, AG_KINDS.length).map(text); out.on = pills().filter(b => b.attrs["aria-checked"] === "true").map(text);
+      const cards = () => all(panel, n => / agr-idea-card /.test(" " + (n.attrs && n.attrs.class || "") + " "));
+      out.first = cards().map(c => text(find(c, n => n.tag === "small")));
+      pills().find(b => text(b) === "Music video").attrs.onclick(); pills().find(b => text(b) === "Horror").attrs.onclick(); pills().find(b => text(b) === "1 minute").attrs.onclick();
+      page = viewAgent(); panel = cls(page, "agr-idea"); out.horror = cards().map(c => text(find(c, n => n.tag === "b")));
+      find(panel, n => n.tag === "button" && text(n) === "Three more").attrs.onclick(); page = viewAgent(); panel = cls(page, "agr-idea");
+      out.more = cards().map(c => text(find(c, n => n.tag === "b")));
+      AG.idea.has = "a red umbrella"; AG.tools.delete("studio");
+      find(cards()[0], n => n.tag === "button").attrs.onclick();
+      out.prompt = AG.prompt; out.shut = AG.idea === null; out.tool = AG.tools.has("studio"); out.sent = calls.filter(c => c[0] === "/api/agent/tasks" && c[1]).length;""")
+    assert out["offer"].startswith("Not sure what to make?") and out["closed"]
+    assert out["kinds"] == ["Trailer", "Short film", "Music video", "Commercial", "Title sequence", "Vertical clip", "Mood piece"]
+    assert out["on"] == ["Trailer", "Any", "30 seconds"]
+    assert len(set(out["first"])) == 3  # with no feel chosen, three ideas of three different feels
+    assert out["horror"] == ["The Orchard", "Night Nurse", "Tide Pool"] and out["more"] == ["Ghost Light", "Cellar Door", "Static"]
+    assert out["prompt"].startswith("Make a music video, about 1 minute long, horror in feel. The idea: “Ghost Light”. ")
+    assert "Write and make the song first" in out["prompt"] and "It should have: a red umbrella." in out["prompt"] and "ask me what you need to know" in out["prompt"]
+    assert out["shut"] and out["tool"] and out["sent"] == 0  # an idea waits in the box: the person sends it
+
+
+def test_the_agent_asks_the_questions_at_once_when_it_is_ready_and_the_list_of_ideas_comes_round_whole():
+    out = run(BRAINS + """
+      AG.backend = "claude"; AG.idea = { kind: "short", feel: "Comedy", length: "2 minutes", has: "", turn: 0 }; let page = viewAgent();
+      find(cls(page, "agr-idea"), n => n.tag === "button" && text(n).endsWith("Ask me questions instead")).attrs.onclick(); await new Promise(r => setTimeout(r, 0));
+      const sent = calls.filter(c => c[0] === "/api/agent/tasks" && c[1]); out.sent = sent.length; out.body = sent[0] && sent[0][1];
+      BR.data.backends.forEach(b => { b.found = false; b.where = "here"; }); AG.busy = false; AG.idea = { kind: "trailer", feel: "Any", length: "30 seconds", has: "", turn: 0 }; page = viewAgent();
+      find(cls(page, "agr-idea"), n => n.tag === "button" && text(n).endsWith("Have the agent pitch three")).attrs.onclick(); await new Promise(r => setTimeout(r, 0));
+      out.after = calls.filter(c => c[0] === "/api/agent/tasks" && c[1]).length; out.waiting = AG.prompt;
+      const seen = new Set(); for (let turn = 0; turn < 16; turn++) agIdeas("Any", turn).forEach(i => seen.add(i[1])); out.any = seen.size;
+      out.total = Object.values(AG_IDEAS).reduce((n, list) => n + list.length, 0); out.sizes = [...new Set(Object.values(AG_IDEAS).map(l => l.length))];
+      out.titles = new Set(Object.values(AG_IDEAS).flat().map(i => i[0])).size;""")
+    assert out["sent"] == 1 and out["body"]["backend"] == "claude" and "studio" in out["body"]["tools"]
+    assert out["body"]["prompt"].startswith("I do not know what to make yet. Help me find an idea for a short film, about 2 minutes long, comedy in feel.")
+    assert "Make nothing until I have picked." in out["body"]["prompt"]
+    assert out["after"] == 1 and out["waiting"].startswith("Pitch me three ideas for a trailer")  # an agent that is not ready: the words wait in the box
+    assert out["any"] == out["total"] == out["titles"] == 48 and out["sizes"] == [6]
