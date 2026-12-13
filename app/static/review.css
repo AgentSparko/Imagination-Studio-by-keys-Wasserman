@@ -56,6 +56,9 @@
 .rv-text { white-space:pre-wrap; overflow-wrap:anywhere; font-size:15px; }
 .rv-flag { color:var(--amber); font-size:13px; }
 .rv-done { color:var(--green); font-size:13.5px; }
+.rv-check { font-size:13px; color:var(--dim); }
+.rv-check.seen { color:var(--green); }
+.rv-check.miss { color:var(--amber, #d9a441); }
 .rv-attempt { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:13px; color:var(--dim); }
 .rv-note-tools { display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:2px; cursor:default; }
 .rv-resolve { display:flex; gap:6px; align-items:center; }

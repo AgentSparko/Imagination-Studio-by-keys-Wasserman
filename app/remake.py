@@ -506,12 +506,18 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds,
         given = body.get("moments") if body.get("moments") not in (None, "", []) else [{"at": body.get("at")}]
         if not isinstance(given, list) or not all(isinstance(m, dict) for m in given) or len(given) > PICTURES_MOST:
             raise HTTPException(400, f"moments is a list of one to {PICTURES_MOST} objects, each with at (seconds of the clip) and optionally change and where")
+        # the part's last frame: a clip's length is rarely one the model takes (17n + 5 frames), so its last moments lie
+        # past the part. A note written there is painted on the part's last frame, a fraction of a second earlier.
+        whole = media_seconds(str(clip))[0]
+        last = frames_for(whole - start) - 1 if whole and body.get("frames") is None else None  # a part of a chosen length keeps its own end
         moments = []
         for one in given:
             at = number(one, "at", start)
             pin = int(round((at - start) * FPS))
             if pin < 0:
                 raise HTTPException(400, "a frame to paint is in the part: at is its start or later")
+            if last is not None and last < pin <= last + 17 and at <= whole + 0.25:
+                pin, at = last, start + last / FPS
             words = " ".join(str(one.get("change") or "").split())[:600] or want["change"]
             moments.append({"at": at, "pin": pin, "change": words, "where": " ".join(str(one.get("where") or "").split())[:200]})
         moments.sort(key=lambda m: m["pin"])

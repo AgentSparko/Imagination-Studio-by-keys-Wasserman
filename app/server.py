@@ -4139,7 +4139,26 @@ def slate_room(plan: dict, lora: bool) -> dict:
     return memory_of(plan, sized, int(plan["frames"]), lora, {"pictures": plan["references"], "videos": []} if plan.get("references") else None)
 
 
-app.include_router(review.attach(HOME, inside, media_seconds))
+def review_made(path: str) -> dict | None:
+    """The queue's record of the job a Library clip came from (its kind, and the clip it was made from), for review.py."""
+
+    for job in list(jobs.values()):
+        if path in (job.get("outputs") or []):
+            return {"kind": job.get("kind"), "source": job.get("source")}
+    return None
+
+
+def review_look(picture: Path, ask: str) -> str:
+    import captions
+    return captions.ask_model(picture, ask)
+
+
+def review_think(ask: str) -> str:
+    import captions
+    return captions.ask_words(ask)
+
+
+app.include_router(review.attach(HOME, inside, media_seconds, frame=frame_at, look=review_look, think=review_think, made=review_made))
 import slate_pictures  # noqa: E402  (Slate's picture brain: MiniMax-H3-Image prompts by MiniMax's own guide)
 app.include_router(slate_pictures.router)
 app.include_router(slate.attach(HOME, DURATIONS, compose, compose_references, REFERENCE_LIMIT,

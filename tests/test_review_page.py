@@ -177,3 +177,27 @@ def test_notes_go_first_to_an_agent_whose_last_run_worked():
       out.plain = (await rvPlaces()).agents.map(b => b.id);""")
     # the one that worked, then the one never tried, then the one whose newest run failed, with its reason; without the list of runs, the order as it was
     assert out["order"] == [["local", ""], ["codex", ""], ["claude", "its sign-in has expired"]] and out["plain"] == ["claude", "local"]
+
+
+def test_a_note_says_how_the_agent_went_about_it_and_what_the_studio_saw():
+    out = run("""const said = n => rvOutcome(n).map(e => [e.attrs.class, text(e)]);
+      const text = e => typeof e === "string" ? e : (e.kids || []).map(text).join("");
+      const base = { id: "n1", clipId: "clip-a", status: "open", text: "x", sentAt: "t", updatedAt: "s" };
+      out.fresh = said({ ...base, sentAt: null, route: { kind: "edit", why: "only the glass" } });
+      out.sent = said({ ...base, route: { kind: "retake", why: "a different performance" } });
+      out.missed = said({ ...base, route: { kind: "edit", why: "only the glass" }, checks: [{ state: "missing", said: "Apple juice now", see: "orange juice" }] });
+      out.same = said({ ...base, sentAt: null, route: { kind: "edit" }, checks: [{ state: "unchanged" }] });
+      out.seen = said({ ...base, status: "resolved", resolvedBy: "agent", check: { state: "seen", see: "a glass of apple juice" } });
+      out.unsure = said({ ...base, status: "resolved", resolvedBy: "agent", check: { state: "unsure", see: "too dark" } });
+      out.unchecked = said({ ...base, status: "resolved", resolvedBy: "agent", check: { state: "not run", why: "a render holds the memory" } });
+      out.read = said({ ...base, sentAt: null, reading: { about: "the glass in her hand", wants: "it holds apple juice", at: "t" } });
+      out.stale = said({ ...base, sentAt: null, updatedAt: "u", reading: { about: "the glass in her hand", at: "t" } });
+      out.byHand = said({ ...base, status: "resolved", resolvedBy: "user", check: null });""")
+    assert out["read"] == [["rv-check", "Read as: the glass in her hand → it holds apple juice"]] and out["stale"] == []
+    assert out["fresh"] == [] and out["sent"] == [["rv-check", "The agent's way: a new take · a different performance"]]
+    assert out["missed"][0][1] == "The agent's way: a change inside this take · only the glass"
+    assert out["missed"][1] == ["rv-check miss", "Not done yet: the agent said “Apple juice now”, and the studio looked and saw orange juice."]
+    assert out["same"][-1] == ["rv-check miss", "Not done yet: the clip is still the one you wrote this on."]
+    assert out["seen"] == [["rv-check seen", "Checked on the frame: a glass of apple juice."]]
+    assert out["unsure"] == [["rv-check", "The studio looked and could not tell (too dark): look at it yourself."]]
+    assert out["unchecked"] == [["rv-check", "Not checked by the studio (a render holds the memory): look at it yourself."]] and out["byHand"] == []

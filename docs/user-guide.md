@@ -365,9 +365,18 @@ right arrows), and the **bar**, which you drag to any moment of the whole sequen
 written too: drag the bar, or play and pause, and the note moves to the moment you stop on, inside its own clip.
 
 **Send notes to the agent** sends every open note at once, each with its marked frame, to one conversation in the
-Agent room that this project keeps. The agent re-edits or regenerates what the notes ask for, puts the new versions on
+Agent room that this project keeps. A few words and a fast mark are enough: an arrow or a scribble near a glass with
+"change this to apple juice" is read as the drink in that glass. The studio looks at your marked frame with your words
+and says what it understood under the note (*Read as*); if that is not what you meant, change the note and send it
+again. Write what is wrong, not how to fix it: for each note the agent judges what
+delivers it, with everything the studio has (a change inside the take, a new look, a new take with the looks that
+fit, a trim, the sound, a title), and keeps what the note does not ask to change. It puts the new versions on
 the timeline and resolves each note with what it changed; the page stays where it is and the list fills in as the
-agent works. A note that went out reads *sent*; a new or changed note makes the button count again. Untick a note to
+agent works. Before a note of the agent's reads done, the studio looks at the note's own frame on the new version:
+*Checked on the frame* says what it saw there, and a change it cannot see leaves the note open with *Not done yet*
+and what it saw instead, while the agent tries another way. A note done earlier is looked at again when its clip
+changes once more, and is open again if the change was lost. The look is the studio's own vision model: where none
+can be asked, the note says it was not checked. A note that went out reads *sent*; a new or changed note makes the button count again. Untick a note to
 keep it back, **Choose where…** picks another conversation or agent, and **Notes** under any clip in the Library, or
 **Leave notes** on a finished render, opens that clip here. The first send of a project goes to an agent whose last run
 worked; one whose last run failed is offered last and says so.

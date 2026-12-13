@@ -43,6 +43,17 @@ def project(clips, monkeypatch):
     return saved
 
 
+@pytest.fixture(autouse=True)
+def no_model(monkeypatch):
+    """No test asks a real model: the studio's look and its reading are stood in for where a test is about them."""
+
+    def absent(*args):
+        raise RuntimeError("no model in a test")
+
+    monkeypatch.setattr(review, "_look", absent)
+    monkeypatch.setattr(review, "_think", absent)
+
+
 def note(project, index=0, **more):
     clip = project["timeline"][index]
     return {"id": more.pop("id", "n1"), "text": "Change the cup to a red mug", "scope": "time", "clipId": clip["id"], "clipPath": clip["path"], "sourceStartUs": 3_200_000, **more}
@@ -348,6 +359,7 @@ def test_feedback_for_a_placement_is_timed_and_says_where(project):
 def test_a_note_is_resolved_alone_with_what_changed(project):
     added(project, note(project, id="n1"), note(project, id="n2"))
     made = snapshot(project, ["n1", "n2"]).json()
+    way(made["snapshotId"], "n1")
     done = client.post(f"/api/reviews/{made['snapshotId']}/resolve", json={"commentId": "n1", "change": "Regenerated with the cup red from 3.2 s to 4.8 s."}).json()
     assert done["changed"] and done["comment"]["resolvedBy"] == "agent" and done["comment"]["resolvedAt"]
     read = client.get(f"/api/projects/{project['id']}/review").json()
@@ -357,6 +369,7 @@ def test_a_note_is_resolved_alone_with_what_changed(project):
 def test_resolving_the_same_way_twice_changes_nothing_and_a_different_change_is_refused(project):
     added(project, note(project))
     review_id = f"rev-{project['id']}"
+    way(review_id, "n1")
     first = client.post(f"/api/reviews/{review_id}/resolve", json={"commentId": "n1", "change": "Done"}).json()
     again = client.post(f"/api/reviews/{review_id}/resolve", json={"commentId": "n1", "change": "Done"}).json()
     assert first["changed"] and not again["changed"] and first["revision"] == again["revision"]
@@ -389,6 +402,7 @@ def test_reopening_keeps_what_was_said(project):
 def test_review_open_separates_open_and_settled_and_checks_the_source(project):
     added(project, note(project, id="n1"), note(project, id="n2"))
     made = snapshot(project, ["n1", "n2"]).json()
+    way(made["snapshotId"], "n2")
     client.post(f"/api/reviews/{made['snapshotId']}/resolve", json={"commentId": "n2", "change": "Done"})
     opened = client.get(f"/api/reviews/{made['snapshotId']}").json()
     assert [n["id"] for n in opened["open"]] == ["n1"] and [n["id"] for n in opened["settled"]] == ["n2"]
@@ -484,3 +498,292 @@ def test_undo_puts_the_old_clip_back_under_the_same_placement_and_keeps_its_hist
     undone = {**current, "timeline": [{**project["timeline"][0]}, *current["timeline"][1:]]}  # what the Editor's Undo sends back
     saved = client.put(f"/api/projects/{project['id']}", json=undone).json()["timeline"][0]
     assert saved["id"] == clip and saved["path"] == "renders/a.mp4" and saved["sourceRevision"] == 3 and saved["versions"][0]["path"] == "renders/a.mp4"
+
+
+# ---------- how a note is delivered is the agent's judgement, and the studio looks at the result ----------
+
+def way(review_id, note_id, kind="sound", why="the music is what the note is about"):
+    done = client.post(f"/api/reviews/{review_id}/route", json={"commentId": note_id, "route": kind, "why": why})
+    assert done.status_code == 200, done.text
+    return done.json()["comment"]["route"]
+
+
+@pytest.fixture
+def looking(monkeypatch):
+    """The studio's look at a frame, with the model's answer set by the test: what it was asked is kept."""
+
+    from PIL import Image
+    seen = {"answer": '{"done": "yes", "see": "a red mug"}', "asked": [], "frames": [], "made": None}
+
+    def frame(video, image, at):
+        seen["frames"].append((Path(video).name, round(at, 2)))
+        Image.new("RGB", (320, 180), (40, 90, 160)).save(image, "JPEG")
+
+    def look(picture, ask):
+        seen["asked"].append((Path(picture).name, ask))
+        with Image.open(picture) as sheet:
+            seen["size"] = sheet.size
+        if isinstance(seen["answer"], Exception):
+            raise seen["answer"]
+        return seen["answer"]
+
+    monkeypatch.setattr(review, "_frame", frame)
+    monkeypatch.setattr(review, "_look", look)
+    monkeypatch.setattr(review, "_made", lambda path: seen["made"])
+    return seen
+
+
+def replaced(project, index=0, path="renders/new.mp4", **more):
+    (HOME / path).write_bytes(path.encode() * 300)
+    return client.post(f"/api/projects/{project['id']}/timeline/{project['timeline'][index]['id']}/replace", json={"path": path, "keep_trim": True, "by": "agent", **more})
+
+
+def test_an_agent_says_how_it_delivered_a_note_before_it_resolves_it(project):
+    added(project, note(project))
+    review_id = f"rev-{project['id']}"
+    refused = client.post(f"/api/reviews/{review_id}/resolve", json={"commentId": "n1", "change": "Done", "by": "agent"})
+    assert refused.status_code == 409 and "review_route" in refused.json()["error"]
+    for body, status in (({"commentId": "n1", "route": "paint", "why": "x"}, 400), ({"commentId": "n1", "route": "edit", "why": " "}, 400), ({"commentId": "nope", "route": "edit", "why": "x"}, 404), ({"route": "edit", "why": "x"}, 400)):
+        assert client.post(f"/api/reviews/{review_id}/route", json=body).status_code == status
+    assert way(review_id, "n1")["by"] == "agent"
+    assert client.post(f"/api/reviews/{review_id}/resolve", json={"commentId": "n1", "change": "Done", "by": "agent"}).json()["comment"]["status"] == "resolved"
+
+
+def test_a_person_resolves_a_note_without_saying_how(project):
+    added(project, note(project))
+    done = client.post(f"/api/reviews/rev-{project['id']}/resolve", json={"commentId": "n1", "change": "Fine as it is", "by": "user"}).json()
+    assert done["comment"]["status"] == "resolved" and done["comment"]["check"] is None
+
+
+def test_a_note_the_studio_cannot_deliver_stays_open(project):
+    added(project, note(project))
+    review_id = f"rev-{project['id']}"
+    way(review_id, "n1", "other", "nothing here changes the weather outside")
+    refused = client.post(f"/api/reviews/{review_id}/resolve", json={"commentId": "n1", "change": "Done", "by": "agent"})
+    assert refused.status_code == 409 and "stays open" in refused.json()["error"]
+
+
+def test_a_way_can_only_be_set_on_a_note_of_the_review_sent(project):
+    added(project, note(project, id="n1"), note(project, id="n2"))
+    made = snapshot(project, ["n1"]).json()
+    assert client.post(f"/api/reviews/{made['snapshotId']}/route", json={"commentId": "n2", "route": "edit", "why": "x"}).status_code == 404
+
+
+def test_the_studio_reads_how_each_note_is_best_delivered_when_its_model_is_loaded(project, monkeypatch):
+    added(project, note(project, id="n1", shapes=[BOX]), {**note(project, id="n2", index=1, scope="video"), "sourceStartUs": None, "text": "She should laugh here, not frown"})
+    asked = []
+
+    def think(ask):
+        asked.append(ask)
+        return '<think>the cup is one thing</think> Here: {"n1": {"route": "edit", "why": "only the cup changes"}, "n2": {"route": "retake", "why": "a different performance"}, "zz": {"route": "edit"}}'
+
+    monkeypatch.setattr(review, "_think", think)
+    made = snapshot(project, ["n1", "n2"]).json()
+    opened = client.get(f"/api/reviews/{made['snapshotId']}").json()
+    assert {n["id"]: n["route"]["kind"] for n in opened["open"]} == {"n1": "edit", "n2": "retake"} and opened["open"][0]["route"]["by"] == "studio"
+    assert "Way: edit (the studio reads it so: only the cup changes)." in opened["context"] and "Way: retake" in opened["context"]
+    assert len(asked) == 1 and '"Change the cup to a red mug"' in asked[0] and "box around" in asked[0] and all(kind + ":" in asked[0] for kind in review.ROUTES)
+    way(made["snapshotId"], "n1", "look", "the whole clip is to be warmer")  # the agent judges differently: its word stands
+    again = client.get(f"/api/reviews/{made['snapshotId']}").json()
+    assert again["open"][0]["route"] == {**again["open"][0]["route"], "kind": "look", "by": "agent"} and len(asked) == 1
+    assert "Way: look (your judgement: the whole clip is to be warmer)." in again["context"]
+
+
+def test_notes_have_no_way_when_no_model_can_be_asked_and_the_agent_is_told_to_judge(project, monkeypatch):
+    def think(ask):
+        raise RuntimeError("not loaded")
+
+    monkeypatch.setattr(review, "_think", think)
+    added(project, note(project))
+    made = snapshot(project, ["n1"]).json()
+    opened = client.get(f"/api/reviews/{made['snapshotId']}").json()
+    assert opened["open"][0]["route"] is None and "Way:" not in opened["context"]
+    for needed in ("never how to fix it", "your judgement", "review_route", "retake:", "looks naming the installed looks", "The studio then looks at the note's own frame"):
+        assert needed in opened["context"], needed
+    monkeypatch.setattr(review, "_think", lambda ask: "I would use an edit.")  # an answer that is no JSON sets nothing
+    assert client.get(f"/api/reviews/{made['snapshotId']}").json()["open"][0]["route"] is None
+
+
+def test_a_change_the_studio_cannot_see_keeps_the_note_open_and_says_what_it_saw(project, looking):
+    added(project, note(project, shapes=[BOX]))
+    review_id = f"rev-{project['id']}"
+    way(review_id, "n1", "edit", "only the cup changes")
+    still = client.post(f"/api/reviews/{review_id}/resolve", json={"commentId": "n1", "change": "The cup is red", "by": "agent"})
+    assert still.status_code == 409 and "still the one this note was written on" in still.json()["error"] and not looking["asked"]
+    assert replaced(project).status_code == 200
+    looking["answer"] = '{"before": "a white cup", "after": "a white cup, as before", "changed": "no", "done": "no"}'
+    first = client.post(f"/api/reviews/{review_id}/resolve", json={"commentId": "n1", "change": "The cup is red", "by": "agent"})
+    assert first.status_code == 409 and "it sees a white cup, as before (before: a white cup)." in first.json()["error"] and "another way" in first.json()["error"]
+    assert looking["frames"] == [("a.mp4", 3.2), ("new.mp4", 3.2)] and looking["size"][0] > looking["size"][1] * 3  # before beside after, the same moment
+    picture, ask = looking["asked"][0]
+    assert '"Change the cup to a red mug"' in ask and "outlined in magenta" in ask and "LEFT" in ask and "RIGHT" in ask
+    one = client.get(f"/api/projects/{project['id']}/review").json()["comments"][0]
+    assert one["status"] == "open" and [c["state"] for c in one["checks"]] == ["unchanged", "missing"] and one["checks"][1]["said"] == "The cup is red"
+    assert (HOME / one["checks"][1]["picture"]).is_file() and not list((HOME / one["checks"][1]["picture"]).parent.glob("*-before.jpg"))
+    opened = client.get(f"/api/reviews/{review_id}").json()
+    assert 'Tried and not there yet: you said "The cup is red"; the studio saw "a white cup, as before".' in opened["context"]
+    assert "Say exactly how it looks in each" in ask and '"before"' in ask and '"changed"' in ask
+    last = client.post(f"/api/reviews/{review_id}/resolve", json={"commentId": "n1", "change": "The cup is red", "by": "agent"})
+    assert last.status_code == 409 and "Leave it open" in last.json()["error"]
+    again = replaced(project, path="renders/c.mp4")  # seen neither time: no third version is made for it
+    assert again.status_code == 409 and "make no more versions" in again.json()["error"] and client.get(f"/api/projects/{project['id']}").json()["timeline"][0]["path"] == "renders/new.mp4"
+    (HOME / "renders/c.mp4").write_bytes(b"c.mp4" * 500)
+    assert client.post(f"/api/projects/{project['id']}/timeline/{project['timeline'][0]['id']}/replace", json={"path": "renders/c.mp4"}).status_code == 200  # a person still can
+
+
+def test_a_change_the_studio_sees_resolves_the_note_with_what_it_saw(project, looking):
+    added(project, note(project, shapes=[BOX]))
+    review_id = f"rev-{project['id']}"
+    way(review_id, "n1", "edit", "only the cup changes")
+    replaced(project)
+    done = client.post(f"/api/reviews/{review_id}/resolve", json={"commentId": "n1", "change": "The cup is red", "by": "agent"}).json()
+    assert done["comment"]["status"] == "resolved" and done["comment"]["check"]["state"] == "seen" and done["comment"]["check"]["see"] == "a red mug"
+    assert done["comment"]["check"]["path"] == "renders/new.mp4" and (HOME / done["comment"]["check"]["picture"]).is_file()
+
+
+@pytest.mark.parametrize("answer, state", [('{"done": "unsure", "see": "too dark to tell"}', "unsure"), ("no idea", "unsure"), (RuntimeError("a render holds the memory"), "not run")])
+def test_a_look_that_cannot_tell_does_not_hold_a_note_and_says_it_was_not_seen(project, looking, answer, state):
+    added(project, note(project))
+    review_id = f"rev-{project['id']}"
+    way(review_id, "n1", "look", "the whole clip is warmer")
+    replaced(project)
+    looking["answer"] = answer
+    done = client.post(f"/api/reviews/{review_id}/resolve", json={"commentId": "n1", "change": "Warmer now", "by": "agent"}).json()
+    assert done["comment"]["status"] == "resolved" and done["comment"]["check"]["state"] == state
+    if state == "not run":
+        assert "a render holds the memory" in done["comment"]["check"]["why"]
+
+
+def test_a_new_take_is_looked_at_around_the_moment_of_its_note(project, looking):
+    added(project, note(project))
+    review_id = f"rev-{project['id']}"
+    way(review_id, "n1", "retake", "a different performance")
+    replaced(project)
+    client.post(f"/api/reviews/{review_id}/resolve", json={"commentId": "n1", "change": "She laughs now", "by": "agent"})
+    assert looking["frames"] == [("a.mp4", 3.2), ("new.mp4", 2.6), ("new.mp4", 3.2), ("new.mp4", 3.8)] and "new take" in looking["asked"][0][1]
+
+
+def test_a_way_that_changes_no_picture_is_not_looked_at(project, looking):
+    added(project, note(project))
+    review_id = f"rev-{project['id']}"
+    way(review_id, "n1", "trim", "the clip should start later")
+    done = client.post(f"/api/reviews/{review_id}/resolve", json={"commentId": "n1", "change": "Starts at 3.2 s now", "by": "agent"}).json()
+    assert done["comment"]["status"] == "resolved" and done["comment"]["check"] is None and not looking["asked"]
+
+
+def test_a_take_made_from_a_prompt_goes_on_the_timeline_only_where_the_agent_judged_a_new_take(project, looking):
+    added(project, note(project))
+    review_id = f"rev-{project['id']}"
+    way(review_id, "n1", "edit", "only the cup changes")
+    looking["made"] = {"kind": "video", "source": None}
+    refused = replaced(project)
+    assert refused.status_code == 409 and "new take made from a prompt" in refused.json()["error"] and "review_route" in refused.json()["error"] and "renders/a.mp4" in refused.json()["error"]
+    assert client.get(f"/api/projects/{project['id']}").json()["timeline"][0]["path"] == "renders/a.mp4"
+    looking["made"] = {"kind": "remake", "source": "renders/a.mp4"}  # made from the clip itself: the take is kept
+    assert replaced(project).status_code == 200
+    looking["made"] = {"kind": "video", "source": None}
+    way(review_id, "n1", "retake", "on reflection the performance is what is wrong")
+    assert replaced(project, path="renders/c.mp4").status_code == 200
+
+
+def test_a_person_and_a_placement_without_open_notes_take_any_clip(project, looking):
+    looking["made"] = {"kind": "video", "source": None}
+    assert replaced(project, index=1).status_code == 200  # no notes on it
+    added(project, note(project))
+    (HOME / "renders/new.mp4").write_bytes(b"another" * 300)
+    by_hand = client.post(f"/api/projects/{project['id']}/timeline/{project['timeline'][0]['id']}/replace", json={"path": "renders/new.mp4"})
+    assert by_hand.status_code == 200 and "reopened" not in by_hand.json()
+
+
+def test_a_note_resolved_earlier_is_open_again_when_a_later_version_loses_it(project, looking):
+    added(project, note(project, id="n1"), note(project, id="n2", text="Make the sign blue", sourceStartUs=5_000_000))
+    review_id = f"rev-{project['id']}"
+    way(review_id, "n1", "edit", "only the cup changes")
+    way(review_id, "n2", "edit", "only the sign changes")
+    replaced(project)
+    assert client.post(f"/api/reviews/{review_id}/resolve", json={"commentId": "n1", "change": "The cup is red", "by": "agent"}).status_code == 200
+    looking["asked"].clear()
+    looking["answer"] = '{"done": "no", "see": "a white cup"}'
+    again = replaced(project, path="renders/c.mp4").json()
+    assert [r["comment_id"] for r in again["reopened"]] == ["n1"] and again["reopened"][0]["see"] == "a white cup" and len(looking["asked"]) == 1
+    notes = {n["id"]: n for n in client.get(f"/api/projects/{project['id']}/review").json()["comments"]}
+    assert notes["n1"]["status"] == "open" and notes["n1"]["reopened"][0]["resolution"] == "The cup is red" and "no longer sees" in notes["n1"]["reopened"][0]["why"]
+    assert notes["n1"]["checks"][-1]["state"] == "missing" and notes["n2"]["status"] == "open"
+
+
+def test_a_note_still_there_in_a_later_version_stays_resolved(project, looking):
+    added(project, note(project))
+    review_id = f"rev-{project['id']}"
+    way(review_id, "n1", "edit", "only the cup changes")
+    replaced(project)
+    client.post(f"/api/reviews/{review_id}/resolve", json={"commentId": "n1", "change": "The cup is red", "by": "agent"})
+    again = replaced(project, path="renders/c.mp4").json()
+    assert again["reopened"] == [] and client.get(f"/api/projects/{project['id']}/review").json()["comments"][0]["status"] == "resolved"
+
+
+# ---------- what a note means is read from its drawing and its words together ----------
+
+def test_the_studio_reads_what_a_rough_mark_and_a_few_words_mean(project, monkeypatch):
+    scribble = {"id": "s2", "tool": "freehand", "color": "magenta", "points": [{"x": 0.53, "y": 0.27}, {"x": 0.82, "y": 0.71}, {"x": 0.6, "y": 0.5}]}
+    added(project, note(project, id="n1", text="change this to apple juice", shapes=[scribble]), {**note(project, id="n2", index=1, scope="video"), "sourceStartUs": None, "text": "too slow, give it energy"})
+    frame(project, "n1")
+    asked = []
+
+    def look(picture, ask):
+        asked.append((Path(picture).name, ask))
+        if "apple juice" in ask:
+            return '{"about": "the glass of orange juice in her hand", "wants": "the glass holds apple juice, pale gold and clear", "route": "edit", "why": "only the drink changes"}'
+        return '{"about": "the pace of the whole shot", "wants": "faster, livelier movement", "route": "retake", "why": "the performance changes"}'
+
+    monkeypatch.setattr(review, "_look", look)
+    monkeypatch.setattr(review, "_frame", lambda video, image, at: Path(image).write_bytes(PIXEL_JPEG))
+    made = snapshot(project, ["n1", "n2"]).json()
+    opened = client.get(f"/api/reviews/{made['snapshotId']}").json()
+    one, two = opened["open"]
+    assert one["reading"] == {**one["reading"], "about": "the glass of orange juice in her hand", "wants": "the glass holds apple juice, pale gold and clear", "by": "studio"} and one["route"]["kind"] == "edit"
+    assert two["reading"]["about"] == "the pace of the whole shot" and two["route"]["kind"] == "retake"
+    assert asked[0][0] == "n1.jpg" and "a gesture, not an outline" in asked[0][1] and "circled area around x=0.53-0.82" in asked[0][1] and '"change this to apple juice"' in asked[0][1]
+    assert asked[1][0] == "n2-read.jpg" and "the whole clip" in asked[1][1] and not list((HOME / "projects" / project["id"] / "reviews" / "checks").glob("*-read.jpg"))
+    assert "Read as (the studio looked at the marked frame): it is about the glass of orange juice in her hand; wanted: the glass holds apple juice, pale gold and clear." in opened["context"]
+    for needed in ("How to read a note", "A mark is a gesture, not an outline", "Never ask the filmmaker to draw or write more precisely"):
+        assert needed in opened["context"], needed
+    client.get(f"/api/reviews/{made['snapshotId']}")
+    assert len(asked) == 2  # a note is read once, until its words or its marks change
+
+
+def test_a_changed_note_is_read_again_and_an_agent_may_say_its_own_reading(project, monkeypatch):
+    added(project, note(project, shapes=[BOX]))
+    frame(project, "n1")
+    seen = []
+    monkeypatch.setattr(review, "_look", lambda picture, ask: seen.append(ask) or '{"about": "the cup on the table", "wants": "a red mug", "route": "edit", "why": "one thing"}')
+    review_id = f"rev-{project['id']}"
+    assert client.get(f"/api/reviews/{review_id}").json()["open"][0]["reading"]["about"] == "the cup on the table"
+    said = client.post(f"/api/reviews/{review_id}/route", json={"commentId": "n1", "route": "edit", "why": "one thing", "about": "the cup in her left hand", "wants": "a red mug"}).json()["comment"]
+    assert said["reading"] == {**said["reading"], "about": "the cup in her left hand", "by": "agent"}
+    opened = client.get(f"/api/reviews/{review_id}").json()
+    assert "Read as (your reading): it is about the cup in her left hand; wanted: a red mug." in opened["context"] and len(seen) == 1
+    read = client.get(f"/api/projects/{project['id']}/review").json()
+    changed = [{**read["comments"][0], "text": "Make the cup a blue mug"}]
+    import time
+    time.sleep(1.1)  # a note's times are whole seconds
+    assert put(project, changed).status_code == 200
+    frame(project, "n1")
+    assert client.get(f"/api/reviews/{review_id}").json()["open"][0]["reading"]["by"] == "studio" and len(seen) == 2 and "blue mug" in seen[1]
+
+
+def test_the_check_looks_for_what_the_note_was_read_to_mean(project, looking, monkeypatch):
+    added(project, note(project, text="change this to apple juice", shapes=[BOX]))
+    review_id = f"rev-{project['id']}"
+    client.post(f"/api/reviews/{review_id}/route", json={"commentId": "n1", "route": "edit", "why": "only the drink", "about": "the glass in her hand", "wants": "it holds apple juice"})
+    replaced(project)
+    client.post(f"/api/reviews/{review_id}/resolve", json={"commentId": "n1", "change": "Apple juice now", "by": "agent"})
+    assert "It is about: the glass in her hand. What is wanted: it holds apple juice." in looking["asked"][0][1] and "may sit beside the outline" in looking["asked"][0][1]
+
+
+def test_a_note_opened_again_by_a_person_can_be_sent_again(project):
+    added(project, note(project))
+    snapshot(project, ["n1"])
+    review_id = f"rev-{project['id']}"
+    assert client.get(f"/api/projects/{project['id']}/review").json()["comments"][0]["sentAt"]
+    client.post(f"/api/reviews/{review_id}/resolve", json={"commentId": "n1", "change": "Done", "by": "user"})
+    assert client.post(f"/api/reviews/{review_id}/reopen", json={"commentId": "n1"}).json()["comment"]["sentAt"] is None

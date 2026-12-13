@@ -454,6 +454,10 @@ def test_one_press_paints_the_first_frame_and_the_remake_follows_with_it_pinned(
     assert queued[3]["params"]["pins"] == [60] and queued[3]["params"]["pictures"] == ["scouts/moment.png"]
     late = client.post("/api/remake/quick", json={"mode": "edit", "video": "uploads/clip.mp4", "start": 1, "at": 7, "frames": 124, "change": "x"})
     assert late.status_code == 400 and len(queued) == 4                               # a moment outside the part: refused, nothing painted
+    # a note in a clip's last moments, past the longest part the model takes (17n + 5 frames): painted on the part's last frame
+    client.post("/api/remake/quick", json={"mode": "edit", "video": "uploads/clip.mp4", "at": 7.99, "change": "the helicopter is red"})
+    s.build.follow({"id": "job-5", "status": "done", "outputs": ["scouts/end.png"], "params": queued[4]["params"], "log": ""})
+    assert queued[5]["params"]["pins"] == [remake.frames_for(8.0) - 1] and taken[-1] == {"path": "uploads/clip.mp4", "at": (remake.frames_for(8.0) - 1) / remake.FPS}
     # two notes at two moments: each is painted with its own words at its place and with the other's change too (a change
     # that one frame has and the next has not is lost between them), one after the other, then one remake passes through both
     del queued[2:]

@@ -12,6 +12,16 @@ A timeline placement has an id of its own, because one file may be on a timeline
 placement's id and to the SHA-256 of the file it was written on: when that file changes the note is stale, and it goes
 to no agent until someone looks at it again. A finished render never resolves a note: a note is resolved one at a time,
 by naming it, with what was actually changed.
+
+The filmmaker writes a few words and draws fast: what a note means is read from its drawing and its words together
+(``read_notes``: the studio's vision model looks at the marked frame and says the thing meant and what is wanted of it).
+The filmmaker writes what is wrong, never how to fix it. How a note is delivered is the agent's judgement (``ROUTES``:
+an edit of the take, a new take, a restyle, a trim...), settled for each note before anything is made: the studio's own
+model reads the open notes when one is loaded (``sort_routes``), and an agent sets or changes a way with ``set_route``.
+What the studio holds an agent to is the result, not the method: before an agent's note resolves, the studio looks at
+the note's frame on the version now on the timeline (``judge``), and a change it cannot see leaves the note open.
+
+    projects/<id>/reviews/checks/<note>-<n>.jpg          what the studio looked at: before beside after
 """
 
 from __future__ import annotations
@@ -47,6 +57,21 @@ TIME_GRACE_US = 250_000  # a player's last frame may sit just past the probed le
 COLORS = ("magenta", "amber", "cyan", "green")
 SCOPES = ("video", "time", "range")
 STALE = ("placement_gone", "source_changed", "source_missing")
+# the ways a note is delivered: the agent's judgement, one a note. `VISUAL` ones change the picture, and are looked at
+ROUTES = {
+    "trim": "where the clip starts or ends changes, on the timeline only: nothing is rendered",
+    "edit": "one thing in the picture changes (an object, a colour, a detail, the weather, a person recast) and the take stays: the same performance, movement, camera and sound",
+    "look": "the look of the whole clip changes and its movement stays",
+    "retake": "the performance, the action, the camera move or the words spoken change: a new take of the shot, which keeps nothing of this one but what it is given to start from",
+    "extend": "the clip carries on for longer",
+    "sound": "the sound, the music or a voice changes and the picture stays",
+    "graphics": "a title, a lower third or captions",
+    "other": "nothing the studio has delivers it: the note stays open",
+}
+VISUAL = ("edit", "look", "retake")
+CHECK_TRIES = 2  # an agent's resolution the studio's look refuses this many times stays open: the agent is told to leave it
+MAX_WHY = 200
+MAX_WANTS = 300
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
 PROJECT_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 ORIGIN_KEYS = ("kind", "filmId", "sceneId", "shotId", "takeId")
@@ -54,6 +79,10 @@ ORIGIN_KEYS = ("kind", "filmId", "sceneId", "shotId", "takeId")
 HOME = Path.cwd()
 _within: Callable | None = None
 _seconds: Callable | None = None
+_frame: Callable | None = None   # (video, image, at seconds): one frame of a clip, written as a picture
+_look: Callable | None = None    # (picture, question) -> the local vision model's words; raises when it cannot be asked now
+_think: Callable | None = None   # (question) -> the local model's words, only when it is loaded; raises otherwise
+_made: Callable | None = None    # (Library path) -> {"kind", "source"} of the job that made it, or None
 _guard = threading.Lock()
 _locks: dict[str, threading.RLock] = {}
 _hashes: dict[str, tuple[int, int, str]] = {}
@@ -613,20 +642,45 @@ def context_text(snapshot: dict, current: dict | None = None) -> str:
             lines.append(json.dumps(note["text"], ensure_ascii=False))
             if state.get("resolution"):
                 lines.append("Already changed: " + json.dumps(state["resolution"], ensure_ascii=False))
+            reading = state.get("reading")
+            if reading and status == "OPEN":
+                lines.append(("Read as (the studio looked at the marked frame): " if reading.get("by") == "studio" else "Read as (your reading): ") + "it is about " + reading["about"]
+                             + (("; wanted: " + reading["wants"]) if reading.get("wants") else "") + ".")
+            route = state.get("route")
+            if route and status == "OPEN":
+                lines.append(f"Way: {route['kind']}" + (f" ({'the studio reads it so' if route.get('by') == 'studio' else 'your judgement'}: {route['why']})" if route.get("why") else "") + ".")
+            for check in (state.get("checks") or [])[-1:] if status == "OPEN" else []:
+                if check.get("state") in ("missing", "unchanged"):
+                    lines.append("Tried and not there yet: you said " + json.dumps(check.get("said") or "", ensure_ascii=False) + "; the studio saw " + json.dumps(check.get("see") or "", ensure_ascii=False) + ".")
             if note.get("thumbnailPath"):
                 lines.append(f"Marked still: the attachment named {attachment_name(note)} (Library path {note['thumbnailPath']}) shows the frame of this note, [{note['id']}], at source {seconds_text(note['thumbnailTimeUs'] or 0)}, with these marks drawn on it.")
-    lines += ["", "How to act: a note about where a clip starts or ends (trim it, end it here, cut the start) is a change of the timeline only: trim_timeline_clip with the placement id, "
-                  "in and out in seconds of the clip (the note's own time when it says here). A note that asks for something no tool of yours does (the order of clips, say) stays open: say so. A note about sound, music, a title or captions is a finishing change. "
-                  "A visual, action, camera or speech note on a placement from Slate: slate_regenerate_shot with the shot and take its origin gives, one job for all the open notes of that placement. "
-                  "One thing to change in a clip from the Library (an object, a colour, the weather, a person recast): remake_clip, once for all the open notes of that clip, "
+    lines += ["", "How to read a note: the filmmaker writes a few words and draws fast. A mark is a gesture, not an outline: an arrow, a line or a scribble points at or sits near "
+                  "the thing meant and may not touch it, and the words say what should change. Read the two together and act on what is meant, not on the exact pixels marked: "
+                  "\"change this to apple juice\" with an arrow toward a hand holding a glass means the drink in that glass. A Read as line above is the studio's own look at the "
+                  "marked frame: the thing the note is about and what is wanted of it. Act on it; when your own look at the marked still reads the note differently, say your reading "
+                  "(review_route with about and wants) and act on yours. Never ask the filmmaker to draw or write more precisely when the meaning can be inferred.",
+              "How to act: the filmmaker says what is wrong, never how to fix it. How each note is delivered is your judgement, with every tool you have: "
+                  "an edit of the take, a restyle, a new take with the looks that fit, a trim, sound, a title. Deliver what the note asks and keep what it does not ask to change: "
+                  "the performance, the spoken words and the sound, the framing. Settle the way of each open note before you make anything. The ways: "
+                  + " ".join(f"{kind}: {what}." for kind, what in ROUTES.items()) + " "
+                  "A note that has a Way line above was read by the studio or by you already; a note without one, or one you judge differently, gets its way from you "
+                  "(review_route: the note, the way, and why in a few words). ",
+              "With each way: trim: trim_timeline_clip with the placement id, in and out in seconds of the clip (the note's own time when it says here). "
+                  "edit: remake_clip, once for all the edit notes of that clip, "
                   "with change saying all of it as it should look, and moments holding one entry per note (at most four): at is the note's own time and change what that note "
-                  "asks for, said as the thing should look and without its place, and where the place in the frame its marks put it, so each frame is painted at the moment its note was written on "
-                  "and a change holds through the clip; "
+                  "asks for, said as the thing should look and without its place, and where the thing itself in words, as the Read as line names it (the glass in her hand, the sign above the door), never the marked coordinates; "
+                  "each frame is painted at the moment its note was written on and a change holds through the clip; "
                   "fix_clip only where remake_clip says Remake is not installed. "
-                  "The whole look: restyle_clip. Action to carry on: extend_clip. "
-                  "To put a new version on the timeline: replace_timeline_clip with the placement id, only when replacing was asked for or plainly follows from the note.",
+                  "look: restyle_clip. extend: extend_clip. "
+                  "retake: on a placement from Slate, slate_regenerate_shot with the shot and take its origin gives, one job for all the open notes of that placement; on any other clip, "
+                  "queue_clip with the clip itself as first_frame (its opening frame is used), a prompt that says the whole shot as it should now play, the clip's length, "
+                  "and looks naming the installed looks that serve what the note asks (studio_state lists them with what each is for; none when none fits). "
+                  "sound and graphics: the sound and finishing tools. other: the note stays open: say so. "
+                  "To put a new version on the timeline: replace_timeline_clip with the placement id.",
               "After actually addressing a note, call review_resolve with its id and a short description of what you changed. A finished render alone does not address a note, "
               "and a note is only resolved by a tool call that did what it asks: never say a clip was trimmed, moved or changed when no call of yours did that. "
+              "The studio then looks at the note's own frame on the version now on the timeline. When it does not see what the note asks for, the note stays open and you are told what it saw: "
+              "deliver it another way and resolve it again, or leave it open and say why. A note resolved earlier is looked at again when its clip changes once more. "
               "The description is read by the filmmaker beside the note: one or two plain sentences on what is different in the picture or the sound now, "
               "without tool names, ids, file paths, hashes or frame coordinates. "
               "Do not resolve notes you did not address, and say which notes you left open and why."]
@@ -726,6 +780,8 @@ def open_review(review_id: str) -> dict:
     """A review or snapshot as an agent reads it: the notes as they were sent, each with how it stands and whether its source is still the one reviewed."""
 
     project_id, snapshot = locate(review_id)
+    # the studio reads the notes first: what each one means (its drawing and its words together) and the way that delivers it
+    read_notes(project_id, None if snapshot is None else {n["id"] for n in snapshot["comments"]})
     with project_lock(project_id):
         project, draft = read_project(project_id), read_draft(project_id)
     spots, by_id = placements(project), {n["id"]: n for n in draft["comments"]}
@@ -744,11 +800,337 @@ def open_review(review_id: str) -> dict:
         live = live_of(note, spots)
         place = spots.get(note["clipId"])
         notes.append({**note, "status": state.get("status"), "resolvedAt": state.get("resolvedAt"), "resolvedBy": state.get("resolvedBy"), "resolution": state.get("resolution"),
+                      "route": state.get("route"), "reading": state.get("reading"), "checks": (state.get("checks") or [])[-CHECK_TRIES:],
                       "live": live, "sourceNow": source_hash(place["clip"].get("path")) if place else None})
     return {"review_id": review_id, "kind": "snapshot" if snapshot else "draft", "project": project_id, "project_name": project.get("name"), "timeline_revision": timeline_revision(project),
             "reviewed_timeline_revision": source.get("timelineRevision"), "placements": source.get("placements") or [],
             "open": [n for n in notes if n["status"] == "open"], "settled": [n for n in notes if n["status"] != "open"],
             "context": context_text(source, current)}
+
+
+# ---------- how a note is delivered, and whether it was ----------
+
+def clean_route(kind, why, by: str) -> dict:
+    if kind not in ROUTES:
+        raise ReviewError("a note's way is one of: " + ", ".join(ROUTES))
+    return {"kind": kind, "why": " ".join(str(why or "").split())[:MAX_WHY], "by": by, "at": now()}
+
+
+def clean_reading(about, wants, by: str) -> dict | None:
+    about, wants = " ".join(str(about or "").split())[:MAX_WHY], " ".join(str(wants or "").split())[:MAX_WANTS]
+    return {"about": about, "wants": wants, "by": by, "at": now()} if about else None
+
+
+def fresh(mark: dict | None, note: dict) -> bool:
+    """Whether a reading or a way was made of the note as it is now (its words and marks unchanged since)."""
+
+    return bool(mark) and mark.get("at", "") >= note.get("updatedAt", "")
+
+
+def set_route(review_id: str, body: dict) -> dict:
+    """An agent says how it will deliver a note, before it acts: its own judgement, with why. With ``about`` it also
+    says what it reads the note to mean (the thing in the frame, and ``wants``: what should be true of it)."""
+
+    comment_id = body.get("commentId") if isinstance(body, dict) else None
+    if not isinstance(comment_id, str) or not comment_id:
+        raise ReviewError("name the note: commentId")
+    route = clean_route(body.get("route"), body.get("why"), "agent")
+    if not route["why"]:
+        raise ReviewError("say why this way delivers the note, in a few words")
+    project_id, snapshot = locate(review_id)
+    with project_lock(project_id):
+        if snapshot is not None and not any(n["id"] == comment_id for n in snapshot["comments"]):
+            raise ReviewError(f"note {comment_id} is not in this review", 404)
+        project, draft = read_project(project_id), read_draft(project_id)
+        note = next((n for n in draft["comments"] if n["id"] == comment_id), None)
+        if note is None:
+            raise ReviewError(f"no such note: {comment_id}", 404)
+        note["route"] = route
+        reading = clean_reading(body.get("about"), body.get("wants"), "agent")
+        if reading:
+            note["reading"] = reading
+        write_draft(project_id, draft, project)
+        return {"comment": note, "revision": draft["revision"]}
+
+
+def answer_json(text) -> dict | None:
+    """The JSON object in a model's answer, past its thinking and any words around it."""
+
+    text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
+    start, end = text.find("{"), text.rfind("}")
+    try:
+        data = json.loads(text[start:end + 1]) if 0 <= start < end else None
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def sort_ask(notes: list[dict], spots: dict) -> str:
+    lines = ["A filmmaker wrote review notes on clips of a film. Each note says what is wrong, not how to fix it. For each note, judge the one way that delivers what it asks "
+             "and keeps everything it does not ask to change (the performance, the spoken words and sound, the framing).", "", "The ways:"]
+    lines += [f"- {kind}: {what}" for kind, what in ROUTES.items()]
+    lines += ["", "The notes:"]
+    for note in notes:
+        place = spots.get(note["clipId"]) or {}
+        origin = "a shot from Slate" if (place.get("clip") or {}).get("origin") else "a clip from the Library"
+        marks = mark_words(note)
+        when = "the whole clip" if note["scope"] == "video" else "at " + seconds_text(note["sourceStartUs"])
+        lines.append(f"[{note['id']}] on {origin}, {when}" + (", marked on the frame: " + "; ".join(marks) if marks else "") + ": " + json.dumps(note["text"], ensure_ascii=False))
+    lines += ["", 'Answer with JSON only, one entry a note: {"<note id>": {"route": "<one of the ways>", "why": "<a few words>"}}']
+    return "\n".join(lines)
+
+
+def read_ask(note: dict, drawn: bool) -> str:
+    """The question put to the vision model with a note's frame: what the filmmaker means, from the drawing and the words together."""
+
+    marks = mark_words(note)
+    lines = ["This is a frame of a film clip that a filmmaker is reviewing."]
+    if drawn:
+        lines.append("They drew on it in a bright colour (an arrow, a line, a circle or a scribble, drawn fast) and wrote a short note. The drawing is a gesture, not an outline: "
+                     "it points at, or sits near, the thing they mean, and may not touch it. The words say what should change. Read the two together, the way a film editor would: "
+                     "the thing meant is the one in the frame that the words make sense for, nearest to the drawing.")
+        if marks:
+            lines.append("The drawing: " + "; ".join(marks) + ".")
+    else:
+        lines.append("They wrote a short note about " + ("the whole clip" if note["scope"] == "video" else "this moment") + ". Work out what in the frame the words are about.")
+    lines += ["The note: " + json.dumps(note["text"], ensure_ascii=False), "",
+              "Also judge the one way that delivers what the note asks and keeps everything it does not ask to change:"]
+    lines += [f"- {kind}: {what}" for kind, what in ROUTES.items()]
+    lines += ["", 'Answer with JSON only: {"about": "the one thing in the frame the note is about, named by what it is and where it is so it cannot be taken for anything else", '
+                  '"wants": "what should be true of it afterwards, described as it should look or sound (for a thing: its colour, material, how clear or cloudy, its shape), in words a painter '
+                  'could paint from and that nobody could take for what is there now", "route": "<one of the ways>", "why": "<a few words>"}']
+    return "\n".join(lines)
+
+
+def read_notes(project_id: str, ids: set | None = None) -> int:
+    """The studio's own reading of the open notes that have none yet: its vision model looks at each note's frame with the
+    filmmaker's drawing on it and at the words, and says what thing is meant, what is wanted, and the way that delivers
+    it. A rough arrow and three words are enough: the reading is what the agent acts on and what the check looks for.
+    Where no model can look, the ways alone are sorted from the words (``sort_routes``). Never raises."""
+
+    done = 0
+    if _look is not None:
+        try:
+            with project_lock(project_id):
+                project, draft = read_project(project_id), read_draft(project_id)
+            spots = placements(project)
+            todo = [n for n in draft["comments"] if n["status"] == "open" and (ids is None or n["id"] in ids) and not fresh(n.get("reading"), n) and n.get("clipId") in spots][:MAX_SELECTED]
+            found = {}
+            for note in todo:
+                made = None
+                try:
+                    picture = source_file(note.get("thumbnailPath")) if note.get("thumbnailPath") else None
+                    drawn = picture is not None and bool(note.get("anchor") or note.get("shapes"))
+                    if picture is None:  # no frame was saved with it (a note on a whole clip): the frame at its moment
+                        clip = source_file(spots[note["clipId"]]["clip"].get("path"))
+                        if clip is None or _frame is None:
+                            continue
+                        folder = reviews(project_id) / "checks"
+                        folder.mkdir(parents=True, exist_ok=True)
+                        made = picture = folder / f"{note['id']}-read.jpg"
+                        _frame(clip, picture, note_moment(note, source_seconds(spots[note["clipId"]]["clip"].get("path"))))
+                    said = answer_json(_look(picture, read_ask(note, drawn))) or {}
+                except Exception:  # noqa: BLE001  (the model cannot be asked now): the rest are not asked either
+                    break
+                finally:
+                    if made is not None:
+                        made.unlink(missing_ok=True)
+                reading = clean_reading(said.get("about"), said.get("wants"), "studio")
+                if reading:
+                    found[note["id"]] = (reading, clean_route(said["route"], said.get("why"), "studio") if said.get("route") in ROUTES else None)
+            if found:
+                with project_lock(project_id):
+                    project, draft = read_project(project_id), read_draft(project_id)
+                    for note in draft["comments"]:
+                        if note["id"] not in found or note["status"] != "open" or fresh(note.get("reading"), note):
+                            continue
+                        note["reading"], route = found[note["id"]]
+                        if route and not fresh(note.get("route"), note):
+                            note["route"] = route
+                        done += 1
+                    if done:
+                        write_draft(project_id, draft, project)
+        except Exception:  # noqa: BLE001  (a project that went, a draft that cannot be read)
+            pass
+    return done + sort_routes(project_id)
+
+
+def sort_routes(project_id: str) -> int:
+    """The studio's own reading of how each open note is best delivered, for the notes that have no way yet: asked of the
+    local model when one is loaded, and of nothing otherwise (the agent then sets the ways itself). Never raises."""
+
+    if _think is None:
+        return 0
+    try:
+        with project_lock(project_id):
+            project, draft = read_project(project_id), read_draft(project_id)
+        todo = [n for n in draft["comments"] if n["status"] == "open" and not fresh(n.get("route"), n)][:MAX_SELECTED]
+        if not todo:
+            return 0
+        said = answer_json(_think(sort_ask(todo, placements(project)))) or {}
+        ways = {}
+        for note in todo:
+            entry = said.get(note["id"])
+            if isinstance(entry, dict) and entry.get("route") in ROUTES:
+                ways[note["id"]] = clean_route(entry["route"], entry.get("why"), "studio")
+        if not ways:
+            return 0
+        with project_lock(project_id):
+            project, draft = read_project(project_id), read_draft(project_id)
+            done = 0
+            for note in draft["comments"]:
+                if note["id"] in ways and note["status"] == "open" and not fresh(note.get("route"), note):
+                    note["route"], done = ways[note["id"]], done + 1
+            if done:
+                write_draft(project_id, draft, project)
+            return done
+    except Exception:  # noqa: BLE001  (no model to ask, an answer that is not JSON, a project that went): the agent decides
+        return 0
+
+
+def note_moment(note: dict, seconds: float | None) -> float:
+    """The moment of its clip a note is about, in seconds: its own time, the middle of its range, or the clip's middle."""
+
+    if note["scope"] == "video" or note.get("sourceStartUs") is None:
+        at = (seconds or 0) / 2
+    elif note["scope"] == "range" and note.get("sourceEndUs") is not None:
+        at = (note["sourceStartUs"] + note["sourceEndUs"]) / 2e6
+    else:
+        at = note["sourceStartUs"] / 1e6
+    if seconds:
+        at = min(at, max(seconds - 0.1, 0))
+    return max(at, 0.0)
+
+
+def mark_boxes(note: dict) -> list[tuple[float, float, float, float]]:
+    """Each mark of a note as a box of the frame (fractions): where the filmmaker pointed."""
+
+    out = []
+    if note.get("anchor"):
+        x, y = note["anchor"]["x"], note["anchor"]["y"]
+        out.append((max(x - 0.07, 0), max(y - 0.09, 0), min(x + 0.07, 1), min(y + 0.09, 1)))
+    for shape in note.get("shapes") or []:
+        if shape["tool"] == "rect":
+            out.append((shape["x"], shape["y"], shape["x"] + shape["width"], shape["y"] + shape["height"]))
+        elif shape["tool"] == "freehand":
+            xs, ys = [p["x"] for p in shape["points"]], [p["y"] for p in shape["points"]]
+            out.append((min(xs), min(ys), max(xs), max(ys)))
+        else:
+            out.append((min(shape["from"]["x"], shape["to"]["x"]), min(shape["from"]["y"], shape["to"]["y"]), max(shape["from"]["x"], shape["to"]["x"]), max(shape["from"]["y"], shape["to"]["y"])))
+    return out
+
+
+def check_picture(before: Path, afters: list[Path], boxes: list, outline_after: bool, target: Path) -> None:
+    """The frame a note was written on beside the new version's, in one row, the note's marks outlined: what the model looks at."""
+
+    from PIL import Image, ImageDraw
+    height, gap = 540, 10
+    panels = []
+    for index, path in enumerate([before, *afters]):
+        with Image.open(path) as opened:
+            frame = opened.convert("RGB")
+        frame = frame.resize((max(round(frame.width * height / frame.height), 1), height))
+        if index == 0 or outline_after:
+            draw = ImageDraw.Draw(frame)
+            for x0, y0, x1, y1 in boxes:
+                draw.rectangle((round(x0 * frame.width), round(y0 * frame.height), round(x1 * frame.width), round(y1 * frame.height)), outline=(255, 0, 255), width=4)
+        panels.append(frame)
+    sheet = Image.new("RGB", (sum(f.width for f in panels) + gap * (len(panels) - 1), height), (0, 0, 0))
+    at = 0
+    for frame in panels:
+        sheet.paste(frame, (at, 0))
+        at += frame.width + gap
+    sheet.save(target, "JPEG", quality=88)
+
+
+def check_ask(note: dict, kind: str, marked: bool, afters: int) -> str:
+    """The question put to the vision model with the check's picture. It says what it sees before and after first, and
+    judges last: a model asked only yes or no answers from the words of the note, not from the picture."""
+
+    said, reading = json.dumps(note["text"], ensure_ascii=False), note.get("reading") if fresh(note.get("reading"), note) else None
+    if reading:  # what the note was read to mean: the thing, and what is wanted of it
+        said += "\nIt is about: " + reading["about"] + "." + (" What is wanted: " + reading["wants"] + "." if reading.get("wants") else "")
+    pointed = "about where the filmmaker pointed is outlined in magenta (marks are drawn fast: the thing meant may sit beside the outline)"
+    if kind == "retake" or afters > 1:
+        return ("This picture is a row of frames of a film clip. The first frame on the LEFT is the frame a filmmaker wrote a note on"
+                + (", and " + pointed if marked else "") + f". The {afters} frame{'s' if afters > 1 else ''} to its right "
+                "are from the new take, around the same moment, in order.\n"
+                f"The note: {said}\n"
+                "Say what the first frame shows of the thing the note is about, then what the new take shows of it, then judge: is what the note asks for true in the new take?\n"
+                'Answer with JSON only: {"before": "what the first frame shows of it, in a few words", "after": "what the new take shows of it, in a few words", '
+                '"changed": "yes" or "no", "done": "yes" or "no" or "unsure"}')
+    return ("This picture holds two frames of a film clip side by side. LEFT is the frame a filmmaker wrote a note on. RIGHT is the same moment in the new version."
+            + (" In both, " + pointed + "." if marked else "") + "\n"
+            f"The note: {said}\n"
+            "Find the thing the note is about in LEFT and in RIGHT. Say exactly how it looks in each (its colour, how clear or cloudy, its shape), comparing the two, "
+            "then judge: is what the note asks for true in RIGHT now? A real difference between LEFT and RIGHT that goes the way the note asks is done, even when it is modest; "
+            "the same look in both is not.\n"
+            'Answer with JSON only: {"before": "how it looks in LEFT, in a few words", "after": "how it looks in RIGHT, in a few words", '
+            '"changed": "yes" or "no", "done": "yes" or "no" or "unsure"}')
+
+
+def judge(project_id: str, project: dict, note: dict) -> dict | None:
+    """The studio's own look at whether a note was delivered: the frame the note was written on beside the same moment
+    of the version now on the timeline, asked of the local vision model. None for a note whose way changes no picture.
+    ``state``: seen, missing (the model does not see the change), unchanged (the clip is still the one reviewed),
+    unsure, or not run (no model to ask now, a file that is gone): only missing and unchanged keep a note open."""
+
+    kind = (note.get("route") or {}).get("kind")
+    place = placements(project).get(note.get("clipId"))
+    if kind not in VISUAL or place is None:
+        return None
+    clip = place["clip"]
+    if source_hash(clip.get("path")) == note.get("sourceHash"):
+        return {"state": "unchanged", "see": "the clip on the timeline is still the one the note was written on", "at": now()}
+    before, after = source_file(note.get("clipPath")), source_file(clip.get("path"))
+    if before is None or after is None or _frame is None or _look is None:
+        return {"state": "not run", "why": "the version the note was written on is gone" if before is None else "nothing here can look at a frame", "at": now()}
+    made = []
+    try:
+        moment = note_moment(note, source_seconds(note.get("clipPath")))
+        length = source_seconds(clip.get("path")) or 0
+        times = [moment] if kind != "retake" else [moment - 0.6, moment, moment + 0.6]
+        times = list(dict.fromkeys(round(max(min(t, max(length - 0.1, 0)) if length else t, 0.0), 3) for t in times))
+        folder = reviews(project_id) / "checks"
+        folder.mkdir(parents=True, exist_ok=True)
+        stem = f"{note['id']}-{len(note.get('checks') or []) + 1}"
+        first = folder / f"{stem}-before.jpg"
+        _frame(before, first, moment)
+        made.append(first)
+        afters = []
+        for index, at in enumerate(times):
+            frame = folder / f"{stem}-after{index}.jpg"
+            _frame(after, frame, at)
+            made.append(frame)
+            afters.append(frame)
+        boxes = mark_boxes(note)
+        picture = folder / f"{stem}.jpg"
+        check_picture(first, afters, boxes, kind != "retake", picture)
+        said = answer_json(_look(picture, check_ask(note, kind, bool(boxes), len(afters)))) or {}
+    except Exception as error:  # noqa: BLE001  (the model is busy or absent, no PIL, a frame that cannot be read)
+        return {"state": "not run", "why": " ".join(str(error).split())[:MAX_WHY] or type(error).__name__, "at": now()}
+    finally:
+        for path in made:
+            path.unlink(missing_ok=True)
+    done, changed = str(said.get("done") or "").strip().lower(), str(said.get("changed") or "").strip().lower()
+    see, was = " ".join(str(said.get("after") or said.get("see") or "").split())[:MAX_WHY], " ".join(str(said.get("before") or "").split())[:MAX_WHY]
+    state = "seen" if done == "yes" else "missing" if done == "no" else "unsure"
+    return {"state": state, "see": see, **({"was": was} if was else {}), **({"changed": changed} if changed in ("yes", "no") else {}),
+            "at": now(), "moment": round(moment, 3), "picture": picture.relative_to(HOME).as_posix(), "path": clip.get("path")}
+
+
+def refusal(note: dict, verdict: dict) -> str:
+    """What an agent is told when the studio's look keeps its note open."""
+
+    tries = sum(1 for c in note.get("checks") or [] if c.get("state") == "missing")  # a version the studio looked at and did not see it in
+    if verdict["state"] == "unchanged":
+        seen = "The clip on the timeline is still the one this note was written on: nothing was put in its place."
+    else:
+        seen = (f"The studio looked at {seconds_text(round(verdict.get('moment', 0) * 1e6))} of the version now on the timeline and does not see what the note asks for"
+                + (f": it sees {verdict['see']}" + (f" (before: {verdict['was']})." if verdict.get("was") else ".") if verdict.get("see") else "."))
+    if tries >= CHECK_TRIES:
+        return seen + " The note stays open. Leave it open, and tell the filmmaker what you tried and what the studio saw."
+    return seen + " The note stays open. Deliver it another way (review_route sets the way first when you judge another is better), then resolve it again; or leave it open and say why."
 
 
 def resolve(review_id: str, body: dict) -> dict:
@@ -765,6 +1147,13 @@ def resolve(review_id: str, body: dict) -> dict:
     if len(change) > MAX_CHANGE:
         raise ReviewError(f"what changed is at most {MAX_CHANGE} characters")
     project_id, snapshot = locate(review_id)
+    verdict = None
+    if by == "agent":  # an agent's word is looked at first, outside the lock: the model takes seconds
+        with project_lock(project_id):
+            project, draft = read_project(project_id), read_draft(project_id)
+        note = next((n for n in draft["comments"] if n["id"] == comment_id), None)
+        if note is not None and note["status"] == "open":
+            verdict = judge(project_id, project, note)
     with project_lock(project_id):
         if snapshot is not None and not any(n["id"] == comment_id for n in snapshot["comments"]):
             raise ReviewError(f"note {comment_id} is not in this review", 404)
@@ -776,7 +1165,19 @@ def resolve(review_id: str, body: dict) -> dict:
             if note.get("resolution") == change:
                 return {"changed": False, "comment": note, "revision": draft["revision"]}
             raise ReviewError(f"note {comment_id} is already resolved with another description: reopen it first", 409)
-        note.update(status="resolved", resolvedAt=now(), resolvedBy=by, resolution=change, resolvedIn=review_id)
+        if by == "agent":
+            way = (note.get("route") or {}).get("kind")
+            if way is None:  # an agent's work is held to its own judgement: which way delivered this note
+                raise ReviewError(f"note {comment_id} has no way yet: say how you delivered it first (review_route: the note, the way, and why), then resolve it", 409)
+            if way == "other":
+                raise ReviewError(f"note {comment_id} was judged as something the studio cannot deliver, so it stays open. If you did deliver it, set the way that did (review_route), then resolve it", 409)
+        if verdict is not None:
+            note["checks"] = [*(note.get("checks") or []), {**verdict, "said": change, "review": review_id}][-MAX_ATTEMPTS:]
+            if verdict["state"] in ("missing", "unchanged"):  # the note stays open, with what the studio saw beside it
+                write_draft(project_id, draft, project)
+                raise ReviewError(refusal(note, verdict), 409)
+        note.update(status="resolved", resolvedAt=now(), resolvedBy=by, resolution=change, resolvedIn=review_id,
+                    check=None if verdict is None else {k: verdict.get(k) for k in ("state", "see", "why", "at", "picture", "path") if verdict.get(k) is not None})
         write_draft(project_id, draft, project)
         return {"changed": True, "comment": note, "revision": draft["revision"]}
 
@@ -794,7 +1195,8 @@ def reopen(review_id: str, body: dict) -> dict:
         if note["status"] == "open":
             return {"changed": False, "comment": note, "revision": draft["revision"]}
         note["reopened"] = [*(note.get("reopened") or []), {"at": now(), "resolvedAt": note["resolvedAt"], "resolvedBy": note["resolvedBy"], "resolution": note["resolution"]}][-MAX_ATTEMPTS:]
-        note.update(status="open", resolvedAt=None, resolvedBy=None, resolution=None, resolvedIn=None)
+        # open again by a person: it can go to the agent again (the Editor counts a note that was sent only once)
+        note.update(status="open", resolvedAt=None, resolvedBy=None, resolution=None, resolvedIn=None, check=None, sentAt=None)
         write_draft(project_id, draft, project)
         return {"changed": True, "comment": note, "revision": draft["revision"]}
 
@@ -863,6 +1265,22 @@ def replace_clip(project_id: str, clip_id: str, body: dict) -> dict:
             raise ReviewError("that placement's source has changed since it was reviewed: look at it again", 409)
         if clip.get("path") == path:
             raise ReviewError("that placement already uses this file")
+        was_path = clip.get("path")
+        if body.get("by") == "agent":
+            for stuck in read_draft(project_id)["comments"]:
+                if stuck["clipId"] == clip_id and stuck["status"] == "open" and sum(1 for c in stuck.get("checks") or [] if c.get("state") == "missing") >= CHECK_TRIES:
+                    raise ReviewError(f"note {stuck['id']} on this placement was delivered {CHECK_TRIES} times and the studio did not see it either time: make no more versions for it. "
+                                      "Leave it open, and tell the filmmaker what you tried and what the studio saw: they will look at the versions themselves.", 409)
+        if body.get("by") == "agent" and not clip.get("origin") and new_take(path):
+            # a clip made from a prompt keeps nothing of the take on the timeline: right when the agent judged that a
+            # note needs a new take, and a mistake when its own judgement was a change inside this one
+            waiting = [n for n in read_draft(project_id)["comments"] if n["clipId"] == clip_id and n["status"] == "open"]
+            ways = sorted({(n.get("route") or {}).get("kind") or "no way set yet" for n in waiting})
+            if waiting and "retake" not in ways:
+                raise ReviewError(f"{path} is a new take made from a prompt: it keeps nothing of the clip on the timeline, not its performance and not its sound. "
+                                  f"The open note{'s' if len(waiting) > 1 else ''} on this placement {'are' if len(waiting) > 1 else 'is'} to be delivered as: {', '.join(ways)}, "
+                                  f"which keeps the take: change the clip that is there ({was_path}). If you judge that a note truly needs a new take, "
+                                  "say so first (review_route: retake, and why), then put the new take here.", 409)
         before = json.loads(json.dumps(project))
         versions = [*(clip.get("versions") or []), {key: clip.get(key) for key in ("path", "in", "out", "duration", "sourceHash", "sourceRevision", "origin")} | {"replacedAt": now()}][-MAX_VERSIONS:]
         keep = body.get("keep_trim", True) is not False
@@ -876,7 +1294,49 @@ def replace_clip(project_id: str, clip_id: str, body: dict) -> dict:
         clip.pop("origin", None)
         stamp_timeline(project, before)
         write_json(project_path(project_id), project)
-        return {"project": project_id, "name": project.get("name"), "clip": clip, "clips": len(project["timeline"]), "timelineRevision": project["timelineRevision"]}
+        out = {"project": project_id, "name": project.get("name"), "clip": clip, "clips": len(project["timeline"]), "timelineRevision": project["timelineRevision"]}
+    if body.get("by") == "agent":
+        out["reopened"] = recheck(project_id, clip_id, was_path)
+    return out
+
+
+def new_take(path: str) -> bool:
+    """Whether a Library clip was made from a prompt (a take of its own), not from another clip: asked of the queue."""
+
+    made = _made(path) if _made else None
+    return bool(made) and made.get("kind") in ("video", "studio", "long") and not made.get("source")
+
+
+def recheck(project_id: str, clip_id: str, was_path: str | None) -> list[dict]:
+    """A placement took another version: the notes an agent resolved on the version before it are looked at again on
+    the new one, and one whose change is gone is open again, so one fix does not quietly undo another."""
+
+    with project_lock(project_id):
+        project, draft = read_project(project_id), read_draft(project_id)
+    again = [n for n in draft["comments"] if n["clipId"] == clip_id and n["status"] == "resolved" and n.get("resolvedBy") == "agent"
+             and (n.get("check") or {}).get("path") == was_path]
+    lost = {}
+    for note in again:
+        verdict = judge(project_id, project, note)
+        if verdict and verdict["state"] == "missing":
+            lost[note["id"]] = verdict
+    if not lost:
+        return []
+    with project_lock(project_id):
+        project, draft = read_project(project_id), read_draft(project_id)
+        out = []
+        for note in draft["comments"]:
+            verdict = lost.get(note["id"])
+            if verdict is None or note["status"] != "resolved":
+                continue
+            note["reopened"] = [*(note.get("reopened") or []), {"at": now(), "resolvedAt": note["resolvedAt"], "resolvedBy": note["resolvedBy"], "resolution": note["resolution"],
+                                                                "why": "the clip changed again and the studio no longer sees this"}][-MAX_ATTEMPTS:]
+            note["checks"] = [*(note.get("checks") or []), verdict][-MAX_ATTEMPTS:]
+            note.update(status="open", resolvedAt=None, resolvedBy=None, resolution=None, resolvedIn=None, check=None)
+            out.append({"comment_id": note["id"], "note": note["text"], "see": verdict.get("see")})
+        if out:
+            write_draft(project_id, draft, project)
+        return out
 
 
 def trim_clip(project_id: str, clip_id: str, body: dict) -> dict:
@@ -973,6 +1433,11 @@ def route_resolve(review_id: str, body: dict) -> dict:
     return answer(resolve, review_id, body)
 
 
+@router.post("/api/reviews/{review_id}/route")
+def route_route(review_id: str, body: dict) -> dict:
+    return answer(set_route, review_id, body)
+
+
 @router.post("/api/reviews/{review_id}/reopen")
 def route_reopen(review_id: str, body: dict) -> dict:
     return answer(reopen, review_id, body)
@@ -983,9 +1448,12 @@ def route_attempt(review_id: str, body: dict) -> dict:
     return answer(attempt, review_id, body)
 
 
-def attach(home: Path, within: Callable | None = None, seconds: Callable | None = None) -> APIRouter:
-    """``within(path)``: the server's ``inside``, a path under the studio folder or 400. ``seconds(path)``: its media_seconds."""
+def attach(home: Path, within: Callable | None = None, seconds: Callable | None = None, frame: Callable | None = None, look: Callable | None = None,
+           think: Callable | None = None, made: Callable | None = None) -> APIRouter:
+    """``within(path)``: the server's ``inside``, a path under the studio folder or 400. ``seconds(path)``: its media_seconds.
+    ``frame(video, image, at)`` writes one frame; ``look(picture, question)`` and ``think(question)`` ask the local model
+    (raising when it cannot be asked); ``made(path)`` is the queue's record of the job a clip came from."""
 
-    global HOME, _within, _seconds
-    HOME, _within, _seconds = Path(home), within, seconds
+    global HOME, _within, _seconds, _frame, _look, _think, _made
+    HOME, _within, _seconds, _frame, _look, _think, _made = Path(home), within, seconds, frame, look, think, made
     return router

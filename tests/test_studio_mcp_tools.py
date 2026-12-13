@@ -189,9 +189,16 @@ def reviewing(monkeypatch):
         if path.endswith("/attempt"):
             return {"recorded": len(body["commentIds"])}
         if path.endswith("/resolve"):
-            return {"changed": True, "comment": {"id": body["commentId"], "status": "resolved", "resolution": body["change"]}}
+            if body["commentId"] == "unseen":
+                raise mcp.StudioError("the Studio said: The studio looked at 4.62s of the version now on the timeline and does not see what the note asks for: it sees orange juice. The note stays open. Deliver it another way. (409)")
+            return {"changed": True, "comment": {"id": body["commentId"], "status": "resolved", "resolution": body["change"],
+                                                 **({"check": {"state": "seen", "see": "a glass of apple juice"}} if body["commentId"] == "seen" else {})}}
+        if path.endswith("/route"):
+            return {"comment": {"id": body["commentId"], "route": {"kind": body["route"], "why": body["why"], "by": "agent"},
+                                **({"reading": {"about": body["about"], "wants": body.get("wants", ""), "by": "agent"}} if body.get("about") else {})}}
         if path.endswith("/replace"):
-            return {"project": "p1", "clip": {"id": "clip-a", "path": body["path"]}, "clips": 3}
+            return {"project": "p1", "clip": {"id": "clip-a", "path": body["path"]}, "clips": 3,
+                    "reopened": [{"comment_id": "n7", "note": "Make the sign blue", "see": "a red sign"}] if body["path"].endswith("again.mp4") else []}
         if path.endswith("/trim"):
             return {"project": "p1", "clip": {"id": "clip-a", "in": body.get("in", 0), "out": body.get("out", 0)}, "clips": 3, "plays": 4.7}
         raise AssertionError(path)
@@ -201,7 +208,7 @@ def reviewing(monkeypatch):
 
 def test_the_review_tools_are_listed():
     names = {t["name"] for t in mcp.TOOLS}
-    assert {"review_open", "review_resolve", "replace_timeline_clip", "slate_regenerate_shot"} <= names
+    assert {"review_open", "review_route", "review_resolve", "replace_timeline_clip", "slate_regenerate_shot"} <= names
 
 
 def test_resolving_names_one_note_and_says_what_changed(reviewing):
@@ -213,7 +220,57 @@ def test_resolving_names_one_note_and_says_what_changed(reviewing):
 def test_replacing_a_clip_names_the_placement(reviewing):
     sent, _ = reviewing
     out = tool("replace_timeline_clip", project="p1", clip_id="clip-a", path="renders/new.mp4", keep_trim=False, expected_source_hash="aa")
-    assert out["clip_id"] == "clip-a" and sent[-1][1] == "/api/projects/p1/timeline/clip-a/replace" and sent[-1][2] == {"path": "renders/new.mp4", "keep_trim": False, "expectedSourceHash": "aa"}
+    assert out["clip_id"] == "clip-a" and sent[-1][1] == "/api/projects/p1/timeline/clip-a/replace" and sent[-1][2] == {"path": "renders/new.mp4", "keep_trim": False, "by": "agent", "expectedSourceHash": "aa"}
+    assert "reopened" not in out
+
+
+def test_the_agent_says_its_way_and_hears_what_the_studio_saw(reviewing):
+    sent, _ = reviewing
+    listed = {t["name"]: t for t in mcp.TOOLS}
+    assert listed["review_route"]["inputSchema"]["required"] == ["review_id", "comment_id", "route", "why"]
+    assert listed["review_route"]["inputSchema"]["properties"]["route"]["enum"] == ["trim", "edit", "look", "retake", "extend", "sound", "graphics", "other"]
+    out = tool("review_route", review_id="snap-1", comment_id="n1", route="retake", why="she should laugh, a new performance")
+    assert out == {"comment_id": "n1", "route": "retake", "why": "she should laugh, a new performance"}
+    assert sent[-1] == ("POST", "/api/reviews/snap-1/route", {"commentId": "n1", "route": "retake", "why": "she should laugh, a new performance"})
+    mine = tool("review_route", review_id="snap-1", comment_id="n1", route="edit", why="only the drink", about="the glass in her hand", wants="it holds apple juice")
+    assert mine["about"] == "the glass in her hand" and sent[-1][2] == {"commentId": "n1", "route": "edit", "why": "only the drink", "about": "the glass in her hand", "wants": "it holds apple juice"}
+    assert tool("review_resolve", review_id="snap-1", comment_id="seen", change="Apple juice now")["studio_saw"] == "a glass of apple juice"
+    assert "studio_saw" not in tool("review_resolve", review_id="snap-1", comment_id="n1", change="Trimmed")
+    held = tool("review_resolve", review_id="snap-1", comment_id="unseen", change="Apple juice now")  # an answer about the picture, not a failed call
+    assert held["status"] == "open" and held["resolved"] is False and held["studio_saw"].startswith("The studio looked at 4.62s") and held["studio_saw"].endswith("another way.")
+    again = tool("replace_timeline_clip", project="p1", clip_id="clip-a", path="renders/again.mp4")
+    assert again["reopened"] == [{"comment_id": "n7", "note": "Make the sign blue", "see": "a red sign"}]
+    assert mcp.TIMEOUT == 60  # the patience of those calls is given back
+
+
+LOOKS = [{"id": "combat-base-v2", "name": "Combat", "what": "Faster, harder-hitting fight movement.", "usable": True, "status": "ready", "needs": "text", "strength": 0.9, "styles": {"punch": "x"}},
+         {"id": "camera-motion", "name": "Camera", "notes": "Makes a camera move you name larger.", "usable": True, "status": "ready", "needs": "text"},
+         {"id": "not-here", "name": "Away", "usable": False, "status": "ready", "needs": "text"},
+         {"id": "character-swap", "name": "Swap", "usable": True, "status": "ready", "needs": "source-video"},
+         {"id": "qwen-angles", "name": "Angles", "usable": True, "status": "ready", "needs": "image", "target": "image"},
+         {"id": "turnaround", "name": "Turn", "usable": True, "status": "action", "needs": "action"}]
+
+
+@pytest.fixture
+def with_looks(studio, monkeypatch):
+    plain = mcp.call
+    monkeypatch.setattr(mcp, "call", lambda method, path, body=None, raw=None, kind="application/json": LOOKS if path == "/api/loras" else
+                        {"path": "uploads/a_first_1.png"} if path == "/api/frame" else plain(method, path, body))
+    return studio
+
+
+def test_the_agent_is_shown_the_looks_a_clip_can_take_and_what_each_is_for(with_looks):
+    looks = tool("studio_state")["looks"]
+    assert looks == [{"id": "combat-base-v2", "name": "Combat", "for": "Faster, harder-hitting fight movement."}, {"id": "camera-motion", "name": "Camera", "for": "Makes a camera move you name larger."}]
+
+
+def test_a_new_take_carries_the_looks_the_agent_chose_at_their_own_strength(with_looks):
+    tool("queue_clip", prompt="Two fighters trade blows in the rain", first_frame="renders/a.mp4", seconds=5, looks=["combat-base-v2", "camera-motion", "combat-base-v2"])
+    params = with_looks[-1][2]["params"]
+    assert params["loras"] == [{"id": "combat-base-v2", "strength": 0.9, "style": "punch"}, {"id": "camera-motion", "strength": 1, "style": ""}] and params["image"] == "uploads/a_first_1.png"  # a new take of a clip opens on its first frame
+    assert "no installed look named character-swap" in refused("queue_clip", prompt="x", looks=["character-swap"]) and "combat-base-v2, camera-motion" in refused("queue_clip", prompt="x", looks=["nope"])
+    tool("queue_clip", prompt="A quiet street")
+    assert "loras" not in with_looks[-1][2]["params"]
 
 
 def test_trimming_a_clip_sends_only_the_points_given(reviewing):
