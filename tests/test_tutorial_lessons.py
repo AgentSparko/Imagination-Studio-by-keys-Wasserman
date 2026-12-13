@@ -109,3 +109,118 @@ def test_the_swap_times_in_the_guides_and_the_tutorial_are_the_panels():
     fast, high = (round(swap.estimate(5, q) / 60) for q in (480, 768))
     assert f"a 5 s part in\n  about **{fast} minutes** at Fast and about **{high} minutes** at High" in history
     assert "a little over twice as long" in tutorial and "a little over twice as long" in guide
+
+
+# ---------- Learn: every feature taught, every lesson reachable, every picture and room real ----------
+ART = ROOT / "app/static/art"
+TABS = json.loads(HTML[HTML.index("const TABS = ") + len("const TABS = "):].split(";", 1)[0])
+# every lesson the page can show, with every optional part of the studio there (Ref2VA, Sharp, a DGX Spark)
+EVERYTHING = """
+  globalThis.refWord = () => "Reference pictures"; S.ref2va = true; S.sharp = { name: "Wasserman Sharp Spec" };
+  out.lessons = lessons().map(l => ({ id: l.id, track: l.track, title: l.title, sub: l.sub, art: l.art || null,
+    steps: l.steps.map(s => ({ t: s.t, n: s.d.length, go: s.go || null })) }));
+  out.goals = GOALS; out.tracks = Object.keys(TRACKS);
+"""
+NEW_FEATURES = {"tour": "Start here", "apps": "Apps", "looks": "Apps", "train": "Apps", "remake": "Change a clip", "restyle": "Change a clip",
+                "fix": "Change a clip", "faces": "Change a clip", "remove": "Change a clip", "layerlab": "Change a clip", "extend": "Change a clip",
+                "upscale": "Change a clip", "captions": "Editor", "titles": "Editor", "notes": "Editor", "finish": "Editor", "agent": "Agent",
+                "night": "Production", "director": "Production", "cast": "Production", "foley": "Sound effects", "machine": "Studio",
+                "models": "Studio", "updates": "Studio", "nodes": "Studio"}
+
+
+def everything():
+    return run(EVERYTHING)
+
+
+def test_lesson_ids_are_unique_and_every_track_is_a_button():
+    out = everything()
+    ids = [l["id"] for l in out["lessons"]]
+    assert len(ids) == len(set(ids)), [i for i in ids if ids.count(i) > 1]
+    assert {l["track"] for l in out["lessons"]} <= set(out["tracks"])
+    assert out["tracks"][0] == "Start here" and ids[0] == "tour"
+    assert all(l["title"] and l["sub"] and l["steps"] for l in out["lessons"])
+    assert all(s["t"] and s["n"] for l in out["lessons"] for s in l["steps"])
+
+
+def test_each_feature_of_the_studio_has_its_lesson():
+    by_id = {l["id"]: l for l in everything()["lessons"]}
+    for lid, track in NEW_FEATURES.items():
+        assert lid in by_id, lid
+        assert by_id[lid]["track"] == track, (lid, by_id[lid]["track"])
+        assert 3 <= len(by_id[lid]["steps"]) <= 7, (lid, len(by_id[lid]["steps"]))
+
+
+def test_every_lesson_is_reachable_from_a_goal_and_every_goal_opens_a_lesson():
+    out = everything()
+    lessons = {l["id"]: l for l in out["lessons"]}
+    goaled = {g[1] for g in out["goals"]}
+    assert set(lessons) <= goaled, sorted(set(lessons) - goaled)
+    for words, lid, *step in out["goals"]:
+        assert words and lid in lessons, (words, lid)
+        if step:
+            assert 0 <= step[0] < len(lessons[lid]["steps"]), (words, lid, step)
+    words = [g[0] for g in out["goals"]]
+    assert len(words) == len(set(words))
+    # the lessons that are there only with part of the studio are still reachable without it: their goals are left out
+    plain = run("out.ids = lessons().map(l => l.id); out.goals = GOALS.map(g => g[1]);")
+    assert set(plain["ids"]) <= set(plain["goals"])
+
+
+def test_every_show_me_opens_a_real_tab():
+    for l in everything()["lessons"]:
+        for s in l["steps"]:
+            if s["go"]:
+                assert s["go"]["tab"] in TABS, (l["id"], s["t"], s["go"])
+                assert s["go"].get("spot"), (l["id"], s["t"])
+
+
+def test_every_lesson_picture_is_a_file_of_its_own_feature():
+    pictures = {l["id"]: l["art"] for l in everything()["lessons"] if l["art"]}
+    assert len(pictures) >= 30
+    for lid, art in pictures.items():
+        assert (ART / (art + ".webp")).is_file(), (lid, art)
+    for lid, art in {"remake": "app-remake", "faces": "app-faces", "layerlab": "app-layerlab", "notes": "app-notes",
+                     "captions": "app-captions", "titles": "app-titles", "night": "engine-night", "director": "engine-director",
+                     "cast": "engine-cast", "foley": "start-sfx", "agent": "start-agent"}.items():
+        assert pictures[lid] == art, lid
+    # drawn without a layout shift: a box of its own shape, the picture lazy and silent to a screen reader
+    view = HTML[HTML.index("function viewTutorial()"):HTML.index("/* ---------- Queue ---------- */")]
+    assert 'loading: "lazy"' in view and 'alt: ""' in view and 'class: "tut-art"' in view
+    css = (ROOT / "app/static/studio.css").read_text(encoding="utf-8")
+    learn = css[css.index("/* ---------- Learn: goals, search, pictures ---------- */"):]
+    assert "aspect-ratio:16/9" in learn
+
+
+def test_the_search_finds_lessons_by_title_and_by_what_a_step_says():
+    out = run("""
+      const all = lessons(), ids = q => lessonHits(all, q).map(h => h.l.id);
+      out.remove = ids("remove a person"); out.caption = ids("Captions"); out.none = ids("zzqx"); out.empty = ids("  ");
+      out.loud = lessonHits(all, "loudness").map(h => [h.l.id, h.step]); out.overnight = ids("overnight");
+    """)
+    assert out["remove"][0] == "remove"
+    assert "captions" in out["caption"] and out["caption"][0] == "captions"
+    assert out["none"] == [] and out["empty"] == []
+    assert ["editor", 4] in out["loud"]
+    assert "night" in out["overnight"]
+
+
+def test_the_notes_step_names_the_editor_s_real_controls():
+    review = (ROOT / "app/static/review.js").read_text(encoding="utf-8")
+    text = json.dumps(run('out.n = lesson("notes"); out.e = lesson("editor");'), ensure_ascii=False)
+    for said in ("+ Note here", "Send notes to the agent", "Choose where…", "Mark done", "Reopen", "Before / after", "Keep on this version"):
+        assert said in text and said in review, said
+    for gone in ("Add note", "Review notes", "Send selected to Agent", "Regenerate affected clips"):
+        assert gone not in text, gone
+
+
+def test_the_learn_page_has_its_search_and_goals_and_keeps_its_keyboard_ways():
+    view = HTML[HTML.index("function viewTutorial()"):HTML.index("/* ---------- Queue ---------- */")]
+    for said in ('id: "tut-search"', '"aria-label": "Search the lessons"', "What do you want to do?", 'id: "tut-lesson", tabindex: "-1"',
+                 'role: "radiogroup"', '"aria-live": "polite"', 'e.key === "Escape"', "lessonHits(all, T.q)"):
+        assert said in view, said
+
+
+def test_the_lessons_found_by_a_search_are_drawn_one_by_one():
+    """A browser writes a list handed to replaceChildren as its text ("[object HTMLButtonElement]"): the matches are spread."""
+    page = (ROOT / "app" / "static" / "index.html").read_text()
+    assert "...hits.slice(0, 12).map(" in page and "\n      hits.slice(0, 12).map(" not in page

@@ -287,7 +287,7 @@ function telStart() {
 
 /* ---------- ⌘K ---------- */
 const PAL = { q: "", at: 0, items: [] };
-const lessonCount = () => { try { return lessons().length; } catch { return 23; } };
+const lessonCount = () => { try { return lessons().length; } catch { return 50; } };
 function palActions() { const a = (ico, label, hint, run, words = "") => ({ ico, label, hint, run, words: (label + " " + hint + " " + words).toLowerCase() });
   const create = (set, step = 0) => () => { Object.assign(C, set); C.step = step; sync(); C.prompt = ""; go("Create"); };
   return [

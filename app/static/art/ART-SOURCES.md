@@ -114,3 +114,18 @@ content only; decorative card art, not output samples of the LoRAs.
 
 - art/looks/style-transfer.webp: a red and black linocut print of a lighthouse pinned to a board under a desk lamp, and a monitor showing a fishing harbour in the same linocut look, an ink roller on the desk
 - art/looks/h3-image-character-swap.webp: two prints side by side on a desk under an amber lamp, a silver-haired woman in a long red cloak in a studio portrait and the same woman at a diner counter at night (an invented person)
+
+## Example stills
+
+The before-and-after stills a card shows while the pointer rests on it (peek.js). Each is two or three frames of
+clips the studio made itself on a DGX Spark from invented prompts, 960x270: no real person, place or brand.
+
+- art/examples/remake.webp: a woman with a cup at a café window, and the same shot recast as an older man in a flat cap (Remake)
+- art/examples/fix.webp: the same café shot, and with her cup changed to a red mug (Fix one thing)
+- art/examples/restyle.webp: a man in a yellow raincoat holding a lantern on a shore, and the clip as a gouache painting (Restyle a clip)
+- art/examples/remove.webp: the man with the lantern, and the shore with him taken out (Remove a person)
+- art/examples/faces.webp: a man far down a station platform, his face before and after the fix (Fix far faces)
+- art/examples/notes.webp: the café shot before and after three notes: a navy sweater, orange juice in a glass (Notes for the agent)
+- art/examples/turnaround.webp: three of the five views of a figure in a white pressure suit (Turnaround sheet)
+- art/examples/style-transfer.webp: a cyclist on a seafront, without the look and with a linocut as its style (Style transfer)
+- art/examples/transformation.webp: a stone owl on a shore, at the start and transformed (Transformation)

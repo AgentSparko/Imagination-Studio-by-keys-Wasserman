@@ -1,0 +1,443 @@
+// What a card says when the pointer rests on it (peek.js shows it). Keys: an app's id (apps.js), a Library action's
+// kind (actions.js), a room's id (shell.js). Every line is from docs/user-guide.md, TUTORIAL.md or the code's own
+// comments and labels where the guide is silent.
+// Library actions that open a panel are keyed by the kind they open (actOpen / gfxOpen): turnaround, upscale, remove,
+// restyle, extend, fix, swap, remake, layerlab, faces, captions, lower-third. The tile buttons that have no kind are
+// keyed by their label as ACT_GROUPS names them: edit, new angle, continue, use, last frame, + timeline, Notes,
+// Describe now.
+const PEEK_DATA = {
+  apps: {
+    "cinema-studio": {
+      does: "Opens Production: the board of segments, or Wasserman Slate AI Studio, a port of Sam Wasserman's Slate. A First AD sets up scenes and shots from a description, and every shot renders through the same queue.",
+      give: "A plain description of the film, or segments you write yourself",
+      get: "Scenes, shots, takes to circle, and the film's takes on the Editor's timeline",
+      know: "The ✦ buttons need the film's brain, chosen in the Bible tab. Everything without a ✦ works with no brain.",
+    },
+    director: {
+      does: "The film's brain writes characters, places, scenes and shots, then every shot is rendered in order and checked by the QA gate. A failed take is rendered again at the next seed. You watch each stage.",
+      give: "A logline and a few numbers: scenes, shots a scene, seconds a shot, retakes",
+      get: "A cut of the takes that passed, with its FCPXML, EDL and Resolve package",
+      know: "Needs the film's brain. Cast stills need Ref2VA and turnarounds need Turnaround from the LoRA hub; without them the run carries on without.",
+    },
+    "text-video": {
+      does: "Opens Create on Text only. You write the scene, the action and the camera, then lines and the soundscape; step 4 shows the exact prompt the model receives, and you can edit it.",
+      give: "A scene, what happens, and any spoken lines",
+      get: "A clip with sound, in the Library",
+      time: "26 s, 72 s and 226 s for 22, 141 and 345 frames at 864x480 on an M5 Ultra (native engine, 8 passes)",
+      know: "A clip of 8 seconds or more drifts from its prompt near its end. Give each step a time and say what is seen then.",
+    },
+    "image-video": {
+      does: "Opens Create with your own image as the start: step 2 takes the upload, then you say what happens. The model reads the picture as a keyframe, so the clip almost always opens on it.",
+      give: "A picture and a few words on what happens",
+      get: "A clip with sound that opens on your picture",
+      know: "Every word in a prompt is something to show: a clip told 'No photographs' hung the wall with photographs. Name only what you want.",
+    },
+    scout: {
+      does: "Step 2 makes as many candidate pictures as you ask for, at the size the video model starts from, with the picture model you pick. Click one and either engine animates it.",
+      give: "A prompt and how many candidates",
+      get: "Candidate stills, then a clip from the one you pick",
+      time: "Six candidates take about half a minute with Qwen 2.1 Turbo",
+      know: "With FastH3 this is an untrained use that worked in one test.",
+    },
+    "long-take": {
+      does: "Anything over 15 s is a chain: each clip opens on the last frame of the one before, and the clips are joined into one file. Story beats, one line per clip, say what happens in each part.",
+      give: "A prompt, a length, and optional story beats",
+      get: "One joined file; finished clips can be watched while the rest render",
+      time: "An 18 s chain of two clips took 183 s (FastH3, 4 passes, 480p). Nothing longer has been rendered.",
+      know: "Faces, clothes and light can wander over many clips, and sound does not carry across a join. For planned shots, use Production.",
+    },
+    still: {
+      does: "Opens Create on Image only: the picture model makes the pictures and stops there. Each has Download and animate this, which carries it into a video as the first frame.",
+      give: "A description, a size and how many takes",
+      get: "Pictures in the Library",
+      time: "One picture at 1024x1024: 10 s on an M5 Ultra, 15 s on a DGX Spark (Qwen 2.1 Turbo, model loaded)",
+      know: "FLUX3-K writes a full scene description first (5 to 20 s, once per prompt), then about 10 to 15 s a picture for Fast and a minute for Full.",
+    },
+    sharp: {
+      does: "The Wasserman Sharp Spec makes every clip the same way: one pass with no upscale and no crop, FastH3, seed 42, 8 or 10 seconds. Each clip then goes through the QA gate for its line and its faces.",
+      give: "A prompt, as for any clip",
+      get: "A clip to the spec, with what each gate found on its job card",
+      time: "The QA gate takes about a quarter of a minute a clip",
+      know: "A clip that fails a gate is rendered once more at the next seed. Change any one setting and the button's tick goes off.",
+    },
+    cast: {
+      does: "Opens Cast & Places on a film. Every shot that opens on text or on cast stills takes the sheets' pinned pictures as references: up to two of each person and two of the place.",
+      give: "A film, and a line or a picture for each character and place",
+      get: "Sheets with reference stills, turnarounds and plates, used in every shot",
+      know: "Reference pictures need the Ref2VA model. A shot that opens on the shot before or on an image keeps the descriptions in words.",
+    },
+    refs: {
+      does: "Opens Create on references: up to nine pictures of who or what must look the same, in a scene your prompt describes. Where the engine packs them, also up to three reference videos and three audio clips.",
+      give: "Reference pictures, and optionally clips or audio, plus a scene",
+      get: "A new clip with those people and things in it",
+      know: "A reference video is followed at its own speed, whatever the prompt says, so the sound has to agree with it.",
+    },
+    swap: {
+      does: "Only the person is drawn again: SAM 3.1 finds and follows them, and the rest of each frame is the clip's own. By default the picture model first draws the character into the part's first frame.",
+      give: "A clip, a head-to-toe picture of the character, and a part of 5 to 15 s",
+      get: "A new clip in the Library, beside the part with the swapped person tinted green",
+      time: "About 6 min for a 5 s part at Fast (480p), about 12 min at High (768p), on a DGX Spark with the GPU to itself",
+      know: "One continuous shot with a person in its first frame; the largest person is swapped. Not on a Mac.",
+    },
+    remake: {
+      does: "The picture model repaints the clip's first frame from your words, then Viggle Remake re-shoots the clip from that picture. Two jobs go in the queue: the painted frame, then the remake.",
+      give: "A clip and a few words on who the person becomes, or what changes",
+      get: "A new clip in the Library, with the part's own sound",
+      time: "About 4 min for a 124-frame part (5.2 s) at 480p with int8, on a DGX Spark with the GPU to itself",
+      know: "Viggle Remake makes no sound: a recast person speaks with the original voice. Not on a Mac or native Windows yet.",
+    },
+    layerlab: {
+      does: "Splits the clip into the things you name, each a layer. Nothing is drawn by a video model, so every change shows on the next frame; Render the final draws it at the clip's own size with its sound.",
+      give: "A clip, and a few words for each thing to separate, or a click on it",
+      get: "The edited clip, and if you tick it a DaVinci Resolve folder of ProRes 4444 layers",
+      time: "Find the layers: about 1¾ min for a 5 s clip with four layers; Render the final: about 8 s at 1376x768 (DGX Spark)",
+      know: "A layer takes what matches on the first frame: say exactly what you mean when something similar is already in the picture.",
+    },
+    turnaround: {
+      does: "The five views turn from where the subject faces now and are made together, so they agree. Each view is also a picture of its own, ready as a first frame or as reference pictures.",
+      give: "A picture of an upright subject, whole in the frame",
+      get: "A sheet of five views, and each view as its own picture",
+      time: "At size 512: 42 to 51 s on an M5 Ultra, 45 s on a DGX Spark with the model loaded",
+      know: "If a view comes out tilted or seen from above, change the seed. How far it turns varies: a person in a stance turned about a quarter.",
+    },
+    previs: {
+      does: "Takes a shot's movement apart: the camera move in words, a pose skeleton, depth, edges and a motion mask. Use as motion reference opens Create with one layer as Video 1 and the camera move ready.",
+      give: "A clip, 2 to 15 seconds of it, and what the new clip should keep",
+      get: "A production pack, and a new clip that keeps the moves you chose",
+      time: "A 5 s 864x480 shot with every layer: 6.6 s on a Mac Studio M5 Ultra, 13 to 18 s on a DGX Spark",
+      know: "The pose pass follows one person only. A pan and a sideways track look alike to the solve: read the sentence against the clip.",
+    },
+    "edit-picture": {
+      does: "The picture model draws the picture again as your words describe it. Up to nine further pictures can join in, and with the Multiple Angles LoRA a ring of 12 directions moves the camera.",
+      give: "A picture (an upload, a Library file or a clip's frame) and what changes",
+      get: "A new picture in the Library, usually at your picture's own size",
+      time: "An edit in words: 14 s on an M5 Ultra, 16 s on a DGX Spark (1024x1024, Turbo's 8 steps)",
+      know: "What is not mentioned is meant to stay, but small things still shift.",
+    },
+    restyle: {
+      does: "The clip's first frame is redrawn in the new look, Motion Previs reads the motion as a depth layer, and the clip is made again from both. Where Remake is installed it re-shoots from the frame instead.",
+      give: "A clip and the new look in words",
+      get: "A new clip at the clip's own size",
+      know: "There is no mask: the whole first frame is redrawn, so details elsewhere can change. A clip over 15 s is cut to its first 15.",
+    },
+    fix: {
+      does: "The first frame is redrawn from your sentence, Motion Previs reads the clip's motion, and the clip is made again, so the motion and camera are the clip's. With Remake installed it takes two steps, as Restyle.",
+      give: "A clip and one sentence: 'change the sky to a stormy sunset'",
+      get: "A new clip with that one thing changed",
+      know: "The whole first frame is redrawn, so small details elsewhere can change too, and the new clip follows the redrawn frame's look.",
+    },
+    faces: {
+      does: "The studio finds and numbers the people in the clip and lists them, the one the fix helps most first. You choose one; the camera, the motion, the sound and everything around the face stay.",
+      give: "A clip, the person to fix, and optionally a sentence about who they are",
+      get: "A new clip beside the original",
+      time: "About two minutes for a clip of five seconds on a DGX Spark",
+      know: "One person per job; a face that is already good comes back a little softer. A face under about 33 pixels high at 480 holds too little.",
+    },
+    extend: {
+      does: "A new clip opens on the clip's last frame and the two are joined into one file, with the repeated frame at the join dropped. What happens next defaults to the clip's own prompt.",
+      give: "A clip, how much longer (5 to 30 s), and what happens next",
+      get: "One joined file, renders/<job>-extended.mp4",
+      know: "Over 15 seconds the new part is a long take, a chain of clips. Extend needs only ffmpeg.",
+    },
+    remove: {
+      does: "The person is found from a few words and followed through the clip; 1. Find the person shows what goes, in green, first. The removal then runs in overlapping windows of 22 frames.",
+      give: "A clip and who to remove: 'man in a blue shirt'",
+      get: "The clip without the person, beside the clip as it was",
+      time: "663 s in all for a 5 s 864x480 clip on a DGX Spark, with the mask and the clean frame",
+      know: "Best on a short continuous shot. The sound still holds the removed person's voice: tick No sound to leave it out.",
+    },
+    train: {
+      does: "The clips and stills you pick in the Library become a captioned dataset, and a LoRA for MiniMax H3 trains on it as a job of the queue. The trained look lands under My looks.",
+      give: "At least 8 clips or stills, a name and a trigger word",
+      get: "A LoRA under My looks, with a button to try it on a clip",
+      time: "About 110 seconds a step on a DGX Spark (1000 steps by default)",
+      know: "Nothing else renders on the Spark while it trains. A cancelled or failed run resumes from its last checkpoint.",
+    },
+    "add-look": {
+      does: "Opens the form at the top of My looks. The LoRA then has a card of its own beside the hub's looks, and the card opens Create with the look on.",
+      give: "A file or a download address, a trigger word and a strength",
+      get: "A look card under My looks",
+    },
+    voice: {
+      does: "Turns text into speech on this machine; nothing is sent to Fish Audio. Speaker tags switch voices, and directions in square brackets steer the delivery. Whisper checks the words. Built with Fish Audio.",
+      give: "The words, and optionally a 10 to 30 second clip of one voice to clone",
+      get: "A take to play, download as WAV or use as a clip's voice reference",
+      time: "About 0.35 s for each second of speech on a Mac Studio M5 Ultra, about 0.7 s on a DGX Spark",
+      know: "A voice is cloned only with the speaker's consent: the take will not render until you tick that box.",
+    },
+    song: {
+      does: "Makes a whole song with sung vocals, up to five minutes, on this machine. Section tags in the lyrics shape it; empty lyrics give an instrumental. Use as soundtrack lays it under a video.",
+      give: "Lyrics with section tags, and a style caption",
+      get: "A song to download as WAV, or laid under a video in exports/",
+      time: "A 60 s song: about 38 s on a DGX Spark with YuE2 loaded. On an M5 Ultra through the app, a 33.4 s song took 35.2 s",
+      know: "Length is the longest a song may be: a YuE2 song that runs longer is cut there and faded over its last 2 seconds.",
+    },
+    foley: {
+      does: "Foley for a clip: MMAudio watches the frames and makes the sound, so steps land on the footfalls. A sound effect from words uses Stable Audio Open. Takes land in the Library's Sound effects.",
+      give: "A clip to make sound for, or words for what is heard",
+      get: "A WAV, and for foley the clip with it under or in place of its own sound",
+      know: "MMAudio's weights are CC-BY-NC 4.0: non-commercial.",
+    },
+    upscale: {
+      does: "The model's latent upscaler enlarges the clip, then one light re-draw in tiles puts detail back, guided by the clip itself. Motion, mouths and the clip's own sound stay.",
+      give: "A finished clip and a size, 1 to 4 megapixels",
+      get: "A larger clip in the Library",
+      time: "303 s to 2 megapixels for a 5 s 864x480 clip on a DGX Spark; 480 s on an M5 Ultra with the model load",
+      know: "Leave the re-draw on Light, the tested setting. None only enlarges; Stronger adds detail of its own.",
+    },
+    captions: {
+      does: "Opens Motion graphics on the captions template with your clip. A local speech-to-text model hears the words and their times, and the captions are rendered over the clip as a new MP4.",
+      give: "A clip with speech",
+      get: "A new captioned clip in the Library",
+      know: "Captions need faster-whisper or the whisper command on this machine.",
+    },
+    titles: {
+      does: "Opens Motion graphics: seven templates (a title, a lower third, kinetic type, captions, a slideshow, a music video and an explainer) made from your Library's clips, pictures, voice lines and songs.",
+      give: "Words, and clips, pictures, voice lines or songs from the Library",
+      get: "An MP4 in the Library, rendered on this machine with HyperFrames",
+    },
+    notes: {
+      does: "Opens the clip in the Editor. Press C at a moment, type what should change and mark the spot. Send notes to the agent sends them all, and the studio checks each change on the note's own frame.",
+      give: "A clip, and notes with a mark on the picture",
+      get: "New versions on the timeline, each note resolved with what changed",
+      time: "A note done by Remake: about a quarter of an hour for a 14 second clip at 480p on a DGX Spark",
+      know: "Write what is wrong, not how to fix it: a few words and a fast mark are enough.",
+    },
+    timeline: {
+      does: "A single-track timeline: order the clips, set in and out points, preview the sequence and export one file. A song from the Music tab can go under the export, at one loudness for the whole film.",
+      give: "Takes from the Library",
+      get: "One exported file",
+      know: "One video track with trims and ordering only: no transforms, text or transitions.",
+    },
+    finish: {
+      does: "Tesseract renders the timeline's final cut and mix: each clip's own sound, narration from the first shot, and a song lowered under the dialogue. A title card and captions are optional.",
+      give: "A timeline, or clips picked in the Library, and a mix: dialogue first, balanced or music forward",
+      get: "The finished MP4, an editable Tesseract project, and FCPXML and EDL for Resolve",
+      know: "On a DGX Spark the cut is finished on the Mac set in Settings, Connections, over ssh. Premiere and After Effects need Tesseract Converter.",
+    },
+    night: {
+      does: "A shift starts at a set time, when the queue has been idle for two minutes, or now, and queues its clips one after another. When all are done it makes the morning's dailies.",
+      give: "Slate shots or jobs, and when to start",
+      get: "A reel, the Circle Take dailies package, notes in Markdown, and a notification to phones that asked",
+      know: "Restyle, Extend and Fix cannot go in a shift, since their later steps follow the first. A restart loses nothing.",
+    },
+    nodes: {
+      does: "A canvas of cards joined by typed ports. Run checks the graph, puts the cards in order and queues the studio's own jobs one after another; each card shows what it made.",
+      give: "Cards for text, pictures, edits, clips, voice lines, songs, a timeline and an export",
+      get: "Each card's result, passed on to the next card",
+      know: "Nothing new runs on the GPU from here: each card is a job another tab makes too. On a phone the graph is read-only.",
+    },
+    agent: {
+      does: "Pick an agent and say what you want. It works through the Studio's tools (stills, clips with sound, voice, songs, the timeline) in a conversation that keeps its session, and asks when a choice matters.",
+      give: "What you want, in words, with pictures or files if they help",
+      get: "What it made, gathered under Delivered",
+      know: "The local agent waits for the queue: while a render holds this machine's memory, it starts when the render is done.",
+    },
+    library: {
+      does: "Lists every render, scout and export by date, each with its next steps under it. Search what is in your clips finds takes by what the local vision model saw in them.",
+      give: "Nothing: every take lands here",
+      get: "Takes to play, search, work on or delete",
+      know: "The bin moves a file to the trash and Restore last deletion brings it back. Only Empty trash erases, and it cannot be undone.",
+    },
+    suite: {
+      does: "Files from Sam Wasserman's other apps (a screenplay, a board, a previs package, a storyboard) are read into shots, cast and places. Out again: a timeline for Resolve, dailies for Circle Take.",
+      give: "A file exported by another app of the suite",
+      get: "Shots in Create or in a Slate film; a Resolve timeline or a dailies package",
+      know: "Nothing in an import runs: each file is read in the format its own app writes.",
+    },
+  },
+
+  actions: {
+    turnaround: {
+      does: "The five views turn from where the subject faces now and are made together, so they agree. Each view also has first frame and reference buttons of its own.",
+      give: "This picture: an upright subject, whole in the frame",
+      get: "A sheet of five views, and each view as its own picture",
+      time: "At size 512: 42 to 51 s on an M5 Ultra, 45 s on a DGX Spark with the model loaded",
+      know: "If a view comes out tilted or seen from above, change the seed. The Look turns less and stays closer to your picture.",
+    },
+    upscale: {
+      does: "The model's latent upscaler enlarges the clip, then one light re-draw in tiles puts detail back, guided by the clip itself. Motion, mouths and the clip's own sound stay.",
+      give: "This clip and a size, 1 to 4 megapixels",
+      get: "A larger clip in the Library",
+      time: "303 s to 2 megapixels for a 5 s 864x480 clip on a DGX Spark; 480 s on an M5 Ultra with the model load",
+      know: "Leave the re-draw on Light, the tested setting. None only enlarges; Stronger adds detail of its own.",
+    },
+    remove: {
+      does: "The person is found from a few words and followed through the clip; 1. Find the person shows what goes, in green, first. The removal then runs in overlapping windows of 22 frames.",
+      give: "This clip and who to remove: 'woman in a red coat'",
+      get: "The clip without the person, beside the clip as it was",
+      time: "663 s in all for a 5 s 864x480 clip on a DGX Spark, with the mask and the clean frame",
+      know: "Name what they hold under What they hold, or it stays in the air. The sound keeps their voice unless No sound is ticked.",
+    },
+    restyle: {
+      does: "The first frame is redrawn in the new look, Motion Previs reads the motion as a depth layer, and the clip is made again from both. Where Remake is installed it re-shoots from the frame instead.",
+      give: "This clip and the new look in words",
+      get: "A new clip at the clip's own size",
+      know: "There is no mask: the whole first frame is redrawn, so details elsewhere can change. A clip over 15 s is cut to its first 15.",
+    },
+    extend: {
+      does: "A new clip opens on this clip's last frame and the two are joined into one file, with the repeated frame at the join dropped. What happens next defaults to the clip's own prompt.",
+      give: "This clip, how much longer (5 to 30 s), and what happens next",
+      get: "One joined file, renders/<job>-extended.mp4",
+      know: "Over 15 seconds the new part is a long take, a chain of clips. Extend needs only ffmpeg.",
+    },
+    fix: {
+      does: "The first frame is redrawn from your sentence, Motion Previs reads the clip's motion, and the clip is made again, so its motion and camera stay. With Remake installed it takes two steps, as Restyle.",
+      give: "This clip and one sentence: 'change the sky to a stormy sunset'",
+      get: "A new clip with that one thing changed",
+      know: "The whole first frame is redrawn, so small details elsewhere can change too, and the new clip follows the redrawn frame's look.",
+    },
+    swap: {
+      does: "Only the person is drawn again: SAM 3.1 finds and follows them, and the rest of each frame is the clip's own. The performance and the clip's sound carry over.",
+      give: "This clip, a head-to-toe picture of the character, and a part of 5 to 15 s",
+      get: "A new clip in the Library, beside the part with the swapped person tinted green",
+      time: "About 6 min for a 5 s part at Fast (480p), about 12 min at High (768p), on a DGX Spark with the GPU to itself",
+      know: "One continuous shot with a person in its first frame; the largest person is swapped. Not on a Mac.",
+    },
+    remake: {
+      does: "The picture model repaints the clip's first frame from your words, then Viggle Remake re-shoots the clip from it. More control takes a part, painted pictures and a prompt of your own.",
+      give: "This clip and a few words on who the person becomes, or what changes",
+      get: "A new clip in the Library, with the part's own sound",
+      time: "About 4 min for a 124-frame part (5.2 s) at 480p with int8, on a DGX Spark with the GPU to itself",
+      know: "Name every wave, turn and line in what happens: the model does what the prompt names and leaves out what it does not.",
+    },
+    layerlab: {
+      does: "Splits the clip into the things you name, each a layer, to move, resize, recolour, hide or write on. Nothing is drawn by a video model, so every change shows on the next frame.",
+      give: "This clip, and a few words for each thing to separate, or a click on it",
+      get: "The edited clip, and if you tick it a DaVinci Resolve folder of ProRes 4444 layers",
+      time: "Find the layers: about 1¾ min for a 5 s clip with four layers; Render the final: about 8 s at 1376x768 (DGX Spark)",
+      know: "A layer takes what matches on the first frame: say exactly what you mean when something similar is already in the picture.",
+    },
+    faces: {
+      does: "The studio finds and numbers the people in the clip, the one the fix helps most first. You choose one; the camera, the motion, the sound and everything around the face stay.",
+      give: "This clip, the person to fix, and optionally a sentence about who they are",
+      get: "A new clip beside the original",
+      time: "About two minutes for a clip of five seconds on a DGX Spark",
+      know: "One person per job; a face that is already good comes back a little softer. Write only the person, never the scene.",
+    },
+    captions: {
+      does: "Opens Motion graphics on the captions template with this clip. A local speech-to-text model hears the words and their times, and the captions are rendered over the clip as a new MP4.",
+      give: "This clip, with speech in it",
+      get: "A new captioned clip in the Library",
+      know: "Captions need faster-whisper or the whisper command on this machine.",
+    },
+    "lower-third": {
+      does: "Opens Motion graphics on the lower third template with this clip: a name and a role over it, from the moment and for the seconds you set, on the left or the right.",
+      give: "This clip, a name and a role",
+      get: "A new clip with the title over it, in the Library",
+    },
+    edit: {
+      does: "Opens Edit a picture with this picture. The picture model draws it again as your words describe it; up to nine further pictures can join in.",
+      give: "This picture and what changes",
+      get: "A new picture in the Library",
+      time: "An edit in words: 14 s on an M5 Ultra, 16 s on a DGX Spark (1024x1024, Turbo's 8 steps)",
+      know: "What is not mentioned is meant to stay, but small things still shift.",
+    },
+    "new angle": {
+      does: "Opens Edit a picture on the camera ring: 12 directions 30 degrees apart, 4 heights, and a close-up of each. Each angle is one picture from one load of the model, up to 12 a job.",
+      give: "This picture and the angles you pick",
+      get: "One picture for each angle",
+      time: "Five views around in one job: 55 s on an M5 Ultra, 86 s on a DGX Spark (1024x1024)",
+      know: "Left side and right side both came out facing the same way in testing. Check a set before you build on it.",
+    },
+    continue: {
+      does: "Takes this clip's last frame and opens Create with it as the first frame of a new clip, with an empty prompt. The two clips stay separate.",
+      give: "This clip and what happens next",
+      get: "A new clip that starts where this one ends",
+      know: "The new clip sees only that one frame, so faces, clothes and light can wander, and sound does not carry across the join.",
+    },
+    use: {
+      does: "Opens Create with this picture as the first frame of a new clip with sound. The model reads the picture as a keyframe, so the clip almost always opens on it.",
+      give: "This picture and what happens",
+      get: "A clip that opens on the picture",
+    },
+    "last frame": {
+      does: "Opens Create with this picture as the end of a new clip with sound, so the clip is made to arrive at it.",
+      give: "This picture and what happens before it",
+      get: "A clip that ends on the picture",
+      know: "A front and a back view of one subject are a first and a last frame for a turn.",
+    },
+    "+ timeline": {
+      does: "Puts this clip at the end of the Editor's timeline, where you order it, trim it and export the film.",
+      give: "This clip",
+      get: "The clip on the timeline",
+    },
+    Notes: {
+      does: "Opens this clip in the Editor to leave notes. Press C at a moment, type what should change and mark the spot; Send notes to the agent sends them all.",
+      give: "This clip, and notes with a mark on the picture",
+      get: "New versions on the timeline, each note resolved with what changed",
+      time: "A note done by Remake: about a quarter of an hour for a 14 second clip at 480p on a DGX Spark",
+      know: "Write what is wrong, not how to fix it: a few words and a fast mark are enough.",
+    },
+    "Describe now": {
+      does: "The local vision model looks at this file now (a clip by three frames of it) and writes one sentence and a few tags, so Search what is in your clips can find it.",
+      give: "This clip or picture",
+      get: "A description under the tile, also shown on hover",
+      know: "If a render is using the memory the model is busy: try again when the render is done.",
+    },
+  },
+
+  rooms: {
+    apps: {
+      does: "Every tool and every look of the Studio as a card, in ten kinds. A card opens the Studio's own form with its model, LoRA or start already chosen; a look installs on its own card.",
+      know: "What this machine cannot run says why on its card. Every app is also in ⌘K.",
+    },
+    video: {
+      does: "Make clips with sound from text, a still, a scout or references, up to 15 seconds each, and long takes up to 30 minutes as chains. Step 1 of Create holds every choice.",
+      know: "Same seed and settings give the same clip.",
+    },
+    image: {
+      does: "Make stills with Qwen 2.1 or FLUX3-K, scout first frames to pick from, and edit a picture by saying what changes.",
+    },
+    sound: {
+      does: "Speech in cast voices with Fish Audio Drama 3 in Voice, whole songs with sung vocals in Music, and foley or sound effects. Everything is made on this machine.",
+      know: "A voice take or a song never runs beside a video render: the queue unloads one before the other starts.",
+    },
+    story: {
+      does: "Plan a film on the Production board of segments, or in Wasserman Slate AI Studio with its First AD, Bible, Studios and shots. Every shot renders through the same queue.",
+    },
+    cast: {
+      does: "Give each character and location of a film a sheet: pin reference stills, make a turnaround or a plate, and add a LoRA that goes on every shot with them.",
+      know: "Reference pictures need the Ref2VA model; without it shots render from text.",
+    },
+    director: {
+      does: "Give a logline and a few numbers, and the film's brain writes, casts and renders every shot; the QA gate checks each take, and the takes that pass are cut.",
+      know: "Stop takes the waiting jobs out; Direct it again carries on and keeps what is done. A restart of the app picks a run up where it was.",
+    },
+    previs: {
+      does: "Analyse a shot in Motion Previs into a camera move in words, a pose skeleton, depth and edges, then send one layer to Create as a motion reference.",
+      know: "The pose pass follows one person only.",
+    },
+    edit: {
+      does: "Cut takes on the Timeline, make titles and captions in Motion graphics, and render the final cut and mix in Finish, with the same cut for Resolve, Premiere or After Effects.",
+    },
+    night: {
+      does: "Plan a batch of clips to render overnight, starting at a time, when the queue is idle, or now. In the morning: a reel, a Circle Take package and notes.",
+    },
+    agent: {
+      does: "Pick an agent, say what you want, and it makes it with the Studio's tools in a conversation that keeps its session. Notes sent from the Editor arrive here too.",
+    },
+    library: {
+      does: "Every render, scout and export, by date. Play takes, search them by what is in them, work on a file from the buttons under it, and delete or restore.",
+      know: "Only Empty trash erases files, and it cannot be undone; everything else moves them to the trash.",
+    },
+    suite: {
+      does: "Bring in what the other apps of Wasserman's Filmmaker Suite made, as shots, and send work out again: a timeline for Resolve, dailies for Circle Take.",
+    },
+    nodes: {
+      does: "Wire cards from words to pictures to clips, with voice lines, songs, a timeline and an export, then Run queues the studio's own jobs in order.",
+    },
+    machine: {
+      does: "Live readings of this machine (GPU, memory against the guard's floor, temperature, power) and where the disk went, with the Models, Sparks, Brains and Updates tabs.",
+      know: "Checks run only when you press their button.",
+    },
+    learn: {
+      does: "Short lessons, one step on screen at a time, with an example and a tip where they help. Show me in the app opens the tab a step is about and outlines the control.",
+      know: "Finished lessons are remembered in this browser.",
+    },
+    settings: {
+      does: "How the Studio looks, which rooms the sidebar shows, the defaults a new take starts from, the brains and tools it connects to, and the access key that signs a phone in.",
+    },
+  },
+};
+if (typeof module !== "undefined") module.exports = { PEEK_DATA };

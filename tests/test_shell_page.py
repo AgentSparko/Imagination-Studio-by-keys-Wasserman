@@ -857,7 +857,7 @@ def test_the_palette_finds_actions_and_runs_them():
       out.lessons = acts.find(a => a.label.startsWith("Learn")).hint; acts.find(a => a.label === "Check for updates").run(); out.updates = tab;""")
     for label in ("New clip with sound", "Ask your agent", "Wasserman's Filmmaker Suite", "Brains & tools", "Telemetry", "Check for updates", "Looks", "Apps & Looks", "Motion Previs"):
         assert label in out["labels"], label
-    assert out["lessons"] == "23 lessons"
+    assert out["lessons"] == "50 lessons"
     assert out["agent"] == "Agent" and out["still"] == ["Create", "image"]
     assert "Ask your agent" in out["blender"] and "Brains & tools" in out["blender"]
     assert out["updates"] == "Updates"
