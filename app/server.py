@@ -1618,6 +1618,8 @@ def bolt_need(job: dict, resident_gb: float) -> tuple[bool, str] | None:
         left, floor = have - peak, one.guard_gb
         return left >= floor, (f"{have:.0f} GB available with Bolt resident, the job's measured peak about {peak:.0f} GB, "
                                f"{left:.0f} GB left against a floor of {floor:g}")
+    if kind in faces.KINDS:
+        return False, "a face fix's memory is measured with the machine to itself"
     if kind in remake.KINDS:
         # Remake's peaks are measured with the machine to itself, and they are ComfyUI's alone: with Bolt loading beside a
         # 480p part the GPU ran out of memory and the render died, though the figures said it fitted. Bolt waits.
@@ -1690,6 +1692,8 @@ def job_fit(job: dict, room: int | None = None) -> dict | None:
         elif kind in remake.KINDS:
             said = memory_guard.remake_check(int(params.get("size") or remake.SIZE), int(params.get("frames") or 124),
                                              "bf16" if params.get("loras") else params.get("weights") or "int8", available_mb=room)
+        elif kind in faces.KINDS:
+            said = memory_guard.faces_check(faces_frames(params), faces_build.weights(bool(params.get("picture"))), available_mb=room)
         elif kind in layerlab.KINDS:
             sized = layerlab_measured(params)  # find and track render nothing: no check of a render's memory
             if sized is None:
@@ -1720,7 +1724,7 @@ def governed_start(kind: str) -> bool:
     """Whether this job starts the studio's ComfyUI under a workload governor (SPARK_GOVERNOR): a job that starts the H3
     renderer while it is not running. A running renderer holds its reservation already; Bolt may stay beside it."""
 
-    if not os.environ.get("SPARK_GOVERNOR") or kind not in GOVERNED_KINDS + swap.KINDS + remake.KINDS + layerlab.KINDS + layers.KINDS:
+    if not os.environ.get("SPARK_GOVERNOR") or kind not in GOVERNED_KINDS + swap.KINDS + remake.KINDS + faces.KINDS + layerlab.KINDS + layers.KINDS:
         return False
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{os.environ.get('SPARK_COMFY_PORT', '8191')}/system_stats", timeout=1):
@@ -1902,6 +1906,8 @@ def build(kind: str, params: dict, job_id: str, room: bool = True) -> tuple[list
         return swap_build(kind, params, job_id)
     if kind in remake.KINDS:  # Remake, a Library action on a clip (remake.py: spark/spark_remake.py)
         return remake_build(kind, params, job_id)
+    if kind in faces.KINDS:  # Fix far faces, a Library action on a clip (faces.py: spark/spark_faces.py)
+        return faces_build(kind, params, job_id)
     if kind in layerlab.KINDS:  # Layer Lab, a Library action on a clip (layerlab.py: spark/spark_layerlab.py)
         return layerlab_build(kind, params, job_id)
     if kind in layers.KINDS:  # Layers, a Library action on a clip (layers.py: spark/spark_layers.py)
@@ -2655,6 +2661,8 @@ def local_ram_need(job: dict) -> int | None:
     elif kind in remake.KINDS:
         room = memory_guard.remake_check(int(params.get("size") or remake.SIZE), int(params.get("frames") or 124),
                                          "bf16" if params.get("loras") else params.get("weights") or "int8")
+    elif kind in faces.KINDS:
+        room = memory_guard.faces_check(faces_frames(params), faces_build.weights(bool(params.get("picture"))))
     elif kind in layerlab.KINDS:
         sized = layerlab_measured(params)
         if sized is None:
@@ -2886,6 +2894,8 @@ def perform_job(job: dict, worker: dict | None = None) -> None:
                 swap.tidy(HOME, job["id"])
             if job["kind"] in remake.KINDS:  # nor a remake's cut part
                 shutil.rmtree(HOME / "renders" / f".remake-{job['id']}", ignore_errors=True)
+            if job["kind"] in faces.KINDS:  # nor a face fix's
+                shutil.rmtree(HOME / "renders" / f".faces-{job['id']}", ignore_errors=True)
             if job["kind"] == "edit" and job["status"] == "done" and isinstance(job["params"].get("remake"), dict):
                 remake_build.follow(job)  # Remake in one press: the painted frame is done, the remake follows (remake.py)
             if job["kind"] in layerlab.KINDS and job["status"] != "done":  # nor a Layer Lab step's half-made find, layer or edit
@@ -3303,7 +3313,7 @@ def queue_job(body: dict) -> dict:
     if body.get("title") is not None and not isinstance(body.get("title"), str):
         raise HTTPException(400, "title is text")
     params = dict(body.get("params") or {})
-    if kind not in ("scout", "video", "studio", "export", "long", "edit") + actions.KINDS + swap.KINDS + remake.KINDS + layerlab.KINDS + layers.KINDS + sound.KINDS + finish.KINDS + graphics.KINDS:
+    if kind not in ("scout", "video", "studio", "export", "long", "edit") + actions.KINDS + swap.KINDS + remake.KINDS + faces.KINDS + layerlab.KINDS + layers.KINDS + sound.KINDS + finish.KINDS + graphics.KINDS:
         raise HTTPException(400, "unknown job kind")
     if WINCUDA and windows_cuda.unsupported(kind):  # refused when queued, with the reason: never sent to WSL or bash
         raise HTTPException(501, windows_cuda.unsupported(kind))
@@ -3318,7 +3328,7 @@ def queue_job(body: dict) -> dict:
             raise HTTPException(400, f"a long video is over {LONGEST} seconds and at most {max(LONG) // 60} minutes")
         pieces = plan(total, int(params.get("segment_seconds", LONGEST)))
         build("video", {**params, "seconds": pieces[0], "output": None}, "check")
-    if kind not in ("export", "edit", "foley") + actions.KINDS + swap.KINDS + remake.KINDS + layerlab.KINDS + layers.KINDS + finish.KINDS + graphics.KINDS and not (params.get("prompt") or "").strip():
+    if kind not in ("export", "edit", "foley") + actions.KINDS + swap.KINDS + remake.KINDS + faces.KINDS + layerlab.KINDS + layers.KINDS + finish.KINDS + graphics.KINDS and not (params.get("prompt") or "").strip():
         raise HTTPException(400, "a prompt is needed")
     if kind != "video" and params.get("references"):
         raise HTTPException(400, "reference pictures are for single clips")
@@ -3372,14 +3382,16 @@ def queue_job(body: dict) -> dict:
         body = {**body, "title": swap_title(params)}
     if kind in remake.KINDS and not body.get("title"):
         body = {**body, "title": remake_title(params)}
+    if kind in faces.KINDS and not body.get("title"):
+        body = {**body, "title": faces_title(params)}
     if kind in layerlab.KINDS and not body.get("title"):
         body = {**body, "title": layerlab_title(params)}
     if kind in layers.KINDS and not body.get("title"):
         body = {**body, "title": layers_title(kind, params)}
     job = {"id": job_id, "kind": kind, "status": "queued", "title": body.get("title") or (action_title(kind, params) if kind in actions.KINDS else sound_title(kind, params) if kind in sound.KINDS else kind), "params": params,
-           "source": action_source(kind, params) if kind in actions.KINDS else swap_source(params) if kind in swap.KINDS else remake_source(params) if kind in remake.KINDS else layerlab_source(params) if kind in layerlab.KINDS else layers_source(kind, params) if kind in layers.KINDS else sound_source(kind, params) if kind in sound.KINDS else None,
+           "source": action_source(kind, params) if kind in actions.KINDS else swap_source(params) if kind in swap.KINDS else remake_source(params) if kind in remake.KINDS else faces_source(params) if kind in faces.KINDS else layerlab_source(params) if kind in layerlab.KINDS else layers_source(kind, params) if kind in layers.KINDS else sound_source(kind, params) if kind in sound.KINDS else None,
            "outputs": [], "progress": None, "error": None, "log": "", "created": time.time(), "started": None,
-           "finished": None, "estimate": swap_estimate(params) if kind in swap.KINDS else remake_estimate(params) if kind in remake.KINDS else layerlab_estimate(params) if kind in layerlab.KINDS else layers_estimate(kind, params) if kind in layers.KINDS else clip_estimate(kind, params, referenced, ref_media)}
+           "finished": None, "estimate": swap_estimate(params) if kind in swap.KINDS else remake_estimate(params) if kind in remake.KINDS else faces_estimate(params) if kind in faces.KINDS else layerlab_estimate(params) if kind in layerlab.KINDS else layers_estimate(kind, params) if kind in layers.KINDS else clip_estimate(kind, params, referenced, ref_media)}
     if placement is not None:
         job["placement"] = placement
     if isinstance(body.get("sender"), str) and body["sender"].strip():
@@ -4349,6 +4361,21 @@ remake_router, remake_build, remake_title, remake_source, remake_estimate = rema
                                                                                           held_room, lora_resolve, lora_lead,
                                                                                           queue=lambda body: queue_job(body), frame=lambda body: take_frame(body))
 app.include_router(remake_router)
+import faces  # noqa: E402  (Fix far faces: one person's small, smeared face drawn again and pasted back, a Library action, beside this file)
+faces_router, faces_build, faces_title, faces_source, faces_estimate = faces.attach(HOME, PACK, SPARK, inside, relative, media_seconds, held_room,
+                                                                                look=lambda picture, ask: review_look(picture, ask))
+
+
+def faces_frames(params: dict) -> int:
+    """How many frames a face fix's clip has (the faces of the clip are kept from the look the panel took), or 124."""
+
+    try:
+        return int(faces_build.scan(inside(str(params.get("video") or "")))["found"]["frames"])
+    except (HTTPException, OSError, KeyError, TypeError, ValueError):
+        return 124
+
+
+app.include_router(faces_router)
 import layerlab  # noqa: E402  (Layer Lab: find a thing in a finished shot, make it a layer, delete or move it, a Library action, beside this file)
 layerlab_router, layerlab_build, layerlab_title, layerlab_source, layerlab_estimate, layerlab_measured, layerlab_tidy = layerlab.attach(HOME, PACK, SPARK, inside, relative, held_room)
 app.include_router(layerlab_router)

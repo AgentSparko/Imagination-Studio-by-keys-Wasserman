@@ -171,6 +171,20 @@ TOOLS = [
                                  "happens": {"type": "string", "description": "optional: what happens in the part, with times, every gesture and line named"},
                                  "size": {"type": "integer", "enum": [480, 736, 768], "description": "the short side: 480 (default, fastest, fits any length), 736, or 768 (the studio's Sharp); a long part at 736 or 768 can be more than the machine's memory, and the call then says what fits"},
                                  "seed": {"type": "integer"}}, ("video", "mode", "change"))},
+    {"name": "fix_faces", "description": "Fix far faces: one person's face, far from the camera and soft, smeared or changing from frame "
+                                         "to frame, drawn again and pasted back into a Library clip of up to 345 frames. The camera, the "
+                                         "motion, everything around the face and the clip's own sound stay; where the person comes close "
+                                         "the clip is left as it is. For a small face only: a close-up that is wrong wants fix_clip or "
+                                         "remake_clip. With no person given it fixes the one the studio finds needs it most, and the call "
+                                         "says why when no one does. One job: its first output is the fixed clip, a new file.",
+     "inputSchema": text_schema({"video": {"type": "string", "description": "Library path of the clip"},
+                                 "person": {"type": "integer", "minimum": 1, "description": "optional: which person, counted from the one the fix helps most (1, the default)"},
+                                 "at": {"type": "object", "description": "optional, instead of person: a point on their face, in the clip's own pixels, at one frame",
+                                        "properties": {"frame": {"type": "integer"}, "x": {"type": "number"}, "y": {"type": "number"}}, "required": ["frame", "x", "y"]},
+                                 "words": {"type": "string", "description": "optional: who is in the face, as a close view (A close view of a man in his forties with short dark hair and a moustache, in a grey suit). Only the person, never the scene"},
+                                 "picture": {"type": "string", "description": "optional: Library path of a picture of who they are (the character picture the clip was made from)"},
+                                 "strength": {"type": "string", "enum": ["light", "normal", "strong"], "description": "how much is drawn again: light for a soft face, normal (default) for a smeared one, strong for a melted one"},
+                                 "seed": {"type": "integer"}}, ("video",))},
     {"name": "swap_character", "description": "Character Swap: replace the person in a 5 to 15 s part of a Library clip (one "
                                               "continuous shot, the person in view in its first frame) with the character in a "
                                               "Library picture. The scene, the performance and the clip's own sound stay; with "
@@ -699,6 +713,11 @@ def run(name: str, args: dict):
         if args.get("seconds") not in (None, ""):
             body["frames"] = max(90, min(345, 17 * round((float(args["seconds"]) * 24 - 5) / 17) + 5))
         return job_summary(call("POST", "/api/remake/quick", body))
+    if name == "fix_faces":  # Fix far faces (app/faces.py): one job of kind faces
+        params = {"video": args.get("video"), **{k: args[k] for k in ("words", "picture", "strength", "seed") if args.get(k) not in (None, "")}}
+        if args.get("at") or args.get("person"):
+            params["person"] = args.get("at") or args["person"]
+        return job_summary(call("POST", "/api/jobs", {"kind": "faces", **({"title": args["title"]} if args.get("title") else {}), "params": params}))
     if name == "swap_character":  # Character Swap (app/swap.py): one job of kind swap
         params = {"video": args.get("clip"), "image": args.get("picture"),
                   **{k: args[k] for k in ("start", "seconds", "quality", "direction", "anchor", "seed") if args.get(k) not in (None, "")}}

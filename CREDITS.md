@@ -124,6 +124,12 @@ repository at a pinned commit when the Studio is installed; none of their code i
   ComfyUI node pack (Apache-2.0), installed from Viggle's repository at a pinned revision. The graph and its settings
   (six passes, the manual sigmas, the keyframe hold) are Viggle's own workflows'; the studio's code runs them and adds
   the Sharp size. **MiniMax H3**'s fl2va transformer for bf16.
+- **Fix far faces:** the crop of a face, the start from the clip's own frames and the paste back are
+  [ComfyUI-H3-FaceRefine](https://github.com/Carasibana/ComfyUI-H3-FaceRefine) by **Carasibana** (MIT), installed from
+  its repository at a pinned commit. The fade by face size (whole on a small face, none on a close one) follows
+  **PixelAI Labs**' H3 Face Fix (MIT); the studio's node for it is its own code. Faces are found and followed with
+  **OpenCV**'s YuNet detector (MIT, from the OpenCV Zoo). It draws with **MiniMax H3** Ref2VA and **LightX2V**'s Turbo
+  adapter, or **FastVideo**'s FastH3.
 - **Layer Lab:** the way of working and its engine are [Layer Lab](https://github.com/joshdaws/layer-lab) by **Josh Daws**
   (MIT). It tracks with SAM 3.1 (Meta) and renders with Viggle Remake on MiniMax H3.
 - **Layers:** **SAM 3.1** from Meta finds and follows each layer (SAM License) and **Depth Anything 3** by **ByteDance

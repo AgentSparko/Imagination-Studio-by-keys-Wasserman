@@ -103,3 +103,14 @@ style of the key art above. Invented content only.
 - art/app-extend.webp: a film strip unspooling off a reel along an editing bench at night
 - art/app-remake.webp: two 35mm frames of the same pier shot on an editing desk under an amber lamp, a man in one and the same pose recast as a woman in the other (made 2026-11-05 with the studio's own Image Engine, Qwen-Image-2.1 Turbo; invented people)
 - art/app-layerlab.webp: a film still on an editing desk under an amber lamp, a red mug cut out of the print as a separate paper layer and slid aside (made 2026-11-09 with the studio's own Image Engine, Qwen-Image-2.1 Turbo)
+- art/app-faces.webp: a darkroom under an amber safelight, an enlarger throwing a woman's face large and sharp onto its easel, and beside it a small print of a town square with the same woman tiny and far off (made 2026-12-13 with the studio's own Image Engine, Qwen-Image-2.1 Turbo; an invented person)
+- art/app-notes.webp: a film still of a waiter's tray on an editing desk under an amber lamp, the glass on it circled in red grease pencil with an arrow, the pencil and three blank paper tabs beside it (made 2026-12-13 with the studio's own Image Engine, Qwen-Image-2.1 Turbo)
+- art/app-swap-lora.webp: a dressing room at night, a green coat and scarf on a tailor's mannequin beside a mirror ringed with bulbs, a portrait photograph and a blank clapperboard on the table (made 2026-12-13 with the studio's own Image Engine, Qwen-Image-2.1 Turbo; an invented person)
+
+## Look banners
+
+Made on 2026-12-13 with the studio's own Image Engine (Qwen-Image-2.1 Turbo), in the style of the Apps key art. Invented
+content only; decorative card art, not output samples of the LoRAs.
+
+- art/looks/style-transfer.webp: a red and black linocut print of a lighthouse pinned to a board under a desk lamp, and a monitor showing a fishing harbour in the same linocut look, an ink roller on the desk
+- art/looks/h3-image-character-swap.webp: two prints side by side on a desk under an amber lamp, a silver-haired woman in a long red cloak in a studio portrait and the same woman at a diner counter at night (an invented person)

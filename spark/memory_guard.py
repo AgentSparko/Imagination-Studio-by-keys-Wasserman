@@ -1031,6 +1031,42 @@ def remake_check(size: int, frames: int, weights: str = "int8", available_mb: in
         out["reason"] += held_note()
     return out
 
+# ---------- Fix far faces (app/faces.py, spark/spark_faces.py) ----------
+# One person's face cropped large (a square canvas of up to 768), encoded, drawn again by MiniMax H3 in a few passes
+# and pasted back: ComfyUI holds the bf16 transformer with its few-pass adapter, the text encoder and the video and
+# audio decoders, and the clip's frames twice (as loaded, and with the face pasted in). The canvas is small beside a
+# clip's own frame, so the weights are most of the need; a longer clip holds more frames (FACES_FRAMES_MB a frame
+# over 124). FACES_ESTIMATE is the peak of a clip of 124 frames at 864x480 from a stopped ComfyUI, measured on a DGX
+# Spark on 2026-12-13 as the least memory available during the job against the idle machine's: Ref2VA bf16 with its
+# adapter 73 GB, FastH3 int8 76 GB (ComfyUI stages the int8 file at the size of the bf16 one, so it saves nothing here).
+FACES_ESTIMATE = {"bf16": 74_000, "int8": 76_000}
+FACES_FRAMES_MB = 60
+
+
+@_relaxable
+def faces_check(frames: int, weights: str = "bf16", available_mb: int | None = None, total_mb: int | None = None) -> dict:
+    """Whether Fix far faces over ``frames`` frames fits this machine at its measured peak."""
+
+    if total_mb is None:
+        total_mb = meminfo().get("MemTotal", 0)
+    if not total_mb:
+        return {"fits": True, "reason": "", "route": None}
+    measured_here = available_mb is None
+    available_mb, floor, _ = _pool(available_mb, total_mb, False)
+    need = FACES_ESTIMATE.get(weights, FACES_ESTIMATE["bf16"]) + max(0, frames - 124) * FACES_FRAMES_MB
+    left = available_mb - need - ERROR_MB
+    out = {"fits": left >= floor, "reason": "", "need_mb": need, "error_mb": ERROR_MB, "left_mb": left, "floor_mb": floor,
+           "available_mb": available_mb, "route": f"faces-{weights}", "rows": None, "nearest": None}
+    if out["fits"]:
+        return out
+    out["reason"] = (f"Fix far faces over {frames} frames needs about {need / 1000:.0f} GB at its peak (give or take "
+                     f"{ERROR_MB / 1000:g}); this machine has {available_mb / 1000:.0f} GB for it and keeps "
+                     f"{floor / 1000:.0f} GB free as its floor, so it is refused.")
+    if measured_here:
+        out["reason"] += held_note()
+    return out
+
+
 # ---------- layer 2: the floor under a running server ----------
 
 def verdict(samples: list[tuple[float, int]], floor: int, stalled: float = 0.0) -> str:

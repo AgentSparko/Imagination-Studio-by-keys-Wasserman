@@ -221,6 +221,41 @@ checked against its SHA-256, and `spark/studio_remake` loads Viggle's node from 
 - Viggle's model card asks that the model be used only on footage the user has the rights to change and on people who
   have agreed, and that what is made be labelled as AI-generated; the panel says so.
 
+# Third-party notices: Fix far faces
+
+"Fix far faces" (`app/faces.py`, `app/static/faces.js`, `spark/spark_faces.py`, `spark/faces_core.py`,
+`spark/studio_faces/`, `spark/setup-faces.sh`) draws one person's small face in a clip again with MiniMax H3 and pastes
+it back. Nothing of anyone below is copied into this repository: `spark/setup-faces.sh` clones the node pack from its
+author's repository at a pinned commit and downloads the detector, checked against its SHA-256.
+
+## ComfyUI-H3-FaceRefine, by Carasibana
+
+- <https://github.com/Carasibana/ComfyUI-H3-FaceRefine>, commit `d8521d14fe0d721d80cd9417fff5a559cbc21aba`. MIT
+  License, Copyright © 2026 Carasibana. Cloned into ComfyUI's `custom_nodes` with its `LICENSE`.
+- The studio uses four of its nodes (the face crop, the start from the clip's frames, the per-frame strength and the
+  paste back) through ComfyUI's HTTP API. The graph (`spark/spark_faces.py`) is the studio's own.
+- Its optional Python requirements are not installed: a face detector and a face identity model of other licences,
+  and a cut detector. The studio finds the person itself and hands the pack their boxes, so it loads none of them.
+
+## H3 Face Fix, by PixelAI Labs
+
+- The rule that a small face is fixed whole and a close one not at all, with a fade between, is PixelAI Labs' (their
+  H3 Face Size Fade node, MIT). `spark/studio_faces` is the studio's own code for that rule; none of theirs is copied
+  or installed.
+
+## YuNet face detection, from the OpenCV Zoo
+
+- <https://github.com/opencv/opencv_zoo>, `models/face_detection_yunet/face_detection_yunet_2023mar.onnx` at commit
+  `48b10fa505aeb51fbd127fc60a5c660040e823b7`, SHA-256
+  `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4`. MIT License, Copyright © 2020 Shiqi Yu. Run
+  with OpenCV (Apache-2.0), which the studio already installs.
+
+## MiniMax H3
+
+- The redraw runs on weights the studio already has: MiniMax H3 Ref2VA with LightX2V's Turbo adapter, or FastH3
+  (see the notices of the Video tab). MiniMax H3 Community License: not licensed for use in the European Union, the
+  United Kingdom, South Korea or the United States. What is made should be labelled as AI-generated.
+
 # Third-party notices: Layers
 
 "Layers" (`app/layers.py`, `app/static/layers.js`, `spark/spark_layers.py`, `spark/layers_core.py`,

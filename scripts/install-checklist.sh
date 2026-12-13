@@ -172,7 +172,8 @@ checklist_rows_cuda() {
     "yue2|opt|0|0|13700|--yue2|||YuE2 songs|YuE2 for the Music tab (creators may sell songs; companies need a licence)" \
     "swap|opt|0|0|23100|--swap|||Character Swap|A picture's character in place of a person in a clip (Ref2VA int8 with it; H3 licence: not EU, UK, KR, US)" \
     "remake|opt|0|0|55000|--remake|||Remake|Viggle Remake: recast people or change things in a clip (int8 and bf16; H3 licence: not EU, UK, KR, US)" \
-    "layers|opt|0|0|3200|--layers|||Layers|Split a clip into layers by words: recolour, hide, write on them, depth fog and defocus, Resolve export"
+    "layers|opt|0|0|3200|--layers|||Layers|Split a clip into layers by words: recolour, hide, write on them, depth fog and defocus, Resolve export" \
+    "faces|opt|0|0|41|--faces|||Fix far faces|A person's small, smeared face drawn again and pasted back (no weights of its own; H3 licence: not EU, UK, KR, US)"
 }
 
 # a size in MB as people read it: 150 MB, 2.3 GB, 41 GB

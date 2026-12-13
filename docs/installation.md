@@ -59,6 +59,7 @@ FastH3 video with sound (125 GB), motion graphics, Finish and phone notification
 | `--ref2va` | Reference pictures to video (39 GB more) |
 | `--swap` | The Library's Character Swap: MiniMax H3 Ref2VA in int8, two LoRAs and SAM 3.1 (23 GB more; 2.1 GB where the int8 Ref2VA is already there). DGX Spark and CUDA only |
 | `--remake` | The Library's Remake (Viggle Remake): its node pack, the merged int8 swap and edit models and their bf16 LoRAs, and MiniMax H3's fp16 video decoder (about 55 GB more with the video decoder; 50 GB where `--train` already has it). bf16 also needs `--h3-base`. DGX Spark and CUDA only |
+| `--faces` | The Library's Fix far faces: the ComfyUI-H3-FaceRefine node pack and OpenCV's YuNet face detector (41 MB more; it draws with the video model already installed). DGX Spark and CUDA only |
 | `--layers` | Layer Lab: SAM 3.1 and Depth Anything 3 Mono-Large (3 GB more). DGX Spark and CUDA only |
 | `--h3-base` | MiniMax H3's own transformer, for keyframe LoRAs and the Library actions (40 GB more) |
 | `--image-edit` | Qwen-Image-2.1's 40-step model (14 GB more) |

@@ -39,6 +39,9 @@ const apLayersReady = () => { if (typeof LAYERS === "undefined") return "Layers 
 const apRemakeReady = () => { if (typeof REMAKE === "undefined") return "Remake is not in this build";
   if (!REMAKE.state) { REMAKE.state = { ready: false, why: "" }; remakeLoad().then(() => { if (tab === "Apps") render(); }); return ""; }
   return REMAKE.state.ready || !REMAKE.state.why ? "" : REMAKE.state.why; };
+const apFacesReady = () => { if (typeof FACES === "undefined") return "Fix far faces is not in this build";
+  if (!FACES.state) { FACES.state = { ready: false, why: "" }; facesLoad().then(() => { if (tab === "Apps") render(); }); return ""; }
+  return FACES.state.ready || !FACES.state.why ? "" : FACES.state.why; };
 const apLayerLabReady = () => { if (typeof LL === "undefined") return "Layer Lab is not in this build";
   if (!LL.state) { LL.state = { ready: false, why: "" }; llLoad().then(() => { if (tab === "Apps") render(); }); return ""; }
   return llWhy(); };
@@ -61,7 +64,7 @@ const APPS = () => [
     off: () => S && S.ref2va ? "" : "Needs MiniMax H3 Ref2VA on this machine", run: apCreate({ goes: "video", start: "refs" }, 1) },
   { id: "swap", cat: "people", title: "Character Swap · Openjutsu", one: "Comfy's Openjutsu, fully local: one picture recasts a clip, performance and sound kept", art: "look-character-swap", sign: "cast", words: "genjutsu recast face swap",
     off: apSwapReady, run: () => apPick("video", "Character Swap", path => actOpen("swap", path)) },
-  { id: "swap-lora", cat: "people", title: "Character swap LoRA", one: "A LoRA on the clip in Create: the person in a source clip becomes the one in your picture", art: "look-character-swap", sign: "cast", lora: "character-swap" },
+  { id: "swap-lora", cat: "people", title: "Character swap LoRA", one: "A LoRA on the clip in Create: the person in a source clip becomes the one in your picture", art: apArt("app-swap-lora", "look-character-swap"), sign: "cast", lora: "character-swap" },
   { id: "remake", cat: "people", title: "Remake", one: "Re-shoot a clip: recast the people or change things in it, camera, motion and sound kept", art: apArt("app-remake", "look-character-swap"), sign: "cast",
     words: "viggle recast replace edit weather remove object", off: apRemakeReady, run: () => apPick("video", "Remake", path => actOpen("remake", path)) },
   { id: "layerlab", cat: "vfx", title: "Layer Lab", one: "Click the things in a finished shot to move, resize, recolour or hide them, write on them, and add depth looks and signs", art: apArt("app-layerlab", "look-character-swap"), sign: "cast",
@@ -81,6 +84,8 @@ const APPS = () => [
   { id: "edit-picture", cat: "vfx", title: "Edit a picture", one: "Change a still from a sentence: outfit, product, place, light", art: "act-image-edit", sign: "image", run: apCreate({ goes: "edit" }) },
   { id: "restyle", cat: "vfx", title: "Restyle a clip", one: "The same motion and camera in a whole new look", art: apArt("app-restyle", "look-anime-slider"), sign: "video", run: apAct("restyle", "video", "Restyle a clip") },
   { id: "fix", cat: "vfx", title: "Fix one thing", one: "Change one detail of a clip from a sentence", art: apArt("app-fix", "look-motion-continuity-repair"), sign: "video", run: apAct("fix", "video", "Fix one thing") },
+  { id: "faces", cat: "vfx", title: "Fix far faces", one: "A face far from the camera, soft or smeared: drawn again and pasted back, the rest of the clip kept", art: apArt("app-faces", ""), sign: "cast",
+    words: "face repair distorted melted blurry small distant crowd background detail refine", off: apFacesReady, run: () => apPick("video", "Fix far faces", path => actOpen("faces", path)) },
   { id: "extend", cat: "vfx", title: "Extend a clip", one: "Carry a clip on from its last frame and join the two", art: apArt("app-extend", "start-long"), sign: "video", run: apAct("extend", "video", "Extend a clip") },
   { id: "remove", cat: "vfx", title: "Remove a person", one: "Take someone out of a clip and rebuild what was behind them", art: "look-person-remover", sign: "video",
     look: "person-remover", off: () => apActReady("remove"), run: apAct("remove", "video", "Remove a person") },

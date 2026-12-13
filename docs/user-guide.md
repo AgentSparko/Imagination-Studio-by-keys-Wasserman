@@ -79,7 +79,7 @@ On the phone:
 **Apps & Looks**, at the top of the sidebar, is every tool of the Studio and every look (a LoRA) as a one-click app,
 in ten kinds: Cinema, Characters, Camera, Effects, Styles, My looks, Sound, Finish, Filmmaker Suite and Studio. Search
 by name or pick a kind. An app opens the Studio's own form with its model, LoRA or start already chosen. A Library
-action (Character Swap, Restyle, Fix, Extend, Remove a person, Upscale, Captions, Turnaround) asks for the clip or
+action (Character Swap, Restyle, Fix, Fix far faces, Extend, Remove a person, Upscale, Captions, Turnaround) asks for the clip or
 picture first, from your newest takes. What this machine cannot run says why on its card. Every app is also in ⌘K.
 
 A look is installed on its own card: a card marked **Install** asks with the LoRA's licence, downloads it and shows
@@ -395,7 +395,8 @@ like. The local agent waits for the queue: while a render has this machine's mem
 **Library** lists every render, scout and export. Under a picture: *use* makes it the first frame of a new clip,
 *last frame* ends a clip on it, *edit* opens Edit a picture, and *Turnaround* makes five views. Under a clip: *continue*
 starts a new clip on its last frame, *+ timeline* sends it to the editor, *Notes* opens it in the Editor to leave
-notes on, *Upscale*, *Remove a person*, *Remake* (see [Remake](#remake)) and *Layer Lab* (see [Layer Lab](#layer-lab)). 🗑 moves a
+notes on, *Upscale*, *Remove a person*, *Remake* (see [Remake](#remake)), *Fix far faces* (see
+[Fix far faces](#fix-far-faces)) and *Layer Lab* (see [Layer Lab](#layer-lab)). 🗑 moves a
 file to `~/ImaginationStudio/trash`.
 
 ![Tutorial (screenshot from 2.4; the tab now has a part for each tab of the app)](../samples/ui_tutorial.png)
@@ -686,6 +687,51 @@ has it); bf16 also needs `--h3-base`. Not on a Mac or on native Windows yet. Vig
 Remake's weights are Model Derivatives of MiniMax H3 under the MiniMax H3 Community License, which does not cover use in
 the EU, the UK, South Korea or the US; its ComfyUI nodes are Apache-2.0. Viggle asks that it be used on footage you
 have the rights to change and on people who have agreed, and that what you publish be labelled as AI-generated.
+
+### Fix far faces
+
+A person far from the camera has a small face, and a video model draws a small face from too little: it comes out
+soft, smeared, or different from frame to frame. **Fix far faces** draws that one face again and pastes it back. The
+camera, the motion, everything around the face and the clip's own sound stay as they are, and the result is a new clip
+beside the original.
+
+Under a clip in the Library press **Actions**, then **Fix far faces** (or open it from Apps & Looks). The studio looks
+through the clip, shows a frame with every person it found outlined and numbered, and lists them with a picture of
+each, the one the fix helps most first. Choose the person and press **Fix the face**. A clip of five seconds takes
+about two minutes on a DGX Spark.
+
+- **Who it helps.** A face from about a fifteenth to a tenth of the frame's height (75 to 110 pixels on a 1080-high
+  frame, 33 to 50 on a 480 one) is drawn again whole. A larger face gets less of the fix, and from about a sixth of the frame's height none: a
+  close-up already has its detail, and stays as the clip has it. So one clip can hold a person who walks from far to
+  near: the fix is full while they are far and fades out as they come close.
+- **Who it does not.** Each person's card says so before anything is rendered: someone large in the frame all
+  through needs no fix; someone found in fewer than six frames of ten would be fixed in some frames and not in others;
+  a face under about 33 pixels high at 480 (75 on a 1080-high frame) holds too little to draw again from, and a redraw
+  would change who they are; and someone turned away from the camera for most of the clip has no face to draw. For
+  those, render the shot larger or closer.
+- **A head turned away.** While a person looks away from the camera, in profile or further, the fix leaves them as
+  the clip has them and comes back as their face shows again: drawn there, it would put a face on the back of a head.
+  The card says in how much of the clip that is.
+- **About them.** A sentence about who is in the face, as a close view: *A close view of a man in his forties with
+  short dark hair and a moustache, in a grey suit and striped tie.* **Describe them** has the studio's vision model
+  write it from the clip. Write only the person, never the scene: the redraw sees the face alone, and words about a
+  crowd or a street put a crowd or a street in it. Left empty, the face is drawn from what the clip shows.
+- **More control.** *How much is drawn again*: **Light** keeps most of the face the clip has, for one that is only
+  soft; **Normal** rebuilds the features; **Strong** draws it nearly anew, for a melted face, and the head can then
+  sit a little apart from the body. *A picture of who they are* (where MiniMax H3 Ref2VA is installed) draws the face
+  toward a character picture, the one the clip was made from. The seed changes the draw.
+
+One person a job: fix a second person on the fixed clip. A clip of up to 345 frames, in one continuous shot. A face
+that is already good comes back a little softer, so fix the ones that need it. Speech keeps its timing, since the
+mouth is drawn from the clip's own frames, but on a very small face the lips are drawn anew: watch a speaking face
+once after the fix. Agents have it as `fix_faces` (video, person or a point on the face, words, picture, strength),
+and the notes agent uses it for a note about a far face.
+
+It needs `bash oneshot-setup-spark.sh --faces` (41 MB: the node pack and a face detector; it draws with the video
+model already installed, Ref2VA with its Turbo adapter where that is there, else FastH3). Not on a Mac or on native
+Windows yet. The redraw is ComfyUI-H3-FaceRefine by Carasibana (MIT), the fade by face size follows PixelAI Labs' H3
+Face Fix (MIT), and faces are found with OpenCV's YuNet (MIT). It runs on MiniMax H3, whose Community License does not
+cover use in the EU, the UK, South Korea or the US.
 
 ### Layer Lab
 

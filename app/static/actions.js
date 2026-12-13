@@ -20,11 +20,11 @@ function actButtons(m) { const gfx = typeof gfxButtons === "function" ? gfxButto
   return (m.kind === "video" ? [one("upscale", "Upscale", "Make this clip larger and sharper: a latent upscale, then one light re-draw guided by the clip itself"),
                                one("remove", "Remove a person", "Take one person out of this clip and rebuild the background")]
     : [one("turnaround", "Turnaround", "Five views of this picture's subject, from the front round to the side or back")])
-    .concat(typeof revButtons === "function" ? revButtons(m) : [], typeof swapButtons === "function" ? swapButtons(m) : [], typeof remakeButtons === "function" ? remakeButtons(m) : [], typeof llButtons === "function" ? llButtons(m) : [], typeof reviewButtons === "function" ? reviewButtons(m) : [], gfx); }  // Restyle, Extend, Fix (revise.js), then Add a title, Caption this clip (graphics.js)
+    .concat(typeof revButtons === "function" ? revButtons(m) : [], typeof swapButtons === "function" ? swapButtons(m) : [], typeof remakeButtons === "function" ? remakeButtons(m) : [], typeof facesButtons === "function" ? facesButtons(m) : [], typeof llButtons === "function" ? llButtons(m) : [], typeof reviewButtons === "function" ? reviewButtons(m) : [], gfx); }  // Restyle, Extend, Fix (revise.js), then Add a title, Caption this clip (graphics.js)
 // A tile's buttons, tidied: the two used most stay on the tile, and "Actions" opens all of them as a sheet of cards
 // grouped by what they are for, each with the line that says what it does (the button's own tooltip). A card presses
 // the button it stands for, so every action still has one place where it is made.
-const ACT_GROUPS = [["Change it", ["Fix", "Restyle", "Remake", "Swap the character", "Layer Lab", "Remove a person", "edit", "new angle", "Turnaround"]],
+const ACT_GROUPS = [["Change it", ["Fix", "Fix far faces", "Restyle", "Remake", "Swap the character", "Layer Lab", "Remove a person", "edit", "new angle", "Turnaround"]],
   ["Go further", ["Extend", "continue", "Upscale", "use", "last frame"]], ["Finish it", ["Notes", "Add a title", "Caption this clip", "+ timeline"]]];
 const ACT_NAME = { "continue": "Continue from its last frame", "+ timeline": "Add to the timeline", "use": "Make a clip from it", "last frame": "End a clip on it", "edit": "Edit the picture", "new angle": "A new camera angle", "Fix": "Fix one thing", "Notes": "Leave notes", "Describe now": "Describe it for search" };
 const ACT_SAY = { "+ timeline": "Put this clip at the end of the Editor's timeline", "use": "Start a new clip on this picture", "Fix": "Change one thing in this clip and keep the rest", "Extend": "Carry this clip on from its last frame, and join the two" };
@@ -58,6 +58,7 @@ function actPanel() { const o = ACT.open; if (!o) return null; if (typeof REV_KI
   if (o.kind === "swap" && typeof swapPanel === "function") return swapPanel(o);  // swap.js
   if (o.kind === "remake" && typeof remakePanel === "function") return remakePanel(o);  // remake.js
   if (o.kind === "layerlab" && typeof layerlabPanel === "function") return layerlabPanel(o);  // layerlab.js
+  if (o.kind === "faces" && typeof facesPanel === "function") return facesPanel(o);  // faces.js
   const a = actOf(o.kind), f = ACT[ACT_KEY[o.kind]], redraw = () => render();
   const box = el("div", { class: "seg", id: "actpanel", style: "margin-top:12px" },
     el("div", { class: "seghead" }, el("b", {}, a.title || o.kind), el("span", { class: "note", style: "margin:0" }, o.path.split("/").pop()), el("span", { style: "flex:1" }),

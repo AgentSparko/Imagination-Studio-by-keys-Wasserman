@@ -1166,3 +1166,14 @@ button.am-card { display:flex; flex-direction:column; align-items:flex-start; ju
 button.am-card:hover:not(:disabled) { border-color:var(--blue); background:var(--raise2); }
 button.am-card b { font-size:15px; font-weight:600; }
 button.am-card span { font-size:13px; line-height:1.35; color:var(--dim); font-weight:400; }
+
+/* Fix far faces (faces.js): the frame with everyone numbered, the people to choose from, before and after */
+img.faces-frame { display:block; max-width:100%; width:560px; border-radius:var(--r2); border:1px solid var(--line); margin:8px 0; }
+.faces-row { display:flex; flex-wrap:wrap; gap:10px; }
+button.faces-who { display:flex; flex-direction:column; align-items:flex-start; gap:4px; width:132px; height:auto; padding:8px; text-align:left; white-space:normal; border-radius:var(--r2); }
+button.faces-who img, button.faces-who .faces-none { width:114px; height:114px; object-fit:cover; border-radius:var(--r1); background:var(--bg2); display:flex; align-items:center; justify-content:center; }
+button.faces-who b { font-size:14px; font-weight:600; }
+button.faces-who span { font-size:12px; color:var(--dim); line-height:1.35; }
+button.faces-who.on { border-color:var(--blue); background:var(--raise2); }
+button.faces-who:disabled { opacity:.6; }
+.faces-result { display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:12px; margin-top:8px; }

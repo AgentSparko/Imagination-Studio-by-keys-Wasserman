@@ -671,6 +671,8 @@ def context_text(snapshot: dict, current: dict | None = None) -> str:
                   "asks for, said as the thing should look and without its place, and where the thing itself in words, as the Read as line names it (the glass in her hand, the sign above the door), never the marked coordinates; "
                   "each frame is painted at the moment its note was written on and a change holds through the clip; "
                   "fix_clip only where remake_clip says Remake is not installed. "
+                  "A note about a face that is small in the frame and soft, smeared or changing (someone far from the camera): fix_faces on the clip, which "
+                  "draws that face again and keeps the rest; it says so when the face is too large or too small for it, and the note then goes the edit way. "
                   "look: restyle_clip. extend: extend_clip. "
                   "retake: on a placement from Slate, slate_regenerate_shot with the shot and take its origin gives, one job for all the open notes of that placement; on any other clip, "
                   "queue_clip with the clip itself as first_frame (its opening frame is used), a prompt that says the whole shot as it should now play, the clip's length, "
