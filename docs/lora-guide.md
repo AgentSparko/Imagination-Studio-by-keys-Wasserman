@@ -257,9 +257,9 @@ at 40 MB/s; measured 119 s on the DGX Spark and 86 s on the Mac, a second run 2 
 3 s. Set `HF_TOKEN` (or sign in with `hf auth login`) for the gated ones once their authors have approved the account.
 ## Train your own LoRA
 
-**Looks → Train a LoRA** turns your own clips or stills into a LoRA for the video model: a **look** (a colour, a grain,
+**Apps & Looks → Train a LoRA** turns your own clips or stills into a LoRA for the video model: a **look** (a colour, a grain,
 a kind of light) or a **character** (one person or creature, the same in every shot). It trains on a DGX Spark, and
-the result appears in Looks under **My LoRAs**, ready to use on a clip like any other look.
+the result appears in Apps & Looks under **My looks**, ready to use on a clip like any other look.
 
 1. Pick at least 8 clips or stills from the Library (each clip 5 seconds or longer; clips and stills can be mixed).
 2. Give it a name and a **trigger word**, one word your prompts will use (`wk_noir`). Choose a look or a character.
@@ -273,7 +273,7 @@ While it trains the Spark does nothing else: ComfyUI is stopped, the brain engin
 and the run holds the GPU lock and about 55 GB of memory, with the memory guard beside it. The run is a job of the
 queue with its step count; a checkpoint is saved every 100 steps, so a run you cancel (or one the memory guard stops)
 **resumes** from its last checkpoint. When it ends, the LoRA is written to `~/ImaginationStudio/loras/` in the layout
-ComfyUI reads, and its card in Looks has **Try it**, which queues a short clip with it on.
+ComfyUI reads, and its card in My looks has **Try it**, which queues a short clip with it on.
 
 **Needs a DGX Spark.** Training is not offered on a Mac. Install it with `bash oneshot-setup-spark.sh --train`; it also
 runs with `--all`.

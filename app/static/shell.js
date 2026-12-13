@@ -10,8 +10,8 @@ function capWhy(kind) {
 // layout hides and orders the rooms (settings.js roomsShown); a hidden room stays in ⌘K.
 const GROUPS = [{ id: "apps", name: "", label: "Apps" }, { id: "engines", name: "Creative Engines" }, { id: "agent", name: "" }, { id: "vaults", name: "Studio Vaults" }];
 const ROOMS = [
-  // every tool as a one-click app (apps.js), above the engines
-  { id: "apps", group: "apps", name: "Apps", key: "", tabs: ["Apps"], says: "every tool as a one-click app" },
+  // every tool, and every look of the hub, as a one-click app (apps.js), above the engines; Train a LoRA is its second page
+  { id: "apps", group: "apps", name: "Apps & Looks", key: "8", tabs: ["Apps", "Train"], says: "every tool and every look as a one-click app" },
   { id: "video", group: "engines", name: "Video", key: "1", tabs: ["Video", "Create"], says: "clips with sound, long takes, references" },
   { id: "image", group: "engines", name: "Image", key: "2", tabs: ["Image", "Create"], says: "stills, scouts, edit a picture" },
   { id: "sound", group: "engines", name: "Sound", key: "3", tabs: ["Sound", "Voice", "Music", "Foley"], says: "voices, score and sound effects" },
@@ -24,7 +24,6 @@ const ROOMS = [
   { id: "night", group: "engines", name: "Night shift", key: "", tabs: ["Night shift"], says: "a batch rendered overnight, dailies in the morning", fold: true },
   { id: "agent", group: "agent", name: "Agent", key: "", tabs: ["Agent"], says: "ask your agent; it makes it with the studio" },
   { id: "library", group: "vaults", name: "Library", key: "7", tabs: ["Library"], says: "every take" },
-  { id: "looks", group: "vaults", name: "Looks", key: "8", tabs: ["Looks"], says: "LoRA styles for pictures and clips" },
   { id: "suite", group: "vaults", name: "Wasserman's Filmmaker Suite", short: "Filmmaker Suite", key: "9", tabs: ["Import"], says: "the entire Wasserman Filmmaker Suite of apps, built in" },
   { id: "nodes", group: "vaults", name: "Nodes", key: "", tabs: ["Nodes"], says: "a canvas of jobs, words to pictures to clips" },
   { id: "machine", group: "vaults", name: "Machine", key: "0", tabs: ["Machine", "Models", "Sparks", "Brains", "Updates"], says: "telemetry, Sparks, brains and updates" },
@@ -33,11 +32,13 @@ const ROOMS = [
 ];
 const TAB_NAMES = { Home: "Home", Story: "Overview", Production: "Film", Image: "Overview", Video: "Overview", Create: "Create", Previs: "Overview", "Motion Previs": "Motion Previs",
   Agent: "Ask your agent", Sound: "Overview", Voice: "Voice", Music: "Music", Foley: "Sound effects", Edit: "Overview", Editor: "Timeline", Graphics: "Motion graphics", Finish: "Finish",
-  Apps: "Apps", "Cast & Places": "Cast & Places", Director: "Director", "Night shift": "Night shift", Library: "Library", Looks: "Looks", Import: "Bring in & send out",
+  Apps: "Apps & Looks", Train: "Train a LoRA", "Cast & Places": "Cast & Places", Director: "Director", "Night shift": "Night shift", Library: "Library", Import: "Bring in & send out",
   Machine: "Telemetry", Models: "Models & weights", Sparks: "Sparks", Brains: "Brains & tools", Updates: "Updates", Tutorial: "Learn", Nodes: "Nodes", Settings: "Settings" };
 // a page that moved: an old link, a saved address or another module's name for it opens where it is now. Motion
-// graphics had a room of its own beside its tab in Edit; it is Edit's tab alone
-const TAB_MOVED = { "Motion graphics": "Graphics" }, tabNow = t => TAB_MOVED[t] || t;
+// graphics had a room of its own beside its tab in Edit; it is Edit's tab alone. Looks had a room of its own: every
+// look is a card of Apps & Looks now, and an old link to Looks opens that room on its looks alone
+const TAB_MOVED = { "Motion graphics": "Graphics", Looks: "Apps" };
+function tabNow(t) { if (t === "Looks" && typeof AP !== "undefined") { AP.looks = true; AP.mine = false; AP.cat = "all"; AP.q = ""; } return TAB_MOVED[t] || t; }
 // Create is shared by Image and Video: it sits in the room of what the prompt goes to
 const roomOf = t => t === "Create" ? ROOMS.find(r => r.id === (typeof C !== "undefined" && C.goes === "video" ? "video" : "image"))
   : ROOMS.find(r => r.tabs.includes(t)) || null;
@@ -301,7 +302,7 @@ function palActions() { const a = (ico, label, hint, run, words = "") => ({ ico,
     a("settings", "Settings", "looks, layout, presets · ⌥,", () => typeof goSettings === "function" ? goSettings("appearance") : go("Settings"), "preferences appearance type size glow poster accent"),
     a("settings", "Studio layout", "Settings · show, hide, order rooms", () => typeof goSettings === "function" ? goSettings("layout") : go("Settings"), "sidebar rooms hide show order"),
     a("settings", "Connections", "Settings · subscriptions, local models", () => typeof goSettings === "function" ? goSettings("connections") : go("Settings"), "local model ollama lm studio vllm llama hermes oauth sign in"),
-    a("apps", "Apps", "every tool as a one-click app", () => go("Apps"), "apps gallery tools swap angles lipsync upscale captions"),
+    a("apps", "Apps & Looks", "every tool and every look as a one-click app", () => go("Apps"), "apps gallery tools swap angles lipsync upscale captions"),
     ...(typeof appsPalette === "function" ? appsPalette(a) : []),
     a("nodes", "Nodes", "a canvas of jobs", () => go("Nodes"), "graph comfyui canvas pipeline"),
     a("previs", "Motion Previs", "Previs", () => go("Motion Previs"), "pose depth skeleton motion reference"),
@@ -314,11 +315,11 @@ function palActions() { const a = (ico, label, hint, run, words = "") => ({ ico,
     a("graphics", "Motion graphics", "Edit · titles, captions, slideshows", () => go("Graphics"), "titles lower third captions slideshow music video kinetic type hyperframes"),
     a("edit", "Finish", "Edit · the final cut and mix", () => go("Finish"), "final mix tesseract premiere after effects resolve"),
     a("story", "Rough cut", "Production · a film cut to a song", () => { if (typeof slateMode === "function") slateMode("slate", "rough"); else go("Production"); }, "rough cut beat song trailer resolve"),
-    a("train", "Train a LoRA", "Looks · from your own clips", () => { if (typeof LK !== "undefined") LK.train = true; go("Looks"); }, "train lora training character look"),
+    a("train", "Train a LoRA", "Apps & Looks · from your own clips", () => go("Train"), "train lora training character look"),
     a("library", "Restyle, extend or fix a clip", "Library · under every clip", () => go("Library"), "restyle extend fix revise"),
     a("suite", "Wasserman's Filmmaker Suite", "ScriptBreak · Cork Board · Blockout … built in", () => go("Import"), "import storyboard master canvas fountain suite send out"),
     a("library", "Library", "Studio Vaults", () => go("Library"), "files renders takes"),
-    a("looks", "Looks", "LoRA styles", () => go("Looks"), "lora hub style horror"),
+    a("looks", "Looks", "Apps & Looks · every LoRA", () => go("Looks"), "lora hub style horror"),
     a("edit", "Timeline", "Edit · Resolve export", () => go("Editor"), "editor fcpxml edl resolve"),
     a("machine", "Telemetry", "Machine", () => go("Machine"), "gpu memory temperature disk storage"),
     a("machine", "Sparks", "Machine", () => go("Sparks"), "workers multi spark"),

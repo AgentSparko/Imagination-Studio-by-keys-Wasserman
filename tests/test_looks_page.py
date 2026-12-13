@@ -1,5 +1,6 @@
-"""Studio Vault → Looks (app/static/looks.js), run in node with the page's helpers stood in for:
-python3 tests/test_looks_page.py. Skipped where node is not installed."""
+"""What a look's card does (app/static/looks.js): install with the licence asked first, put it on the clip, remove,
+and the form for a LoRA of your own; run in node with the page's helpers stood in for. The cards themselves are in
+Apps & Looks (tests/test_apps_page.py). python3 tests/test_looks_page.py. Skipped where node is not installed."""
 import json
 import subprocess
 import tempfile
@@ -60,50 +61,34 @@ def run(code: str) -> dict:
     return json.loads(done.stdout.strip().splitlines()[-1])
 
 
-def test_the_page_lists_every_look_and_the_horror_card_has_its_banner():
-    out = run("""const page = viewLooks(); out.page = text(page);
-      out.horror = !!find(card(page, "wasserman-80s-horror"), n => n.tag === "img" && n.attrs.src === "art/looks/80s-horror.webp");
-      out.slot = !!find(card(page, "camera-motion"), n => n.attrs && n.attrs["data-art"] === "look-camera-motion");
-      out.segs = text(find(page, n => n.attrs && n.attrs.class === "seg-ctl"));
-      out.image = !!button(card(page, "qwen-multiple-angles"), "Use in Image"); out.install = !!button(card(page, "camera-motion"), "Install");
-      out.deadAct = !!find(card(page, "far-away"), n => n.tag === "button");""")
-    for words in ("Looks", "Wasserman 80s Horror", "Camera Motion", "Multiple Angles", "Far Away", "by A. Author", "Installed", "Needs another base.", "2 of 4 looks are usable", "own licence"):
-        assert words in out["page"], words
-    assert out["horror"] and out["slot"] and out["image"] and out["install"] and not out["deadAct"]
-    assert "Camera" in out["segs"] and "Empty" not in out["segs"]
-
-
 def test_install_asks_with_the_licence_then_installs():
-    out = run("""const page = viewLooks(); await button(card(page, "camera-motion"), "Install").attrs.onclick();
-      out.confirm = confirms[0]; out.calls = calls.map(c => c[0]); out.watched = watched;""")
+    out = run("""await lookInstall([LORAS[1]]); out.confirm = confirms[0]; out.calls = calls.map(c => c[0]); out.watched = watched; out.loads = loads;
+      globalThis.confirm = () => false; calls.length = 0; await lookInstall([LORAS[1]]); out.declined = calls.length;
+      await lookInstall([]); out.none = toasts.pop();""")
     assert "Its own licence text." in out["confirm"] and "Camera Motion" in out["confirm"] and "300 MB" in out["confirm"]
-    assert "/api/loras/camera-motion/install" in out["calls"] and out["watched"] >= 1
+    assert "/api/loras/camera-motion/install" in out["calls"] and out["watched"] >= 1 and out["loads"] >= 1
+    assert out["declined"] == 0 and "Nothing to download" in out["none"]
 
 
-def test_use_in_video_puts_the_look_on_the_clip_and_opens_create():
-    out = run("""let page = viewLooks(); button(card(page, "wasserman-80s-horror"), "Use in Video").attrs.onclick();
-      out.loras = C.loras; out.goes = C.goes; out.start = C.start; out.tab = tab; out.toast = toasts.pop();
-      page = viewLooks(); button(card(page, "wasserman-80s-horror"), "On in Video").attrs.onclick(); out.count = C.loras.length;
-      button(card(page, "qwen-multiple-angles"), "Use in Image").attrs.onclick(); out.ed = edUsed;
-      await button(card(page, "wasserman-80s-horror"), "Remove").attrs.onclick(); out.removed = calls.find(c => c[2] === "DELETE"); out.after = C.loras.length;""")
+def test_a_look_goes_on_the_clip_once_and_remove_takes_it_off():
+    out = run("""lookUseVideo(LORAS[0]); out.loras = C.loras; out.goes = C.goes; out.start = C.start; out.tab = tab; out.toast = toasts.pop();
+      lookUseVideo(LORAS[0]); out.count = C.loras.length;
+      await lookRemove(LORAS[0]); out.removed = calls.find(c => c[2] === "DELETE"); out.after = C.loras.length;""")
     assert out["loras"] == [{"id": "wasserman-80s-horror", "strength": 1, "style": "VHS"}]
     assert out["goes"] == "video" and out["start"] == "own" and out["tab"] == "Create" and out["toast"] == "Look on: Wasserman 80s Horror"
-    assert out["count"] == 1 and out["ed"] == ["qwen-multiple-angles"]
+    assert out["count"] == 1
     assert out["removed"][0] == "/api/loras/wasserman-80s-horror" and out["after"] == 0
 
 
-def test_filters_and_the_add_form():
-    out = run("""HUB.tab = "camera"; const grid = () => text(find(viewLooks(), n => n.attrs && n.attrs.class === "lookgrid"));
-      out.camera = grid(); HUB.tab = "all"; HUB.q = "horror"; out.q = grid(); HUB.q = ""; HUB.mine = true; out.mine = grid(); HUB.mine = false;
-      answers["/api/loras"] = { id: "mine-1", name: "Mine", url: "https://example.invalid/x.safetensors", installed: false };
-      let page = viewLooks(); button(page, "+ Add your own").attrs.onclick(); page = viewLooks(); out.form = text(page);
-      LK.form.name = "Mine"; LK.form.styles = "A = one.; B = two."; await button(page, "Add to Looks").attrs.onclick();
-      const post = calls.find(c => c[0] === "/api/loras" && c[1]); out.post = post[1]; out.inst = calls.some(c => c[0] === "/api/loras/mine-1/install"); out.open = LK.open;""")
-    assert "Camera Motion" in out["camera"] and "Wasserman 80s Horror" not in out["camera"]
-    assert "Wasserman 80s Horror" in out["q"] and "Camera Motion" not in out["q"]
-    assert "Camera Motion" not in out["mine"] and "Multiple Angles" in out["mine"]
+def test_the_form_adds_a_look_of_your_own_and_installs_it():
+    out = run("""answers["/api/loras"] = { id: "mine-1", name: "Mine", url: "https://example.invalid/x.safetensors", installed: false };
+      LK.open = true; const form = lookForm(); out.form = text(form);
+      LK.form.name = "Mine"; LK.form.styles = "A = one.; B = two."; await button(form, "Add the look").attrs.onclick();
+      const post = calls.find(c => c[0] === "/api/loras" && c[1]); out.post = post[1]; out.inst = calls.some(c => c[0] === "/api/loras/mine-1/install"); out.open = LK.open;
+      LK.open = true; button(lookForm(), "Cancel").attrs.onclick(); out.cancelled = LK.open;""")
     assert "Download address" in out["form"]
     assert out["post"]["name"] == "Mine" and out["post"]["styles"] == {"A": "one.", "B": "two."} and out["inst"] and out["open"] is False
+    assert out["cancelled"] is False
 
 
 if __name__ == "__main__":

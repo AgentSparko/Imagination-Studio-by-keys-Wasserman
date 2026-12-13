@@ -385,7 +385,7 @@ dialog::backdrop { background:rgba(5,6,9,.7); }
 .pcard .k { position:absolute; left:12px; top:12px; z-index:1; font:500 12px var(--mono); letter-spacing:.06em; color:var(--text); background:rgba(8,13,22,.78); padding:4px 8px; border-radius:4px; }
 .pcard:disabled { opacity:.45; }
 /* the one vignette: a faint shade along the foot of a card's picture, so its label and edge read over bright art */
-.pcard .art::after, .lookcard .art::after { content:""; position:absolute; inset:auto 0 0 0; height:45%; pointer-events:none;
+.pcard .art::after { content:""; position:absolute; inset:auto 0 0 0; height:45%; pointer-events:none;
   background:linear-gradient(to top,rgba(6,8,15,.45),rgba(6,8,15,0)); }
 
 /* model marks beside model names */
@@ -606,7 +606,7 @@ nav#rooms button.on, #subtabs button.on { animation:tally-pill 7s ease-in-out in
 
 /* motion: 160 ms on hover and press, 220 ms when a panel opens, nothing at all when asked */
 @media (prefers-reduced-motion:reduce) { *, *::before, *::after { animation:none !important; transition:none !important; }
-  .pcard:hover, .tile:hover, .hubcard:hover, .app:hover, button.su-app:hover, .lookcard:hover { transform:none !important; } }
+  .pcard:hover, .tile:hover, .hubcard:hover, .app:hover, button.su-app:hover { transform:none !important; } }
 
 /* ---------- narrower screens ---------- */
 @media (max-width:1280px) { .mstrip { grid-template-columns:minmax(180px,1fr) repeat(2,minmax(0,1fr)) auto; } .mstrip .m.disk { display:none; } }
@@ -672,25 +672,10 @@ nav#rooms button.on, #subtabs button.on { animation:tally-pill 7s ease-in-out in
   .display { font-size:36px; } .homehero .display { font-size:40px; }
 }
 
-/* ---------- looks (looks.js) ---------- */
-.looktally { margin:-12px 0 20px; max-width:880px; }
+/* ---------- looks: the bar of Apps & Looks, a look's install error, the form for a LoRA of your own (looks.js) ---------- */
 .looksbar { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin:0 0 24px; }
 .looksbar .looksearch { flex:1 1 240px; max-width:360px; height:42px; }
 .looksbar .lookmine { height:42px; min-height:0; padding:0 12px; }
-.lookgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:18px; }
-.lookcard { display:flex; flex-direction:column; min-width:0; border-radius:var(--r3); overflow:hidden; border:1px solid var(--line); background:var(--raise); box-shadow:var(--sh-card);
-  transition:background var(--t1) var(--ease),border-color var(--t1) var(--ease),box-shadow var(--t1) var(--ease),transform var(--t1) var(--ease); }
-.lookcard:hover { background:var(--raise2); border-color:var(--line2); box-shadow:var(--sh-lift); transform:translateY(-1px); }
-.lookcard.on { border-color:var(--blue); box-shadow:inset 0 0 0 1px var(--blue),var(--sh-card); }
-.lookcard .art { border-bottom:1px solid var(--line); }
-.lookcard.off .art, .lookcard.off .lookone { opacity:.5; }
-.lookbody { display:flex; flex-direction:column; gap:9px; padding:14px 16px 16px; flex:1; min-width:0; }
-.lookname { display:flex; flex-direction:column; gap:2px; min-width:0; }
-.lookname b { font:600 17px/1.25 var(--sans); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.lookname .by { font:400 13.5px/1.3 var(--sans); color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.lookone { margin:0; color:var(--dim); font-size:14px; line-height:1.4; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
-.looktags { display:flex; flex-wrap:wrap; gap:4px; }
-.lookwhy { margin:0; color:var(--dim); font-size:13.5px; line-height:1.4; }
 .lookerr { margin:0; color:var(--red); font-size:13.5px; line-height:1.4; }
 .lookacts { display:flex; flex-wrap:wrap; gap:6px; margin-top:auto; padding-top:2px; }
 .lookform { border:1px solid var(--line); border-radius:var(--r3); background:var(--panel); padding:18px; margin:0 0 24px; box-shadow:var(--sh-card); }
@@ -698,12 +683,9 @@ nav#rooms button.on, #subtabs button.on { animation:tally-pill 7s ease-in-out in
 .lookgrid2 { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 16px; margin-bottom:16px; }
 .lookfield { min-width:0; } .lookfield.wide { grid-column:1 / -1; }
 @media (max-width:720px) {
-  .lookgrid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
   .lookgrid2 { grid-template-columns:minmax(0,1fr); }
   .looksbar .looksearch { max-width:none; }
-  .lookbody { padding:10px 12px 12px; }
 }
-@media (prefers-reduced-motion:reduce) { .lookcard { transition:none; } .lookcard:hover { transform:none; } }
 
 /* ---------- end looks ---------- */
 
@@ -1008,6 +990,17 @@ nav#rooms button[data-room="apps"] { margin-bottom:6px; }
 .ap-need { position:absolute; right:12px; top:12px; z-index:1; font:500 12px var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--amber-ink); background:var(--amber); padding:4px 8px; border-radius:4px; }
 @media (max-width:720px) { .ap-count { width:100%; } .apps .looksbar .seg-ctl { width:100%; } .apps-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
   .apps-grid .pcard span.one { display:none; } .apps-grid .pcard .txt { padding:10px 12px; } .apps-grid .pcard b { font-size:15px; } }
+/* a look's card: the app card, and under it whose work it is, its licence and Remove */
+.ap-look { display:flex; flex-direction:column; min-width:0; }
+.ap-look > .pcard, .ap-look > .feature-app { width:100%; flex:1; }
+.ap-by { display:flex; align-items:center; gap:8px; min-height:34px; padding:6px 4px 0; font-size:13px; color:var(--faint); }
+.ap-by > a, .ap-by > span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ap-by a { color:var(--dim); text-decoration:underline; text-decoration-color:var(--line2); text-underline-offset:3px; } .ap-by a:hover { color:var(--text); }
+.ap-by .grow { flex:1; } .ap-by .tag2 { display:block; flex:0 2 auto; font-size:11px; padding:1px 7px; } .ap-by button { flex:none; }
+.ap-by button.small { min-height:28px; height:28px; padding:0 10px; font-size:12.5px; }
+.ap-by.failed { flex-wrap:wrap; } .ap-by .lookerr { flex-basis:100%; white-space:normal; font-size:12.5px; }
+.apps .lookform { margin-top:-4px; } .ap-credit { margin-top:28px; }
+@media (max-width:720px) { .ap-by { font-size:12px; } .ap-by .tag2 { display:none; } }
 .apps-grid .pcard.ap-icon .art { background:radial-gradient(ellipse at 50% 60%, var(--amber-wash, rgba(241,173,102,.12)), transparent 70%), var(--bg2); }
 .apps-grid .pcard.ap-icon .art > img { position:static; width:auto; height:58%; aspect-ratio:1; object-fit:contain; border-radius:22%; box-shadow:0 12px 32px rgba(0,0,0,.45); }
 .apps-grid .pcard.ap-icon .art::after { display:none; }

@@ -2,7 +2,7 @@
 
 The page's *Every credit* panel draws CREDITS.md and THIRD_PARTY_NOTICES.md from /api/credits, so the two cannot
 drift; its short Credits list names the makers of everything the studio runs (CORE below). A LoRA preset's author is
-named in CREDITS.md and on its card in Looks."""
+named in CREDITS.md and under its card in Apps & Looks."""
 import json
 import os
 import sys

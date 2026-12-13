@@ -1,4 +1,4 @@
-"""Looks → Train a LoRA (app/static/train.js), run in node with the page's helpers stood in for:
+"""Apps & Looks → Train a LoRA (app/static/train.js), run in node with the page's helpers stood in for:
 python3 -m pytest tests/test_train_page.py. Skipped where node is not installed."""
 import json
 import subprocess
@@ -98,7 +98,7 @@ def test_a_running_run_shows_its_card_a_stopped_one_resumes_and_a_finished_one_i
       await button(find(page, n => n.attrs && n.attrs["data-run"] === "fog"), "Resume").attrs.onclick();
       await button(find(page, n => n.attrs && n.attrs["data-run"] === "rain"), "Try it").attrs.onclick();
       out.calls = calls.filter(c => c[0] !== "/api/train" && c[0] !== "/api/library").map(c => [c[0], c[1]]);""")
-    assert out["card"] and out["start"] and "stopped at step 400 of 1000" in out["page"] and "ready in Looks" in out["page"] and out["loads"] >= 1
+    assert out["card"] and out["start"] and "stopped at step 400 of 1000" in out["page"] and "ready in My looks" in out["page"] and out["loads"] >= 1
     assert out["calls"][0] == ["/api/train/start", {"resume": "fog"}]
     path, body = out["calls"][1]
     assert path == "/api/jobs" and body["kind"] == "video" and body["params"]["loras"] == [{"id": "rain", "strength": 1, "style": "look"}] and body["params"]["prompt"]

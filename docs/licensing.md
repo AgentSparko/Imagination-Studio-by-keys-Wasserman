@@ -38,7 +38,7 @@ The same credits the studio shows in Settings → About; [CREDITS.md](../CREDITS
   Agent (Nous Research); Ollama, LM Studio, vLLM, llama.cpp; Blender and blender-mcp.
 - OpenAI **Whisper** and **faster-whisper**, **yt-dlp**, **FFmpeg**, **PyTorch**, Hugging Face **diffusers** and
   **transformers**, **FastAPI**, **Geist** and **Instrument Serif**.
-- **The community LoRA authors**, by name in Looks and in [CREDITS.md](../CREDITS.md).
+- **The community LoRA authors**, by name under each look in Apps & Looks and in [CREDITS.md](../CREDITS.md).
 
 **Licences.** The studio's code is Apache-2.0. The models keep their own terms; do not redistribute their weights.
 Qwen-Image-2.1: Qwen Research License (non-commercial) · MiniMax H3: MiniMax H3 Community License (territory limits) · MiniMax-H3-Image: MiniMax-H3-Image Community License

@@ -16,7 +16,7 @@ HARNESS = r"""
 const vm = require("vm"), fs = require("fs");
 globalThis.S = { platform: "spark", platform_label: "DGX SPARK · NVIDIA GB10 · H3-CUDA", presets: { small: { size: [864, 480] }, p720: { size: [1280, 720] }, sharp: { size: [1376, 768] } },
   sharp: { seed: 42, seconds: [8, 10], quality: "fh8" }, long: { 30: "30 s" }, ref2va: true, ref_media: true, reference_total: 12, sparks: { supported: true } };
-globalThis.TABS = ["Home", "Story", "Image", "Video", "Previs", "Sound", "Edit", "Create", "Production", "Import", "Motion Previs", "Agent", "Voice", "Music", "Foley", "Editor", "Graphics", "Finish", "Cast & Places", "Director", "Night shift", "Library", "Looks", "Machine", "Sparks", "Brains", "Updates", "Tutorial", "Nodes", "Settings"];
+globalThis.TABS = ["Home", "Story", "Image", "Video", "Previs", "Sound", "Edit", "Create", "Production", "Import", "Motion Previs", "Agent", "Voice", "Music", "Foley", "Editor", "Graphics", "Finish", "Cast & Places", "Director", "Night shift", "Library", "Train", "Machine", "Sparks", "Brains", "Updates", "Tutorial", "Nodes", "Settings"];
 globalThis.tab = "Home"; globalThis.renders = 0; globalThis.render = () => { renders++; };
 globalThis.toasts = []; globalThis.toast = t => toasts.push(String(t));
 globalThis.calls = []; globalThis.answers = {};
@@ -775,13 +775,14 @@ def test_every_tab_has_one_room_and_old_links_still_work():
       go("Voice"); out.voice = tab; goRoom("edit"); out.edit = tab; goRoom("library"); out.lib = tab; go("Nowhere"); out.still = tab; out.names = TABS.map(t => TAB_NAMES[t] || "");
       C.goes = "video"; out.createVideo = roomOf("Create").id; C.goes = "edit"; out.createEdit = roomOf("Create").id; C.goes = "image"; out.createImage = roomOf("Create").id;
       out.keys = ROOMS.map(r => r.key);""")
-    assert out["rooms"] == ["Apps", "Video", "Image", "Sound", "Story", "Cast & Places", "Director", "Previs", "Edit", "Night shift", "Agent", "Library", "Looks", "Wasserman's Filmmaker Suite", "Nodes", "Machine", "Learn", "Settings"]
-    assert out["groups"] == [":Apps", "Creative Engines:Video,Image,Sound,Story,Cast & Places,Director,Previs,Edit,Night shift", ":Agent", "Studio Vaults:Library,Looks,Wasserman's Filmmaker Suite,Nodes,Machine,Learn,Settings"]
+    # Looks has no room of its own: every look is a card of Apps & Looks, and Train a LoRA is that room's second page
+    assert out["rooms"] == ["Apps & Looks", "Video", "Image", "Sound", "Story", "Cast & Places", "Director", "Previs", "Edit", "Night shift", "Agent", "Library", "Wasserman's Filmmaker Suite", "Nodes", "Machine", "Learn", "Settings"]
+    assert out["groups"] == [":Apps & Looks", "Creative Engines:Video,Image,Sound,Story,Cast & Places,Director,Previs,Edit,Night shift", ":Agent", "Studio Vaults:Library,Wasserman's Filmmaker Suite,Nodes,Machine,Learn,Settings"]
     assert out["homeless"] == ["Home", "Create"]  # home sits outside the rooms; Create is in Image and in Video
     assert (out["createVideo"], out["createEdit"], out["createImage"]) == ("video", "image", "image")
     assert out["voice"] == "Voice" and out["edit"] == "Edit" and out["lib"] == "Library" and out["still"] == "Library"
     assert all(out["names"])
-    assert out["keys"] == ["", "1", "2", "3", "4", "", "", "5", "6", "", "", "7", "8", "9", "", "0", "", ","]  # ⌥1 to ⌥9, ⌥0 and ⌥, for Settings
+    assert out["keys"] == ["8", "1", "2", "3", "4", "", "", "5", "6", "", "", "7", "9", "", "0", "", ","]  # ⌥1 to ⌥9, ⌥0 and ⌥, for Settings; ⌥8 is still the looks
 
 
 def test_the_sidebar_shows_both_groups_and_marks_the_room():
@@ -854,7 +855,7 @@ def test_the_palette_finds_actions_and_runs_them():
       acts.find(a => a.label === "New still or scouts").run(); out.still = [tab, C.goes];
       out.blender = acts.filter(a => a.words.includes("blender")).map(a => a.label);
       out.lessons = acts.find(a => a.label.startsWith("Learn")).hint; acts.find(a => a.label === "Check for updates").run(); out.updates = tab;""")
-    for label in ("New clip with sound", "Ask your agent", "Wasserman's Filmmaker Suite", "Brains & tools", "Telemetry", "Check for updates", "Looks", "Motion Previs"):
+    for label in ("New clip with sound", "Ask your agent", "Wasserman's Filmmaker Suite", "Brains & tools", "Telemetry", "Check for updates", "Looks", "Apps & Looks", "Motion Previs"):
         assert label in out["labels"], label
     assert out["lessons"] == "23 lessons"
     assert out["agent"] == "Agent" and out["still"] == ["Create", "image"]
@@ -909,7 +910,7 @@ def test_a_brought_in_shot_opens_in_create_and_brains_save_the_default():
 def test_the_phone_bar_folds_the_vaults_search_and_updates_into_more():
     out = run("""for (const k of ["#rooms", "#roomname", "#subtabs"]) NODES[k] = el("div", {});
       let sheet = null; document.body.append = n => { sheet = n; }; globalThis.palOpen = () => { out.palette = true; };
-      go("Looks"); renderShell(); const nav = NODES["#rooms"].kids, more = nav[nav.length - 1];
+      go("Nodes"); renderShell(); const nav = NODES["#rooms"].kids, more = nav[nav.length - 1];
       out.more = [more.attrs["data-room"], more.attrs.class, text(more)];
       out.vaults = nav.filter(n => n.attrs && n.attrs["data-group"] === "vaults").map(n => n.attrs["data-room"]);
       more.attrs.onclick(); out.sheet = text(sheet);
@@ -918,10 +919,10 @@ def test_the_phone_bar_folds_the_vaults_search_and_updates_into_more():
       button(sheet, "Machine").attrs.onclick(); out.machine = tab;
       go("Story"); renderShell(); out.engineMore = NODES["#rooms"].kids.slice(-1)[0].attrs.class;""")
     assert out["more"][0] == "more" and out["more"][1] == "more on" and "More" in out["more"][2]  # a vault is open: More is the lit item
-    assert out["vaults"] == ["library", "looks", "suite", "nodes", "machine", "learn", "settings", "about"]  # hidden from the phone bar by studio.css
-    for words in ("Agent", "Studio Vaults", "Library", "Looks", "Filmmaker Suite", "Nodes", "Machine", "Learn", "Settings", "Search", "⌘K", "Updates"):
+    assert out["vaults"] == ["library", "suite", "nodes", "machine", "learn", "settings", "about"]  # hidden from the phone bar by studio.css
+    for words in ("Apps & Looks", "Agent", "Studio Vaults", "Library", "Filmmaker Suite", "Nodes", "Machine", "Learn", "Settings", "Search", "⌘K", "Updates"):
         assert words in out["sheet"], words
-    assert "Looks" in out["on"]
+    assert "Nodes" in out["on"]
     assert out["updates"] == "Updates" and out["palette"] and out["machine"] == "Machine" and out["engineMore"] == "more"
 
 
@@ -996,7 +997,7 @@ def test_back_returns_to_the_last_page_home_goes_home_and_the_stack_is_bounded()
       go("Voice"); go("Library"); go("Library"); renderShell(); out.homeShown = !home.hidden; out.backOn = !back.disabled; out.stack = [...SHELL.history]; out.pushed = [...pushed];
       goBack(); out.back1 = tab; goBack(); out.back2 = tab; goBack(); out.back3 = tab;
       go("Music"); goHome(); out.home = tab;
-      for (let i = 0; i < 80; i++) go(i % 2 ? "Voice" : "Looks"); out.bounded = SHELL.history.length;
+      for (let i = 0; i < 80; i++) go(i % 2 ? "Voice" : "Nodes"); out.bounded = SHELL.history.length;
       // the browser's Back: the hash changes, go() runs with fromHash, takes the page off the stack and pushes nothing
       SHELL.history.length = 0; pushed.length = 0; go("Story"); go("Video"); const before = pushed.length;
       go("Story", { fromHash: true }); out.hash = [tab, SHELL.history.slice(-1)[0] || null, pushed.length - before];
@@ -1045,7 +1046,7 @@ def test_settings_shows_its_five_sections_and_the_look_saves():
 
 def test_layout_hides_and_orders_rooms_and_a_hidden_room_stays_in_the_palette():
     out = run("""for (const k of ["#rooms", "#roomname", "#subtabs"]) NODES[k] = el("div", {});
-      SET.data = { layout: { hidden: ["looks", "learn"], order: [] } };
+      SET.data = { layout: { hidden: ["nodes", "learn"], order: [] } };
       renderShell(); out.nav = NODES["#rooms"].kids.filter(n => n.attrs && n.attrs["data-room"]).map(n => n.attrs["data-room"]);
       out.pal = palActions().filter(a => a.hint === "hidden from the sidebar").map(a => a.label);
       SET.section = "layout"; const page = viewSettings();
@@ -1053,8 +1054,8 @@ def test_layout_hides_and_orders_rooms_and_a_hidden_room_stays_in_the_palette():
       out.machineSwitch = !!find(find(page, n => n.attrs && n.attrs["data-room"] === "machine"), n => n.attrs && n.attrs.role === "switch");
       SET.data = { layout: { hidden: [], order: ["sound", "story"] } }; renderShell();
       out.reordered = NODES["#rooms"].kids.filter(n => n.attrs && n.attrs["data-group"] === "engines").map(n => n.attrs["data-room"]);""")
-    assert "looks" not in out["nav"] and "learn" not in out["nav"] and "machine" in out["nav"] and "settings" in out["nav"] and "agent" in out["nav"]
-    assert out["pal"] == ["Looks", "Learn"]
+    assert "nodes" not in out["nav"] and "learn" not in out["nav"] and "machine" in out["nav"] and "settings" in out["nav"] and "agent" in out["nav"]
+    assert out["pal"] == ["Nodes", "Learn"]
     assert out["order"].index("sound") < out["order"].index("previs")
     assert not out["machineSwitch"]  # Machine always stays: no switch to hide it
     assert out["reordered"][:2] == ["sound", "story"]
@@ -1428,13 +1429,13 @@ def test_a_stream_that_goes_quiet_without_an_error_is_opened_again():
 
 
 def test_the_back_pill_takes_the_browsers_back_and_adds_no_page():
-    """Nodes → Looks → Back: the browser's own Back, so its Forward leads to Looks and its Back does not return to Looks."""
+    """Nodes → Library → Back: the browser's own Back, so its Forward leads to Library and its Back does not return to Library."""
     out = run("""const stack = [{ state: null, hash: "#Home" }]; let at = 0, backs = 0;
       globalThis.history = { get state() { return stack[at].state; }, pushState(s, t, u) { stack.splice(at + 1); stack.push({ state: s, hash: u }); at++; },
         replaceState(s, t, u) { stack[at] = { state: s, hash: u }; }, back() { backs++; at--; go(stack[at].hash.slice(1), { fromHash: true }); } };
-      go("Nodes"); go("Looks"); goBack(); out.after = [tab, at, stack.length, backs, [...SHELL.history]];
+      go("Nodes"); go("Library"); goBack(); out.after = [tab, at, stack.length, backs, [...SHELL.history]];
       go("Voice"); history.replaceState(null, "", "#Voice"); goBack(); out.fallback = [tab, backs];""")
-    assert out["after"] == ["Nodes", 1, 3, 1, ["Home"]]  # back on Nodes, one entry back, nothing pushed; Forward still holds Looks
+    assert out["after"] == ["Nodes", 1, 3, 1, ["Home"]]  # back on Nodes, one entry back, nothing pushed; Forward still holds Library
     assert out["fallback"] == ["Nodes", 1]  # where the browser's entry is not the app's last page, Back still goes there
 
 
@@ -1579,21 +1580,19 @@ def test_the_night_shift_room_plans_the_picked_film_and_keeps_the_home_panel():
     assert out["nsFilm"] == "f-new" and out["sent"]["film"] == "f-new" and out["stay"] == "Night shift" and out["home"]
 
 
-def test_looks_has_a_train_a_lora_segment_and_the_tally_stays_on_looks():
+def test_train_a_lora_is_a_page_of_apps_and_looks_and_an_old_link_to_looks_opens_that_room():
     out = run(ROOM_STANDINS + """
       globalThis.LORAS = []; globalThis.HUB = { groups: [], tab: "all", q: "", mine: false };
       globalThis.loadLoras = async () => {}; globalThis.hubWatch = () => {}; globalThis.sizeText = n => n + " B";
+      globalThis.AP = { cat: "style", q: "orbit", looks: false, mine: true }; TABS.push("Apps");
       answers["/api/train"] = { ready: true, spark: true, missing: [], datasets: [], runs: [], limits: { items: 8 }, sizes: { standard: { label: "928x512", per_step: 110 } } };
-      go("Looks"); let page = viewLooks(); const seg = find(page, n => n.attrs && n.attrs.class === "seg-ctl" && n.attrs.role === "tablist");
-      out.segs = seg.kids.map(text); out.on = seg.kids.filter(n => n.attrs.class === "on").map(text); out.looks = text(page);
-      out.tally = !!find(page, n => n.attrs && /looktally/.test(n.attrs.class || "")); out.search = !!find(page, n => n.attrs && n.attrs["aria-label"] === "Search looks");
-      button(seg, "Train a LoRA").attrs.onclick(); viewLooks(); await settle(); page = viewLooks(); out.train = text(page);
-      out.trainOn = find(page, n => n.attrs && n.attrs.role === "tablist").kids.filter(n => n.attrs.class === "on").map(text);
-      out.trainTally = !!find(page, n => n.attrs && /looktally/.test(n.attrs.class || "")); out.trainSearch = !!find(page, n => n.attrs && n.attrs["aria-label"] === "Search looks");
-      button(page, "Looks").attrs.onclick(); out.back = LK.train;""")
-    assert out["segs"] == ["Looks", "Train a LoRA"] and out["on"] == ["Looks"] and out["tally"] and out["search"]
-    assert "Train a LoRA" in out["train"] and "Start training" in out["train"] and out["trainOn"] == ["Train a LoRA"]
-    assert not out["trainTally"] and not out["trainSearch"] and out["back"] is False
+      go("Train"); out.room = [tab, roomOf("Train").id, TAB_NAMES.Train]; viewTrain(); await settle(); const page = viewTrain(); out.train = text(page);
+      button(page, "My looks").attrs.onclick(); out.mine = [tab, AP.cat, AP.looks, AP.q];
+      AP.cat = "style"; AP.q = "orbit"; AP.mine = true; go("Voice"); go("Looks"); out.old = [tab, AP.looks, AP.mine, AP.cat, AP.q];""")
+    assert out["room"] == ["Train", "apps", "Train a LoRA"]
+    assert "Train a LoRA" in out["train"] and "Start training" in out["train"] and "Apps & Looks" in out["train"]
+    assert out["mine"] == ["Apps", "mine", False, ""]                    # back to the looks made here
+    assert out["old"] == ["Apps", True, False, "all", ""]                # an old link: the room, on its looks alone
 
 
 def test_production_has_a_rough_cut_tab_and_edit_a_finish_tab():
@@ -1614,14 +1613,14 @@ def test_the_palette_and_the_more_sheet_name_every_new_room():
       const acts = palActions(); out.labels = acts.map(a => a.label);
       const run = label => { acts.find(a => a.label === label).run(); return tab; };
       out.go = ["Cast & Places", "Director", "Night shift", "Motion graphics", "Finish"].map(run);
-      run("Train a LoRA"); out.train = [tab, LK.train]; SL.p = FILM("f-new", "Night Bus"); run("Rough cut"); out.rough = [tab, SL.view];
+      run("Train a LoRA"); out.train = tab; SL.p = FILM("f-new", "Night Bus"); run("Rough cut"); out.rough = [tab, SL.view];
       let sheet = null; document.body.append = n => { sheet = n; };
       go("Director"); renderShell(); const more = NODES["#rooms"].kids.slice(-1)[0]; out.moreOn = more.attrs.class; more.attrs.onclick(); out.sheet = text(sheet);
       button(sheet, "Night shift").attrs.onclick(); out.fromSheet = tab; clearTimeout(slTimer);""")
     for label in ("Cast & Places", "Director", "Night shift", "Motion graphics", "Finish", "Rough cut", "Train a LoRA"):
         assert label in out["labels"], label
     assert out["go"] == ["Cast & Places", "Director", "Night shift", "Graphics", "Finish"]
-    assert out["train"] == ["Looks", True] and out["rough"] == ["Production", "rough"]
+    assert out["train"] == "Train" and out["rough"] == ["Production", "rough"]
     assert out["moreOn"] == "more on"  # a room the phone bar folds away: More is lit
     for words in ("Creative Engines", "Cast & Places", "Director", "Night shift", "Studio Vaults"):
         assert words in out["sheet"], words

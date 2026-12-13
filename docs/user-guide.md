@@ -16,8 +16,8 @@ Feature reference and screenshots. Availability depends on the selected runtime,
 | **Previs** | **Sound** |
 | ![Edit: timeline, Resolve, dailies, Library](screenshots/edit.webp) | ![Nodes: a canvas over the studio's jobs](screenshots/nodes.webp) |
 | **Edit** | **Nodes** |
-| ![Looks: the LoRA hub as a style library](screenshots/looks.webp) | ![Looks: one card a look, with its licence and size](screenshots/looks-cards.webp) |
-| **Looks** | **Looks, the cards** |
+| ![Apps & Looks: every tool and every look as a one-click app](screenshots/looks.webp) | ![Apps & Looks: a look's card, with its author, its licence and Remove](screenshots/looks-cards.webp) |
+| **Apps & Looks** | **Apps & Looks, the looks** |
 | ![Wasserman's Filmmaker Suite, built in](screenshots/filmmaker-suite.webp) | ![Machine: live readings and storage on a DGX Spark](screenshots/machine.png) |
 | **Wasserman's Filmmaker Suite** | **Machine** |
 
@@ -61,8 +61,8 @@ where you trust everyone. Only private ranges are taken; a public one, or `0.0.0
 
 On the phone:
 
-- **Bottom bar**: Story, Image, Video, Previs, Sound and Edit, one tap each. **More** opens the Agent, the Library,
-  Looks, Wasserman's Filmmaker Suite, Nodes, Machine, Learn, Settings, search and updates.
+- **Bottom bar**: Story, Image, Video, Previs, Sound and Edit, one tap each. **More** opens Apps & Looks, the Agent, the
+  Library, Wasserman's Filmmaker Suite, Nodes, Machine, Learn, Settings, search and updates.
 - **Home** keeps the composer on top: pick *Clip with sound*, *Picture*, *Voice* or *Song*, describe it, *Generate*.
 - **The queue** is the line above the bar; tap the arrow to see what is rolling and what is next. Renders keep going
   on the computer when the phone sleeps or leaves.
@@ -74,14 +74,20 @@ On the phone:
 | **Home** | **More** | **An engine: Video** |
 ## Using the studio
 
-### Apps
+### Apps & Looks
 
-**Apps**, at the top of the sidebar, is every tool of the Studio as a one-click app, in nine kinds: Cinema,
-Characters, Camera, Effects, Styles, Sound, Finish, Filmmaker Suite and Studio. Search by name or pick a kind. An app
-opens the Studio's own form with its model, LoRA or start already chosen. A LoRA app that is not installed yet opens
-Looks on that LoRA (Install, then open the app again); a Library action (Character Swap, Restyle, Fix, Extend, Remove
-a person, Upscale, Captions, Turnaround) asks for the clip or picture first, from your newest takes. What this machine
-cannot run says why on its card. Every app is also in ⌘K.
+**Apps & Looks**, at the top of the sidebar, is every tool of the Studio and every look (a LoRA) as a one-click app,
+in ten kinds: Cinema, Characters, Camera, Effects, Styles, My looks, Sound, Finish, Filmmaker Suite and Studio. Search
+by name or pick a kind. An app opens the Studio's own form with its model, LoRA or start already chosen. A Library
+action (Character Swap, Restyle, Fix, Extend, Remove a person, Upscale, Captions, Turnaround) asks for the clip or
+picture first, from your newest takes. What this machine cannot run says why on its card. Every app is also in ⌘K.
+
+A look is installed on its own card: a card marked **Install** asks with the LoRA's licence, downloads it and shows
+how far it is; the card then opens Create with the look on. Under each look are its author (the name opens the LoRA's
+page), its licence and **Remove**, which moves its file to the trash folder. A Library action that needs a LoRA
+(Upscale, Remove a person, Turnaround) installs it the same way. **Looks only** shows the looks alone, of every kind,
+and **Installed only** the ones on this machine. **My looks** holds **Train a LoRA**, **Add your own LoRA** (a file or
+a download address, a trigger word and a strength) and every look you trained or added.
 
 ![Create: text to video with FastH3](../samples/ui_create_fasth3.png)
 
