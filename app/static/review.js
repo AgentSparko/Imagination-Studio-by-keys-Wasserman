@@ -60,7 +60,7 @@ function rvDrawOn(ctx, w, h, marks) { const size = Math.max(3, Math.round(w / 40
 function rvPlace() { const m = RV.mount; if (!m || !m.svg || !m.player.isConnected) return; const v = m.player, r = rvFit(v.clientWidth, v.clientHeight, v.videoWidth, v.videoHeight);
   Object.assign(m.svg.style, { left: v.offsetLeft + v.clientLeft + r.x + "px", top: v.offsetTop + v.clientTop + r.y + "px", width: r.w + "px", height: r.h + "px" }); m.svg.setAttribute("width", r.w); m.svg.setAttribute("height", r.h); rvRefresh(); }
 function rvRefresh() { const m = RV.mount; if (!m || !m.svg) return; const d = RV.draft, showing = RV.showing && (RV.review ? RV.review.comments : []).find(n => n.id === RV.showing);
-  rvPaint(m.svg, d || showing || { shapes: [] }); m.svg.classList.toggle("drawing", !!(d && d.scope !== "video" && RV.tool !== "move")); m.svg.dataset.tool = d ? RV.tool : ""; }
+  rvPaint(m.svg, d || showing || { shapes: [] }); m.svg.classList.toggle("drawing", !!(d && d.scope !== "video" && RV.tool !== "move")); m.svg.dataset.tool = d ? RV.tool : ""; m.player.controls = !d; }
 // a placement in the player at a source time, paused there
 function rvWhenLoaded(v) { return new Promise(resolve => { if (v.readyState >= 1) return resolve(); const done = () => { v.removeEventListener("loadedmetadata", done); resolve(); }; v.addEventListener("loadedmetadata", done); setTimeout(done, 4000); }); }
 function rvWhenSeeked(v) { return new Promise(resolve => { if (!v.seeking && v.readyState >= 2) return resolve(); const done = () => { v.removeEventListener("seeked", done); resolve(); }; v.addEventListener("seeked", done); setTimeout(done, 4000); }); }
@@ -68,7 +68,7 @@ async function rvGoTo(index, seconds) { const m = RV.mount; if (m.at() !== index
 function rvSeekNote(note) { const m = RV.mount, i = m.tl.findIndex(c => c.id === note.clipId); if (i < 0) return toast("That clip is not on the timeline any more"); RV.showing = note.id;
   const start = note.sourceStartUs == null ? null : note.sourceStartUs / 1e6; rvGoTo(i, start).then(() => { rvRefresh(); rvDrawTime(); }); }
 const rvNow = () => { const m = RV.mount, i = m.at(), c = m.tl[i]; return c ? { index: i, clip: c, seconds: m.player.currentTime || 0 } : null; };
-function rvDrawTime() { const n = document.querySelector("[data-rv=time]"), now = RV.mount && rvNow(); if (n && now) n.textContent = rvClock(rvUs(rvSequence(RV.mount.tl, now.index, now.seconds))) + " · clip " + (now.index + 1); rvPlayhead(); const d = RV.draft, s = document.querySelector("[data-rv=span]"); if (s && d) s.textContent = d.scope === "video" ? "the whole clip" : d.scope === "range" ? rvClock(d.startUs) + " to " + (d.endUs == null ? "…" : rvClock(d.endUs)) : "at " + rvClock(d.startUs); }
+function rvDrawTime() { const n = document.querySelector("[data-rv=time]"), now = RV.mount && rvNow(); if (n && now) n.textContent = rvClock(rvUs(rvSequence(RV.mount.tl, now.index, now.seconds))) + " / " + rvClock(rvUs(rvTotal(RV.mount.tl))) + " · clip " + (now.index + 1); rvPlayhead(); const d = RV.draft, s = document.querySelector("[data-rv=span]"); if (s && d) s.textContent = d.scope === "video" ? "the whole clip" : d.scope === "range" ? rvClock(d.startUs) + " to " + (d.endUs == null ? "…" : rvClock(d.endUs)) : "at " + rvClock(d.startUs); }
 
 // ---------- the bar under the picture: the whole sequence, a dot for every note ----------
 const rvTotal = tl => tl.reduce((s, c) => s + rvLength(c), 0);
@@ -78,9 +78,27 @@ function rvAtSequence(tl, seconds) { let at = 0; for (let i = 0; i < tl.length; 
 function rvWhere(note) { const tl = RV.mount ? RV.mount.tl : [], i = tl.findIndex(c => c.id === note.clipId); if (i < 0) return Infinity; if (note.scope === "video") return rvSequence(tl, i, Number(tl[i].in) || 0); const live = note.live || {}; return (live.sequenceStartUs ?? note.sequenceStartUs ?? 0) / 1e6; }
 const rvSent = n => !!n.sentAt && n.sentAt >= (n.updatedAt || "");
 function rvPlayhead() { const n = document.querySelector("[data-rv=playhead]"), m = RV.mount, now = m && rvNow(), total = m ? rvTotal(m.tl) : 0; if (!n || !now || !(total > 0)) return; n.style.left = Math.max(0, Math.min(100, rvSequence(m.tl, now.index, now.seconds) / total * 100)) + "%"; }
-function rvBarClick(e) { const m = RV.mount, bar = e.currentTarget, total = rvTotal(m.tl); if (!(total > 0)) return; const r = bar.getBoundingClientRect(), to = rvAtSequence(m.tl, Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * total); if (!to) return;
-  const d = RV.draft; if (d && to.index !== m.tl.findIndex(c => c.id === d.clipId)) return toast("Save or cancel the note first: it is on another clip");
-  if (!d) RV.showing = null; rvGoTo(to.index, to.seconds).then(() => { if (RV.draft && RV.draft.scope !== "video") rvSetStart(); rvRefresh(); rvDrawTime(); if (!RV.draft) rvDrawList(); }); }
+// The transport under the picture: play and pause, a frame either way, and the bar dragged to any moment, as in any
+// player. It works while a note is being written too (the marks on the picture take the pointer there, so the
+// player's own controls are out of reach): the note then moves to the moment the bar is let go at, inside its own clip.
+function rvToggle() { const m = RV.mount, v = m && m.player; if (!v || !m.tl.length) return; if (!v.currentSrc) return m.load(0, true);
+  if (!v.paused) return v.pause(); const now = rvNow(), c = now && now.clip, end = c ? (Number(c.out) > Number(c.in) ? Number(c.out) : Number(c.duration) || 0) : 0;
+  if (c && end && v.currentTime >= end - 0.06) {   // at a clip's end: on to the next one; after the last, the sequence again; a note's own clip again
+    if (!RV.draft) return m.load(now.index + 1 < m.tl.length ? now.index + 1 : 0, true); v.currentTime = Number(c.in) || 0; }
+  v.play().catch(() => {}); }
+function rvDrawPlay() { const b = document.querySelector("[data-rv=play]"), v = RV.mount && RV.mount.player; if (!b || !v) return; const playing = !v.paused && !v.ended;
+  b.textContent = playing ? "❚❚" : "▶"; b.title = (playing ? "Pause" : "Play") + " (Space)"; b.setAttribute("aria-label", playing ? "Pause" : "Play"); b.classList.toggle("on", playing); }
+function rvFrame(by) { rvStep(by * RV_FRAME); if (RV.draft && RV.draft.scope !== "video") setTimeout(() => { rvSetStart(); rvDrawBar(); }, 120); }
+// the pointer's place on the bar → the player there. A note being written keeps the player inside the note's clip
+function rvScrubTo(clientX, bar) { const m = RV.mount, total = rvTotal(m.tl); if (!(total > 0)) return null; const r = bar.getBoundingClientRect(); let at = Math.max(0, Math.min(1, (clientX - r.left) / r.width)) * total;
+  const d = RV.draft, own = d ? m.tl.findIndex(c => c.id === d.clipId) : -1; if (own >= 0) { const from = rvSequence(m.tl, own, Number(m.tl[own].in) || 0); at = Math.max(from, Math.min(from + Math.max(0, rvLength(m.tl[own]) - 0.01), at)); }
+  const to = rvAtSequence(m.tl, at); if (!to) return null; if (m.at() !== to.index || !m.player.currentSrc) m.load(to.index, false); m.player.currentTime = to.seconds; return to; }
+function rvBarDown(e) { const m = RV.mount, bar = e.currentTarget; if (!m || !m.tl.length || e.button > 0 || (e.target.closest && e.target.closest("button"))) return; e.preventDefault();
+  RV.scrub = { playing: !m.player.paused && !RV.draft }; m.player.pause(); if (!RV.draft) RV.showing = null; try { bar.setPointerCapture(e.pointerId); } catch { /* a pointer that is already gone */ }
+  bar.classList.add("scrubbing"); rvScrubTo(e.clientX, bar); rvDrawTime(); rvRefresh(); }
+function rvBarMove(e) { if (!RV.scrub) return; rvScrubTo(e.clientX, e.currentTarget); rvDrawTime(); }
+function rvBarUp(e) { const held = RV.scrub, m = RV.mount; if (!held || !m) return; RV.scrub = null; const bar = e.currentTarget; bar.classList.remove("scrubbing"); if (e.type === "pointerup") rvScrubTo(e.clientX, bar);
+  rvWhenLoaded(m.player).then(() => rvWhenSeeked(m.player)).then(() => { if (RV.mount !== m) return; if (RV.draft && RV.draft.scope !== "video") { rvSetStart(); rvDrawBar(); } rvRefresh(); rvDrawTime(); if (!RV.draft) rvDrawList(); if (held.playing) m.player.play().catch(() => {}); }); }
 function rvDrawBar() { const n = document.querySelector("[data-rv=bar]"), m = RV.mount; if (!n || !m) return; const total = rvTotal(m.tl), kids = []; if (!(total > 0)) { n.replaceChildren(); return; }
   const pc = s => Math.max(0, Math.min(100, s / total * 100)) + "%"; let at = 0; m.tl.forEach((c, i) => { if (i) kids.push(el("i", { class: "rv-cut", style: "left:" + pc(at) })); at += rvLength(c); });
   for (const note of RV.review ? RV.review.comments : []) { const i = m.tl.findIndex(c => c.id === note.clipId); if (i < 0 || (RV.filter !== "all" && note.status !== RV.filter && note.id !== RV.showing)) continue; const live = note.live || {};
@@ -112,7 +130,9 @@ function rvEscape() { const d = RV.draft; if (!d) return; const has = d.text.tri
 function rvKey(e) { if (!RV.mount || typeof tab === "undefined" || tab !== "Editor" || !RV.mount.player.isConnected || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === "Escape" && RV.draft) { e.preventDefault(); return rvEscape(); }
   const t = e.target; if (t && t.matches && t.matches("input, textarea, select, [contenteditable]")) return;
-  if ((e.key === "c" || e.key === "C") && !RV.draft && RV.mount.tl.length) { e.preventDefault(); rvBegin(); } }
+  if ((e.key === "c" || e.key === "C") && !RV.draft && RV.mount.tl.length) { e.preventDefault(); return rvBegin(); }
+  if (e.shiftKey || !RV.mount.tl.length || (t && t.closest && t.closest("button, a, summary, [role=button], .tl"))) return;   // a focused button keeps its own Space; the clip strip its own arrows
+  if (e.key === " ") { e.preventDefault(); rvToggle(); } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); rvFrame(e.key === "ArrowLeft" ? -1 : 1); } }
 // the draft's moment, here and now
 function rvSetStart() { const d = RV.draft, now = rvNow(); if (!d || !now || now.clip.id !== d.clipId) return toast("Stay on the note's clip"); d.startUs = rvUs(now.seconds); if (d.endUs != null && d.endUs <= d.startUs) d.endUs = null; rvDrawTime(); }
 function rvSetEnd() { const d = RV.draft, now = rvNow(); if (!d || !now || now.clip.id !== d.clipId) return toast("Stay on the note's clip"); const end = rvUs(now.seconds); if (end <= d.startUs) return toast("Move forward from the start first"); d.endUs = end; rvDrawTime(); }
@@ -251,15 +271,23 @@ function reviewEditor(given) { const v = given.player, stage = given.stage; RV.p
   svg.addEventListener("pointerup", e => { if (RV.draft && RV.draft.stroke) { rvEnd(RV.draft, rvNormal(e.clientX, e.clientY, svg.getBoundingClientRect())); rvRefresh(); rvDrawDraftControls(); const box = document.querySelector("[data-rv=text]"); if (box) box.focus({ preventScroll: true }); } });  // back to the words: Enter saves
   svg.addEventListener("pointercancel", () => { if (RV.draft) RV.draft.stroke = null; rvRefresh(); });
   const keep = () => { const now = rvNow(); if (now && now.clip.id) RV.at[RV.project] = { clipId: now.clip.id, seconds: now.seconds }; rvDrawTime(); };
-  v.addEventListener("loadedmetadata", rvPlace); v.addEventListener("resize", rvPlace); v.addEventListener("timeupdate", keep); v.addEventListener("seeked", keep); v.addEventListener("play", () => { if (!RV.draft) { RV.showing = null; rvRefresh(); } });
+  v.addEventListener("loadedmetadata", rvPlace); v.addEventListener("resize", rvPlace); v.addEventListener("timeupdate", keep); v.addEventListener("seeked", keep); v.addEventListener("play", () => { if (!RV.draft) { RV.showing = null; rvRefresh(); } rvDrawPlay(); });
+  // paused while a note on one moment is being written: the note is at the moment the picture stopped on
+  v.addEventListener("pause", () => { rvDrawPlay(); const d = RV.draft, now = rvNow(); if (d && d.scope === "time" && !RV.scrub && now && now.clip.id === d.clipId) { rvSetStart(); rvDrawBar(); } });
+  v.addEventListener("ended", rvDrawPlay);
   if (typeof ResizeObserver === "function") { m.observer = new ResizeObserver(rvPlace); m.observer.observe(v); } window.addEventListener("resize", rvPlace);
   clearInterval(RV.timer); RV.timer = setInterval(rvPoll, 3000); if (RV.timer && RV.timer.unref) RV.timer.unref();
   if (!RV.keys && typeof document !== "undefined" && document.addEventListener) { document.addEventListener("keydown", rvKey); RV.keys = true; }
   const panel = el("div", { class: "rv-panel" }, el("div", { class: "rv-head" }, el("h3", { style: "margin:0" }, "Notes"), el("div", { class: "rv-filters", "data-rv": "filters" })),
     el("div", { "data-rv": "draft-slot" }), el("div", { "data-rv": "list", class: "rv-list" }), el("div", { "data-rv": "compare" }), el("div", { class: "rv-actions", "data-rv": "actions" }), el("div", { "data-rv": "send" }));
   // under the picture: the sequence with a dot for every note, and the one button that starts a note where the player is
-  const under = el("div", { class: "rv-under" }, el("div", { class: "rv-bar", "data-rv": "bar", title: "The whole sequence. Click to go there; a dot is a note.", onclick: rvBarClick }),
-    el("div", { class: "rv-under-row" }, el("button", { class: "fit primary", "data-rv": "add", disabled: !m.tl.length, title: "Pauses here so you can say what should change at this moment (C)", onclick: rvBegin }, "+ Note here", el("kbd", {}, "C")), el("span", { class: "rv-tip", "data-rv": "tip" }), el("span", { class: "rv-time", "data-rv": "time" })));
+  const under = el("div", { class: "rv-under" },
+    el("div", { class: "rv-transport" }, el("button", { type: "button", class: "rv-play", "data-rv": "play", disabled: !m.tl.length, title: "Play (Space)", "aria-label": "Play", onclick: rvToggle }, "▶"),
+      el("button", { type: "button", class: "small fit rv-frame", disabled: !m.tl.length, title: "One frame back (←)", "aria-label": "One frame back", onclick: () => rvFrame(-1) }, "‹"),
+      el("button", { type: "button", class: "small fit rv-frame", disabled: !m.tl.length, title: "One frame on (→)", "aria-label": "One frame on", onclick: () => rvFrame(1) }, "›"),
+      el("div", { class: "rv-bar", "data-rv": "bar", title: "The whole sequence. Drag to any moment; a dot is a note.", onpointerdown: rvBarDown, onpointermove: rvBarMove, onpointerup: rvBarUp, onpointercancel: rvBarUp }),
+      el("span", { class: "rv-time", "data-rv": "time" })),
+    el("div", { class: "rv-under-row" }, el("button", { class: "fit primary", "data-rv": "add", disabled: !m.tl.length, title: "Pauses here so you can say what should change at this moment (C)", onclick: rvBegin }, "+ Note here", el("kbd", {}, "C")), el("span", { class: "rv-tip", "data-rv": "tip" })));
   const wrap = el("div", { class: "rv-wrap" }, el("div", { class: "rv-left" }, stage, under), panel);
   // notes that went out before this page was opened: their conversation is looked at once, so a send that failed is said here too
   rvRead().then(() => { if (RV.mount !== m) return; const kept = rvKept(); if (kept && kept.thread && !RV.sent && rvOpenNotes().some(rvSent)) RV.sent = { thread: kept.thread, count: 0, status: "working", asked: 1, quiet: true }; rvDrawAll(); }).catch(() => {});

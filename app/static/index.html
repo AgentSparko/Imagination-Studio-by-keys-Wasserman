@@ -1000,7 +1000,7 @@ function viewEditor() {
     // the page, as everywhere else: taking it over on the strip left the page unable to scroll under the pointer.
     // Ctrl and the wheel (a trackpad's pinch too) stays the browser's zoom
     const strip = el("div", { class: "tl", "data-keep-scroll": "timeline", title: "Shift and the mouse wheel scrolls the timeline sideways", onwheel: e => { if (e.shiftKey && !e.ctrlKey && strip.scrollWidth > strip.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); strip.scrollLeft += e.deltaY; } } }); const mark = () => [...strip.children].forEach((n, i) => n.classList.toggle("on", i === at));
-    player.addEventListener("timeupdate", () => { const c = tl[at]; if (!c) return; const [, b] = span(c); if (player.currentTime >= b - 0.04 && !player.paused) { if (at + 1 < tl.length) load(at + 1, true); else player.pause(); } });
+    player.addEventListener("timeupdate", () => { const c = tl[at]; if (!c) return; const [, b] = span(c); if (player.currentTime >= b - 0.04 && !player.paused) { if (at + 1 < tl.length && !(typeof reviewBusy === "function" && reviewBusy())) load(at + 1, true); else player.pause(); } });   // a note being written keeps the player on its clip
     player.addEventListener("ended", () => { if (at + 1 < tl.length) load(at + 1, true); });
     const total = () => tl.reduce((s, c) => { const [a, b] = span(c); return s + Math.max(b - a, 0); }, 0);
     // a clip is dragged onto another to take its place (as ← and → do one step at a time)

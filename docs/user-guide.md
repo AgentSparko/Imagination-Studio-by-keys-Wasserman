@@ -352,7 +352,11 @@ scenes keep their distance; a quiet film is raised by 12 dB at most and no peak 
 **+ Note here**): the player pauses there and you type what should change. Click the picture to pin the spot, or drag
 to box it; **Draw** and **Arrow** mark it freehand, and **More** makes the note about a stretch of time or the whole
 clip. **Enter** saves the note, **Shift+Enter** starts a new line, **Esc** cancels. Every note is a dot on the bar under
-the picture: click a dot to see its frame and its marks, click the bar to go anywhere in the sequence.
+the picture: click a dot to see its frame and its marks.
+
+Under the picture are the player's own buttons: **play and pause** (Space), **one frame back and on** (the left and
+right arrows), and the **bar**, which you drag to any moment of the whole sequence. They work while a note is being
+written too: drag the bar, or play and pause, and the note moves to the moment you stop on, inside its own clip.
 
 **Send notes to the agent** sends every open note at once, each with its marked frame, to one conversation in the
 Agent room that this project keeps. The agent re-edits or regenerates what the notes ask for, puts the new versions on

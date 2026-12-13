@@ -100,6 +100,29 @@ def test_clicking_a_note_loads_its_placement_and_its_time():
     assert out["range"] == "00:14.20 to 00:15.80" and "not on the timeline" in out["toast"]
 
 
+def test_the_bar_is_dragged_to_any_moment_and_the_button_plays_and_pauses():
+    out = run("""const player = { currentTime: 0, readyState: 4, seeking: false, paused: true, currentSrc: "a", controls: true,
+        pause() { this.paused = true; }, play() { this.paused = false; return Promise.resolve(); }, addEventListener() {}, removeEventListener() {} };
+      let at = 0; const loads = [], tl = [{ id: "clip-a", in: 0, out: 4, duration: 5 }, { id: "clip-b", in: 1, out: 0, duration: 7 }];   // 4 s, then 6 s: 10 s in all
+      RV.mount = { player, tl, at: () => at, load: (i, play) => { loads.push([i, !!play]); at = i; if (play) player.paused = false; }, svg: null };
+      document.querySelector = () => null;
+      const bar = { getBoundingClientRect: () => ({ left: 100, width: 1000 }), setPointerCapture() {}, classList: { add() {}, remove() {} } }, ev = (type, x) => ({ type, clientX: x, button: 0, currentTarget: bar, target: bar, preventDefault() {}, pointerId: 1 });
+      rvBarDown(ev("pointerdown", 300)); out.down = [at, player.currentTime];                 // 2 s into the sequence: clip a at 2 s
+      rvBarMove(ev("pointermove", 800)); out.moved = [at, player.currentTime, loads.length];   // 7 s: clip b, 3 s after its in point of 1 s
+      rvBarUp(ev("pointerup", 5000)); out.end = [at, player.currentTime];                      // past the bar's end: the last moment
+      // a note being written on clip a keeps the bar inside that clip, and moves to where the bar is let go
+      at = 0; player.currentTime = 1; RV.draft = { ...rvBlank(), id: "n", clipId: "clip-a", scope: "time", text: "", startUs: 1000000, endUs: null };
+      rvBarDown(ev("pointerdown", 900)); rvBarUp(ev("pointerup", 900)); await new Promise(r => setTimeout(r, 20)); out.note = [at, Math.round(player.currentTime * 100) / 100, RV.draft.startUs];
+      RV.draft = null; at = 0; player.currentTime = 2; player.paused = true;
+      rvToggle(); out.playing = !player.paused; rvToggle(); out.paused = player.paused;
+      player.currentTime = 3.99; rvToggle(); out.next = loads[loads.length - 1];              // at a clip's end: the next clip plays
+      at = 1; player.paused = true; player.currentTime = 7; rvToggle(); out.again = loads[loads.length - 1];   // after the last: the sequence again
+      player.paused = true; player.currentTime = 2; rvFrame(1); out.frame = Math.round((player.currentTime - 2) * 24 * 100) / 100;""")
+    assert out["down"] == [0, 2] and out["moved"] == [1, 4, 1] and out["end"][0] == 1 and round(out["end"][1], 2) == 7
+    assert out["note"] == [0, 3.99, 3990000]
+    assert out["playing"] and out["paused"] and out["next"] == [1, True] and out["again"] == [0, True] and out["frame"] == 1
+
+
 def test_saving_a_note_is_sent_with_its_place_and_retried_after_a_conflict():
     out = run("""RV.project = "p1"; RV.review = review;
       let puts = 0; api = async (path, body, method) => { calls.push([path, body, method]); if (method === "PUT") { puts++; if (puts === 1) throw new Error("the notes changed since this page read them: reload them and try again"); return { ...review, comments: body.comments }; } return review; };
