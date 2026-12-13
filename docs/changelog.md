@@ -4,7 +4,7 @@
 
 Historical release notes, retained as written for provenance. Old install commands, requirements and limitations describe their releases, not current support. Start with the [README](../README.md) or [Windows guide](windows.md).
 
-## New in 4.6.0 (2026-12-13)
+## New in 5.0.0 (2026-12-13)
 
 **Change a clip you already made**, **notes the agent carries out**, and **one room for every app and look**. The
 engines are the same as 4.2.1's, and so is the carrier image. To update, `git pull` and restart; the updater does this
