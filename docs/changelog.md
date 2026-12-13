@@ -33,6 +33,8 @@ by itself on a Mac and a DGX Spark. The new parts are optional installs on a DGX
   Fix far faces and a trim as tools.
 - **The text encoder is chosen for a clip**: where a second MiniMax H3 text encoder is installed, a clip whose prompt
   describes violent action runs with it and every other clip keeps the regular one. A named encoder is always kept.
+  On a DGX Spark or an RTX Pro 6000 the installer adds that file when you ask for it (`--uncensored-encoder`, or its
+  row in the list): it is not part of `--all` and starts unticked.
 - **Export** has a Loudness choice (online, -14 LUFS, or as mixed), and a clip with no sound, such as a title card, no
   longer fails a timeline export.
 - **Learn** has lessons for every room and every app, a search box and a list of goals that opens the right lesson.

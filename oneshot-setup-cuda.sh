@@ -45,6 +45,13 @@
 #                                             # install fetches it, 27 GB more). It moves this install's ComfyUI to
 #                                             # v0.45.1, the first with the model. MiniMax-H3-Image Community License: the
 #                                             # same territory limits as MiniMax H3. Not part of --all: ask for it by name
+#   bash oneshot-setup-spark.sh --uncensored-encoder  # add a second MiniMax H3 text encoder, 15.7 GB more: the Studio
+#                                             # chooses it by itself for a FastH3 clip whose prompt has violent or
+#                                             # mature action, and every other clip keeps the regular one
+#                                             # (app/encoders.py). A third party's file: sakamakismile's NVFP4 build of
+#                                             # an uncensored Qwen3-VL-32B encoder for MiniMax H3, at a pinned revision,
+#                                             # SHA-256 checked; Apache-2.0 on its model card. NVFP4 needs a Blackwell
+#                                             # GPU (a DGX Spark, an RTX Pro 6000). Not part of --all: ask for it by name
 #   bash oneshot-setup-spark.sh --music       # add MiniMax Music 3 for the Music tab, 22 GB more: its DiT (fp16), text encoder
 #                                             # (pruned, bf16) and decoder, read by ComfyUI and by TensorFold's CUDA engine,
 #                                             # which it builds too (spark/build-music3.sh). MiniMax-Music3 Community License:
@@ -95,7 +102,7 @@
 #                                             # Tesseract is free under Mirage's own terms (not open source); the converter is
 #                                             # MIT. Part of every install; --no-finish leaves it out
 #   bash oneshot-setup-spark.sh --yes         # the plain install without the checklist a terminal shows first (every part
-#                                             # ticked there; Enter installs them all); any other flag also leaves it out
+#                                             # of --all ticked there; Enter installs those); any other flag also leaves it out
 #   bash oneshot-setup-spark.sh --no-memguard # leave out the machine memory guard (scripts/memguard.py: a systemd user unit that
 #                                             # has the Studio give memory back before the OOM killer; docs/memory-guard.md)
 #   bash oneshot-setup-spark.sh --memguard-stop-foreign  # let that guard stop your own model servers under the floor (off by default)
@@ -129,7 +136,7 @@ COMFY_COMMIT=b9b290e43f1eb379946dfeb013faf9bbefa1a618  # v0.42.0 and later: Comf
 # MiniMax-H3-Image is in ComfyUI from v0.45.1: an install that has asked for it (--h3-image, or its checkpoint is on
 # disk) is moved there and stays there. Measured on a DGX Spark at this commit: FastH3 clips and the picture models as before.
 COMFY_H3IMAGE_COMMIT=02457b8c8cad2da1801ef69bd9c6d654c751d32c
-# In a terminal with no feature flag: the checklist of parts (scripts/install-checklist.sh), every part ticked; what is
+# In a terminal with no feature flag: the checklist of parts (scripts/install-checklist.sh), every part of --all ticked; what is
 # ticked becomes this script's own flags below. --yes, any flag, no terminal: no list. (On a Mac oneshot-setup.sh shows it.)
 # shellcheck source=scripts/install-checklist.sh
 . "$HERE/scripts/install-checklist.sh"
@@ -148,13 +155,13 @@ fi
 # written down in this repo to copy, and the resolver keeps them beside the torch pinned here.
 TORCH_PIN=(torch==2.14.1 torchvision==0.29.1)  # requirements.lock; scripts/setup-comfy.sh pins the same pair
 STUDIO_PIN=(huggingface_hub==1.33.0 fastapi==0.142.2 uvicorn==0.54.0 python-multipart==0.0.32 pillow==12.3.0)  # requirements.lock
-IMAGE_ONLY=0; RENDER=1; VERIFY=0; REF2VA=0; MOTION=0; VOICE=0; UPGRADE=0; LORAS=""; H3_BASE=0; WORKFLOWS=1; IMAGE_EDIT=0; FLUX3=0; MOSS=0; H3IMAGE=0; MUSIC=0; SOUND=0; SOUND_LEGACY=0; BOLT=0; TRAIN=0; GRAPHICS=""; FINISH=""; YUE2=0; YUE2_FTW=0; SWAP=0; REMAKE=0; MEMGUARD=1; MEMGUARD_FOREIGN=0; LAYERS=0; FACES=0
+IMAGE_ONLY=0; RENDER=1; VERIFY=0; REF2VA=0; MOTION=0; VOICE=0; UPGRADE=0; LORAS=""; H3_BASE=0; WORKFLOWS=1; IMAGE_EDIT=0; FLUX3=0; MOSS=0; H3IMAGE=0; MUSIC=0; SOUND=0; SOUND_LEGACY=0; BOLT=0; TRAIN=0; GRAPHICS=""; FINISH=""; YUE2=0; YUE2_FTW=0; SWAP=0; REMAKE=0; MEMGUARD=1; MEMGUARD_FOREIGN=0; LAYERS=0; FACES=0; UNCENSORED_TE=0
 for arg in "$@"; do
   case "$arg" in
     # --sound also asks for Stable Audio Open: Small SFX has no measured memory estimate on a DGX Spark yet, so Open is
     # the model a sound effect renders with there. Without access to its gated page it is skipped, as before.
     --sound-legacy) SOUND=1; SOUND_LEGACY=1;;
-    --ref2va) REF2VA=1;; --swap) SWAP=1;; --remake) REMAKE=1;; --faces) FACES=1;; --layers) LAYERS=1;; --h3-base) H3_BASE=1;; --image-edit) IMAGE_EDIT=1;; --flux3) FLUX3=1;; --moss) MOSS=1;; --h3-image) H3IMAGE=1;; --music) MUSIC=1;; --yue2) YUE2=1;; --yue2-ftw) YUE2=1; YUE2_FTW=1;; --bolt) BOLT=1;; --train) TRAIN=1;; --graphics) GRAPHICS=1;; --no-graphics) GRAPHICS=0;; --finish) FINISH=1;; --no-finish) FINISH=0;; --sound) SOUND=1; SOUND_LEGACY=1;; --motion) MOTION=1;; --voice) VOICE=1;; --image-only) IMAGE_ONLY=1;; --no-render) RENDER=0;; --verify) VERIFY=1; RENDER=0;; --upgrade) UPGRADE=1; RENDER=0; MOTION=1;;
+    --ref2va) REF2VA=1;; --swap) SWAP=1;; --remake) REMAKE=1;; --faces) FACES=1;; --layers) LAYERS=1;; --h3-base) H3_BASE=1;; --image-edit) IMAGE_EDIT=1;; --flux3) FLUX3=1;; --moss) MOSS=1;; --h3-image) H3IMAGE=1;; --uncensored-encoder) UNCENSORED_TE=1;; --music) MUSIC=1;; --yue2) YUE2=1;; --yue2-ftw) YUE2=1; YUE2_FTW=1;; --bolt) BOLT=1;; --train) TRAIN=1;; --graphics) GRAPHICS=1;; --no-graphics) GRAPHICS=0;; --finish) FINISH=1;; --no-finish) FINISH=0;; --sound) SOUND=1; SOUND_LEGACY=1;; --motion) MOTION=1;; --voice) VOICE=1;; --image-only) IMAGE_ONLY=1;; --no-render) RENDER=0;; --verify) VERIFY=1; RENDER=0;; --upgrade) UPGRADE=1; RENDER=0; MOTION=1;;
     --all) SWAP=1; REMAKE=1; FACES=1; LAYERS=1; REF2VA=1; H3_BASE=1; IMAGE_EDIT=1; FLUX3=1; MOSS=1; MUSIC=1; YUE2=1; YUE2_FTW=1; SOUND=1; BOLT=1; VOICE=1; MOTION=1; TRAIN=1; GRAPHICS=1; FINISH=1;;  # every feature
     --no-workflows) WORKFLOWS=0;;
     --no-memguard) MEMGUARD=0;; --memguard-stop-foreign) MEMGUARD_FOREIGN=1;;  # the machine memory guard (scripts/memguard.py)
@@ -192,6 +199,7 @@ if [ "$UPGRADE" = 1 ]; then
   [ ! -s "$MODELS/FLUX3-K-Comfy/diffusion_models/flux3_image_klein_sd_bf16.safetensors" ] || FLUX3=1
   [ ! -s "$MODELS/MOSS-Image-Comfy/diffusion_models/moss_image_sft_bf16.safetensors" ] || MOSS=1
   [ ! -s "$MODELS/MiniMax-H3-Image-Comfy/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors" ] || H3IMAGE=1
+  [ ! -s "$MODELS/FastH3-Comfy/text_encoders/qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors" ] || UNCENSORED_TE=1
   [ ! -s "$MODELS/MiniMax-Music3-Comfy/diffusion_models/minimax_music3_dit_fp16.safetensors" ] || MUSIC=1
   [ ! -x "${YUE2_HOME:-$PREFIX/yue2}/venv/bin/python" ] || YUE2=1
   [ ! -s "${YUE2_WEIGHTS:-${YUE2_HOME:-$PREFIX/yue2}/weights}/YuE2-RS-FTW-4.6B/.checked" ] || YUE2_FTW=1
@@ -287,6 +295,7 @@ if [ "$IMAGE_ONLY" = 0 ]; then
   [ "$MOSS" = 0 ] || ! missing "$MODELS/MOSS-Image-Comfy/diffusion_models/moss_image_sft_bf16.safetensors" || NEED=$((NEED + 31))
   [ "$H3IMAGE" = 0 ] || ! missing "$MODELS/MiniMax-H3-Image-Comfy/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors" || NEED=$((NEED + 23 + ($([ -s "$MODELS/FastH3-Comfy/text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors" ] && echo 0 || echo 27))))
   [ "$MUSIC" = 0 ] || ! missing "$MODELS/MiniMax-Music3-Comfy/diffusion_models/minimax_music3_dit_fp16.safetensors" || NEED=$((NEED + 23))
+  [ "$UNCENSORED_TE" = 0 ] || ! missing "$MODELS/FastH3-Comfy/text_encoders/qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors" || NEED=$((NEED + 16))
   [ "$YUE2" = 0 ] || ! missing "${YUE2_WEIGHTS:-${YUE2_HOME:-$PREFIX/yue2}/weights}/YuE2-3B/model.safetensors" || NEED=$((NEED + 14))
   [ "$YUE2_FTW" = 0 ] || ! missing "${YUE2_WEIGHTS:-${YUE2_HOME:-$PREFIX/yue2}/weights}/YuE2-RS-FTW-4.6B/.checked" || NEED=$((NEED + 10))
   [ "$SOUND" = 0 ] || ! missing "$MODELS/Sound-Comfy/checkpoints/stable_audio_3_small_sfx.safetensors" || NEED=$((NEED + 3))
@@ -457,6 +466,49 @@ if [ "$IMAGE_ONLY" = 0 ]; then
     text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors vae/minimax_h3_video_vae_int8_convrot.safetensors \
     vae/minimax_h3_audio_vae_fp32.safetensors
   got "FastH3 transformer (bf16), H3 text encoder (8-bit), video decoder (8-bit) and audio decoder"
+fi
+
+# The uncensored text encoder (--uncensored-encoder, never part of --all): a second MiniMax H3 text encoder that the
+# Studio chooses by itself for a FastH3 clip whose prompt has violent or mature action; every other clip keeps the
+# regular one (app/encoders.py). A third party's file, so it comes from a pinned revision and its SHA-256 is checked
+# before it is put where the Studio looks. hf download resumes an interrupted download from .download. NVFP4 runs on
+# Blackwell GPUs only (compute capability 10 or later). --verify reports it wherever it is on disk.
+UNCENSORED_REPO=sakamakismile/Qwen3-VL-32B-Heretic-MiniMax-H3-NVFP4; UNCENSORED_REVISION=2814607c9e6034e2cf2c76da82f996d179567551
+UNCENSORED_FILE=qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors; UNCENSORED_BYTES=15683129587
+UNCENSORED_SHA256=a166c7bbbe66a22065159e478335fee4a633c4a3e3bb34c8e8ac4cc91bf4996f
+UNCENSORED_DIR="$MODELS/FastH3-Comfy/text_encoders"
+[ "$VERIFY" = 0 ] || [ ! -s "$UNCENSORED_DIR/$UNCENSORED_FILE" ] || UNCENSORED_TE=1
+if [ "$UNCENSORED_TE" = 1 ] && [ "$IMAGE_ONLY" = 1 ]; then
+  echo "  - the uncensored text encoder is for FastH3 clips: left out of an --image-only install"
+elif [ "$UNCENSORED_TE" = 1 ]; then
+  say "Uncensored text encoder: a second MiniMax H3 text encoder, NVFP4 (15.7 GB) -> $UNCENSORED_DIR"
+  UNCENSORED_HAS="$(stat -L -c %s "$UNCENSORED_DIR/$UNCENSORED_FILE" 2>/dev/null || echo 0)"
+  UNCENSORED_SM="$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -1 | tr -d ' ')"
+  if [ "$UNCENSORED_HAS" = "$UNCENSORED_BYTES" ]; then
+    got "Uncensored text encoder (NVFP4): the Studio chooses it for FastH3 clips with violent or mature action"
+  elif [ "$VERIFY" = 1 ] && [ "$UNCENSORED_HAS" != 0 ]; then
+    echo "  ! $UNCENSORED_FILE is $UNCENSORED_HAS bytes, not the $UNCENSORED_BYTES of the pinned file: bash oneshot-setup-spark.sh --uncensored-encoder fetches it again"
+  elif [ "$VERIFY" = 1 ]; then
+    die "missing in $UNCENSORED_DIR: $UNCENSORED_FILE (bash oneshot-setup-spark.sh --uncensored-encoder)"
+  elif [ "$UPGRADE" = 1 ]; then
+    echo "  ! missing in $UNCENSORED_DIR: $UNCENSORED_FILE: --upgrade fetches no weights (run oneshot-setup-spark.sh --uncensored-encoder without it)"
+  elif [ -n "$UNCENSORED_SM" ] && [ "${UNCENSORED_SM%%.*}" -lt 10 ] 2>/dev/null; then
+    echo "  ! this GPU (compute capability $UNCENSORED_SM) has no NVFP4 support: the uncensored text encoder is left out, every clip keeps the regular one"
+  else
+    echo "  A third party's file, not made by this project: sakamakismile's NVFP4 build of an uncensored Qwen3-VL-32B encoder"
+    echo "  for MiniMax H3. Its model card gives the licence as Apache-2.0 and says licensing follows the upstream"
+    echo "  repositories (MiniMax H3's own weights are under the MiniMax H3 Community License): https://huggingface.co/$UNCENSORED_REPO"
+    mkdir -p "$UNCENSORED_DIR/.download"
+    "$PREFIX/venv/bin/hf" download "$UNCENSORED_REPO" "$UNCENSORED_FILE" --revision "$UNCENSORED_REVISION" \
+      --local-dir "$UNCENSORED_DIR/.download" >/dev/null || die "the uncensored text encoder did not download: run this again (it resumes)"
+    [ "$(stat -L -c %s "$UNCENSORED_DIR/.download/$UNCENSORED_FILE" 2>/dev/null || echo 0)" = "$UNCENSORED_BYTES" ] \
+      && [ "$(sha256sum "$UNCENSORED_DIR/.download/$UNCENSORED_FILE" | cut -d' ' -f1)" = "$UNCENSORED_SHA256" ] \
+      || die "the uncensored text encoder did not download whole: run this again"
+    mv -f "$UNCENSORED_DIR/.download/$UNCENSORED_FILE" "$UNCENSORED_DIR/$UNCENSORED_FILE"
+    rm -rf "$UNCENSORED_DIR/.download"
+    got "Uncensored text encoder (NVFP4): the Studio chooses it for FastH3 clips with violent or mature action"
+    if bash "$HERE/spark/comfy.sh" status | grep -q running; then echo "  restart ComfyUI to see it: bash spark/comfy.sh stop (the next render starts it)"; fi
+  fi
 fi
 
 if [ "$REF2VA" = 1 ] && [ "$IMAGE_ONLY" = 0 ]; then
@@ -787,7 +839,7 @@ if [ "$UPGRADE" = 1 ]; then
   say "Upgraded: $INSTALLED -> $(cat "$PREFIX/VERSION"). Checking the install (restart the app to serve the new pages: scripts/app.sh)"
   [ "$SOUND_LEGACY" = 0 ] || set -- --sound-legacy
   [ "$SOUND_LEGACY" = 1 ] || set --
-  exec bash "$HERE/oneshot-setup-cuda.sh" --verify "$@" $([ "$IMAGE_ONLY" = 0 ] || echo --image-only) $([ "$REF2VA" = 0 ] || echo --ref2va) $([ "$SWAP" = 0 ] || echo --swap) $([ "$REMAKE" = 0 ] || echo --remake) $([ "$FACES" = 0 ] || echo --faces) $([ "$LAYERS" = 0 ] || echo --layers) $([ "$FLUX3" = 0 ] || echo --flux3) $([ "$MOSS" = 0 ] || echo --moss) $([ "$H3IMAGE" = 0 ] || echo --h3-image) $([ "$MUSIC" = 0 ] || echo --music) $([ "$YUE2" = 0 ] || echo --yue2) $([ "$YUE2_FTW" = 0 ] || echo --yue2-ftw) $([ "$SOUND" = 0 ] || echo --sound) $([ "$BOLT" = 0 ] || echo --bolt) $([ "$VOICE" = 0 ] || echo --voice) $([ "$TRAIN" = 0 ] || echo --train) $([ "$GRAPHICS" = 0 ] && echo --no-graphics || echo --graphics) $([ "$FINISH" = 0 ] && echo --no-finish || echo --finish)
+  exec bash "$HERE/oneshot-setup-cuda.sh" --verify "$@" $([ "$IMAGE_ONLY" = 0 ] || echo --image-only) $([ "$REF2VA" = 0 ] || echo --ref2va) $([ "$SWAP" = 0 ] || echo --swap) $([ "$REMAKE" = 0 ] || echo --remake) $([ "$FACES" = 0 ] || echo --faces) $([ "$LAYERS" = 0 ] || echo --layers) $([ "$FLUX3" = 0 ] || echo --flux3) $([ "$MOSS" = 0 ] || echo --moss) $([ "$H3IMAGE" = 0 ] || echo --h3-image) $([ "$UNCENSORED_TE" = 0 ] || echo --uncensored-encoder) $([ "$MUSIC" = 0 ] || echo --music) $([ "$YUE2" = 0 ] || echo --yue2) $([ "$YUE2_FTW" = 0 ] || echo --yue2-ftw) $([ "$SOUND" = 0 ] || echo --sound) $([ "$BOLT" = 0 ] || echo --bolt) $([ "$VOICE" = 0 ] || echo --voice) $([ "$TRAIN" = 0 ] || echo --train) $([ "$GRAPHICS" = 0 ] && echo --no-graphics || echo --graphics) $([ "$FINISH" = 0 ] && echo --no-finish || echo --finish)
 fi
 # The essential LoRA bundle: every preset of the LoRA hub, fetched once from its author's page into one folder laid out
 # by the hub's groups, then installed (oneshot-essential-bundle.sh). --loras=GROUPS takes some groups, --lora-bundle=PATH

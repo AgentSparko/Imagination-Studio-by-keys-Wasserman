@@ -32,6 +32,9 @@
 #   bash oneshot-setup.sh --h3-image    # also MiniMax-H3-Image as a picture model (text to picture and edits), on the same
 #                                       # ComfyUI, moved to v0.45.1 (50 GB; MiniMax-H3-Image Community License: the same
 #                                       # territory limits as MiniMax H3). Not part of --all: ask for it by name
+#   bash oneshot-setup.sh --uncensored-encoder  # not for a Mac: the second MiniMax H3 text encoder is an NVFP4 file, which
+#                                       # needs an NVIDIA Blackwell GPU (oneshot-setup-spark.sh --uncensored-encoder); said, and
+#                                       # left out here
 #   bash oneshot-setup.sh --graphics    # motion graphics: titles, captions, slideshows, music videos (scripts/setup-graphics.sh:
 #                                       # HyperFrames and GSAP, Node 22 if this Mac's is older, a browser; about 400 MB).
 #                                       # Part of every install; --no-graphics leaves it out
@@ -90,7 +93,7 @@ if [ "$(uname -s)" = Linux ]; then
   SPARK_ARGS=()
   for arg in "$@"; do
     case "$arg" in
-      --all|--yes|-y|--image-only|--no-render|--verify|--motion|--upgrade|--voice|--flux3|--music|--moss|--h3-image|--bolt|--sound|--graphics|--no-graphics|--finish|--no-finish|--train|--ref2va|--image-edit|--h3-base|--yue2|--yue2-ftw|--swap|--remake|--faces|--layers|--loras|--loras=*|--no-loras|--lora-bundle=*|--no-memguard|--memguard-stop-foreign) SPARK_ARGS+=("$arg");;
+      --all|--yes|-y|--image-only|--no-render|--verify|--motion|--upgrade|--voice|--flux3|--music|--moss|--h3-image|--uncensored-encoder|--bolt|--sound|--graphics|--no-graphics|--finish|--no-finish|--train|--ref2va|--image-edit|--h3-base|--yue2|--yue2-ftw|--swap|--remake|--faces|--layers|--loras|--loras=*|--no-loras|--lora-bundle=*|--no-memguard|--memguard-stop-foreign) SPARK_ARGS+=("$arg");;
       --upscale|--remove)
         if [ "$ON_CARD" = 1 ]; then echo "note: on this GPU $arg comes with --ref2va (spark/setup-workflows.sh): adding --ref2va"
         else echo "note: on a DGX Spark $arg comes with --ref2va (spark/setup-workflows.sh): adding --ref2va"; fi
@@ -174,6 +177,7 @@ for arg in "$@"; do
     --train) TRAIN=1;;  # a CUDA machine's (spark/setup-train.sh): said below and left out
     --yue2|--yue2-ftw|--swap|--remake|--faces|--layers) echo "  $arg: YuE2, Character Swap, Remake, Fix far faces and Layers run on Linux with an NVIDIA GPU (oneshot-setup-spark.sh $arg): left out on this Mac";;
     --upscale|--remove|--moss|--h3-image) COMFY_ARGS+=("$arg");;
+    --uncensored-encoder) echo "  $arg: not for a Mac. The uncensored text encoder is an NVFP4 file, which needs an NVIDIA Blackwell GPU (oneshot-setup-spark.sh $arg on a DGX Spark or an RTX Pro 6000): left out on this Mac";;
     --image-edit) IMAGE_EDIT=1;;
     --no-memguard) MEMGUARD=0;; --memguard-stop-foreign) MEMGUARD_FOREIGN=1;;  # the machine memory guard (scripts/memguard.py)
     --app) APP=1;;

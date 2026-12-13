@@ -164,8 +164,10 @@ of a file in ComfyUI's `text_encoders` folder); unset, it is MiniMax's own. On t
 engine, not the native one.
 In the app, *Text encoder* is *Regular* (MiniMax H3's own), any file found in the `text_encoders` folder beside the
 model (by its file name), or *Your own*: the path of a MiniMax H3 text encoder file on your machine (on a DGX Spark,
-the name of a file in ComfyUI's `text_encoders` folder). The Studio ships MiniMax H3's own text encoder and no other;
-it does not provide, check or recommend the file you choose. That file, its license and what you make with it are
+the name of a file in ComfyUI's `text_encoders` folder). The Studio ships MiniMax H3's own text encoder and no other.
+On a DGX Spark or an RTX Pro 6000 the installer adds one third-party file when you ask for it
+(`--uncensored-encoder`, see [Installation](installation.md)); beyond that it does not provide, check or recommend the
+file you choose. That file, its license and what you make with it are
 your own choice and responsibility.
 
 In the app, *Resolution → Custom* takes a width and a height (multiples of 32, each side 256 to 1536, at most

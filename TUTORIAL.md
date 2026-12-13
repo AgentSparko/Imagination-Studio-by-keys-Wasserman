@@ -56,12 +56,14 @@ commercial product must show "MiniMax-Music3" in its interface). The script prin
 
 **On a DGX Spark** the same `bash oneshot-setup.sh` installs the CUDA build (it hands over to
 `oneshot-setup-spark.sh`). It passes on every flag the CUDA install takes (`--all`, `--yes`, `--ref2va`, `--image-edit`,
-`--h3-base`, `--flux3`, `--moss`, `--h3-image`, `--music`, `--voice`, `--sound`, `--bolt`, `--motion`, `--train`, `--graphics`, `--finish`,
+`--h3-base`, `--flux3`, `--moss`, `--h3-image`, `--uncensored-encoder`, `--music`, `--voice`, `--sound`, `--bolt`, `--motion`, `--train`, `--graphics`, `--finish`,
 `--yue2`, `--yue2-ftw`, `--swap`, `--remake`, `--faces`, `--layers`, `--image-only`, `--no-render`, `--verify`, `--upgrade` and the LoRA flags). There is no `--turbo`, no `--app` and no 2x
 decoder there, and Finish runs Tesseract on a Mac over ssh (Settings → Connections). Five parts are only there:
 `--yue2` (YuE2 songs, the Music tab's default there, about 14 GB), `--swap` (the Library's Character Swap, 2.1 GB
 beside Ref2VA, which it adds), `--remake` (the Library's Remake, Viggle Remake, about 55 GB), `--faces` (the
-Library's Fix far faces, 41 MB) and `--layers` (Layer Lab, 3 GB); each is a row to tick in the checklist. The steps below are the same on both machines unless they
+Library's Fix far faces, 41 MB) and `--layers` (Layer Lab, 3 GB); each is a row to tick in the checklist.
+`--uncensored-encoder` (a second MiniMax H3 text encoder, 15.7 GB, that the Studio chooses by itself for clips with
+violent or mature action) is for those two machines as well; it is not part of `--all`, and its row starts unticked. The steps below are the same on both machines unless they
 say otherwise.
 
 **Prefer to let an agent do it?** Give Claude Code (or another coding agent) this:

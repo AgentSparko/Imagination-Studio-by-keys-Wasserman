@@ -98,6 +98,13 @@ are in the folded **Advanced** section under them, whose line reads *Advanced ·
 (LoRAs), text encoder*. Click it to open it; it is already open when a look, a text encoder, a custom size or a
 number of passes is set.
 
+When the text encoder is left as it is, the Studio chooses one for each FastH3 clip from text or a first frame: a clip
+whose prompt has violent or mature action runs with the second MiniMax H3 text encoder, where it is installed, and
+every other clip keeps the regular one. No installer adds that file unless you ask for it: on a DGX Spark or an RTX
+Pro 6000 run `bash oneshot-setup-spark.sh --uncensored-encoder`, or tick *Uncensored text encoder* in the install
+checklist (15.7 GB, a third party's file; see [Installation](installation.md)). It needs an NVIDIA Blackwell GPU, so
+a Mac keeps the regular encoder for every clip.
+
 | Choice | What it does |
 |---|---|
 | **The prompt goes to** | *Video with sound*; *Image only*: the picture model makes the pictures and stops there; or *Edit a picture*: it re-draws a picture you give it. |

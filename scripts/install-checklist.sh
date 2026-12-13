@@ -16,9 +16,11 @@
 #                                                 the list on stderr, the chosen flags on stdout
 #
 # A row: key|group|in the plain install|locked|size in MB|flag when ticked|flag when unticked|key it needs|name|description
-#   group "in" is Included (what the installer does with no flag, and with --yes), "opt" is Optional, larger. Every row
-#   starts ticked. A row's flag is printed only where its tick differs from the plain install, so the flags are the
-#   installer's own. Ticking a row ticks the row it needs; unticking that one unticks the row again.
+#   group "in" is Included (what the installer does with no flag, and with --yes), "opt" is Optional, larger, and "ask"
+#   is a part that is not part of --all: it starts unticked, a leaves it as it is and d unticks it again, so it is
+#   installed only when its own number is typed. Every other row starts ticked. A row's flag is printed only where its
+#   tick differs from the plain install, so the flags are the installer's own. Ticking a row ticks the row it needs;
+#   unticking that one unticks the row again.
 # Sizes are the installers' own (their headers and their disk estimate).
 #
 # Testing: STUDIO_CHECKLIST_INPUT is read instead of the terminal when it is set (printf %b: "7 8\n\n"), and the list
@@ -174,7 +176,8 @@ checklist_rows_cuda() {
     "swap|opt|0|0|23100|--swap|||Character Swap|A picture's character in place of a person in a clip (Ref2VA int8 with it; H3 licence: not EU, UK, KR, US)" \
     "remake|opt|0|0|55000|--remake|||Remake|Viggle Remake: recast people or change things in a clip (int8 and bf16; H3 licence: not EU, UK, KR, US)" \
     "layers|opt|0|0|3200|--layers|||Layers|Split a clip into layers by words: recolour, hide, write on them, depth fog and defocus, Resolve export" \
-    "faces|opt|0|0|41|--faces|||Fix far faces|A person's small, smeared face drawn again and pasted back (no weights of its own; H3 licence: not EU, UK, KR, US)"
+    "faces|opt|0|0|41|--faces|||Fix far faces|A person's small, smeared face drawn again and pasted back (no weights of its own; H3 licence: not EU, UK, KR, US)" \
+    "uncensored-encoder|ask|0|0|15700|--uncensored-encoder|||Uncensored text encoder|Chosen by the studio by itself for clips with violent or mature action; every other clip keeps the regular one. 15.7 GB, a third party's file (sakamakismile; Apache-2.0 on its model card)"
 }
 
 # a size in MB as people read it: 150 MB, 2.3 GB, 41 GB
@@ -195,7 +198,7 @@ checklist_run() {
   while IFS='|' read -r k g d l m o f nd nm ds; do
     [ -n "$k" ] || continue
     key[n]="$k"; group[n]="$g"; def[n]="$d"; lock[n]="$l"; mb[n]="$m"; on[n]="$o"; off[n]="$f"; needs[n]="$nd"
-    name[n]="$nm"; desc[n]="$ds"; tick[n]=1; n=$((n + 1))
+    name[n]="$nm"; desc[n]="$ds"; tick[n]=1; [ "$g" != ask ] || tick[n]=0; n=$((n + 1))
   done <<EOF
 $rows
 EOF
@@ -211,8 +214,14 @@ EOF
   while :; do
     # draw
     printf '\n%s\n' "$heading" >&2
-    for g in in opt; do
-      if [ "$g" = in ]; then printf '\n  Included\n' >&2; else printf '\n  Optional, larger\n' >&2; fi
+    for g in in opt ask; do
+      case "$g" in
+        in) printf '\n  Included\n' >&2;;
+        opt) printf '\n  Optional, larger\n' >&2;;
+        *) j=0; while [ "$j" -lt "$n" ] && [ "${group[j]}" != ask ]; do j=$((j + 1)); done
+           [ "$j" -lt "$n" ] || continue
+           printf '\n  Only when you tick its number (not part of a, d or --all)\n' >&2;;
+      esac
       i=0
       while [ "$i" -lt "$n" ]; do
         if [ "${group[i]}" = "$g" ]; then
@@ -232,7 +241,7 @@ EOF
       || printf '  That is more than the free space: untick some parts, or free some space first.\n' >&2;; esac
     [ -z "$note" ] || printf '  %s\n' "$note" >&2
     printf '\n  Type numbers to tick or untick (3, or 3 5 7, or 4-6), a for all, n for none of the optional ones,\n' >&2
-    printf '  d to tick everything again. Press Enter to install what is ticked. Ctrl-C stops without installing.\n' >&2
+    printf '  d to go back to the start. Press Enter to install what is ticked. Ctrl-C stops without installing.\n' >&2
     [ -z "$said" ] || printf '\n  %s\n' "$said" >&2
     said=""
     printf '  > ' >&2
@@ -247,9 +256,9 @@ EOF
       i=0
       while [ "$i" -lt "$n" ]; do
         case "$1" in
-          a) tick[i]=1;;
-          n) [ "${group[i]}" != opt ] || tick[i]=0;;
-          d) tick[i]=1;;
+          a) [ "${group[i]}" = ask ] || tick[i]=1;;
+          n) [ "${group[i]}" = in ] || tick[i]=0;;
+          d) tick[i]=1; [ "${group[i]}" != ask ] || tick[i]=0;;
         esac
         i=$((i + 1))
       done

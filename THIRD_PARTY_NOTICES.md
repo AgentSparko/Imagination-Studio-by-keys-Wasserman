@@ -594,3 +594,21 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+# Third-party notices: the second MiniMax H3 text encoder
+
+`--uncensored-encoder` (`oneshot-setup-cuda.sh`, DGX Spark and RTX Pro 6000 only) downloads one file that the Studio
+chooses by itself for a FastH3 clip whose prompt has violent or mature action (`app/encoders.py`). Nothing of it is in
+this repository.
+
+## Qwen3-VL-32B-Heretic-MiniMax-H3-NVFP4, by sakamakismile (Lna-Lab)
+
+- `qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors` from `sakamakismile/Qwen3-VL-32B-Heretic-MiniMax-H3-NVFP4`
+  (<https://huggingface.co/sakamakismile/Qwen3-VL-32B-Heretic-MiniMax-H3-NVFP4>, revision
+  `2814607c9e6034e2cf2c76da82f996d179567551`), 15,683,129,587 bytes, SHA-256
+  `a166c7bbbe66a22065159e478335fee4a633c4a3e3bb34c8e8ac4cc91bf4996f`. Its model card gives the licence as
+  Apache License 2.0 and says licensing follows the upstream repositories, with MiniMax H3's own weights under the
+  MiniMax H3 Community License.
+- It is a mixed-precision NVFP4 re-quantization of `ethanfel/Qwen3-VL-32B-Ultra-Heretic-H3-ComfyUI-INT8-ConvRot`
+  (Apache License 2.0 on its model card), which is built from `llmfan46/Qwen3-VL-32B-Instruct-ultra-uncensored-heretic`
+  (Apache License 2.0 on its model card), itself made from `Qwen/Qwen3-VL-32B-Instruct` (Apache License 2.0).

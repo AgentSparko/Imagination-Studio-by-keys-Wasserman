@@ -532,6 +532,18 @@ Qwen-Image-2.1-Turbo (#10). **gsp-agent (@gsp-agent)** found the cause (Hugging 
 as one file with no index, and mflux's loader opens the index without looking) and wrote the workaround, an index
 built from the file's header, that the studio now makes itself.
 
+## The second MiniMax H3 text encoder: sakamakismile (Lna-Lab), ethanfel, llmfan46 and the Qwen team
+
+**sakamakismile** (Lna-Lab) made **Qwen3-VL-32B-Heretic-MiniMax-H3-NVFP4**
+(<https://huggingface.co/sakamakismile/Qwen3-VL-32B-Heretic-MiniMax-H3-NVFP4>), the file
+`qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors` that `--uncensored-encoder` installs on a DGX Spark or an RTX Pro
+6000. It is an NVFP4 re-quantization of **ethanfel**'s **Qwen3-VL-32B-Ultra-Heretic-H3-ComfyUI-INT8-ConvRot**, an
+uncensored MiniMax H3 text encoder, which is built from **llmfan46**'s
+**Qwen3-VL-32B-Instruct-ultra-uncensored-heretic**, made from the **Qwen team**'s **Qwen3-VL-32B-Instruct**. The
+Studio chooses it by itself for a FastH3 clip whose prompt has violent or mature action. Its model card gives the
+licence as Apache-2.0 and says licensing follows the upstream repositories, with MiniMax H3's own weights under the
+MiniMax H3 Community License. This pack ships none of it.
+
 ## Slate shots on a ComfyUI elsewhere, and on Comfy Cloud: 0eroiQ, AmbitiousRealism2025, Comfy Org
 
 **0eroiQ** wrote the Slate panel that sends a shot to a ComfyUI on another PC and brings the take back (#234).
