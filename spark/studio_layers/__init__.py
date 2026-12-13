@@ -7,6 +7,12 @@ StudioLayersFind   each word is found by SAM 3.1 (ComfyUI's own SAM 3 model) on 
                    pass that keeps finding new ones as they enter. Each word's objects become one layer: the tracker's
                    mask (1008x1008) brought to the clip's size and its edge refined against the picture itself (a
                    guided filter), so hair and fingers follow the picture rather than the tracker's grid.
+                   A thing can also be picked on the picture in place of a word: a click on it (SAM's point prompt,
+                   more clicks add to it or take a part away) or a line drawn round it (what SAM finds in the line's
+                   box, kept to the line; the drawn area itself where SAM finds nothing there). It is followed from the
+                   frame it was picked on, forwards and backwards.
+StudioLayersPick   what one such click or line catches on one frame, as a mask file: the page shows it before the clip
+                   is gone through.
 StudioLayersDepth  Depth Anything 3 Mono-Large (ComfyUI's own nodes' model), one frame at a time. Each frame's depth is put
                    on one scale with the frames before it, so the depth does not breathe from frame to frame, and its
                    edges are refined against the picture as the masks are.
@@ -123,6 +129,54 @@ def _detect(sam3, model, frame_hwc: torch.Tensor, prompts, threshold: float, mos
     return found
 
 
+def outline(points: list, H: int, W: int, device) -> torch.Tensor:
+    """The inside of a closed line (points in 0..1 of the picture, x then y) as a [H, W] bool mask: even-odd fill."""
+
+    Y = ((torch.arange(H, device=device, dtype=torch.float32) + 0.5) / H)[:, None]
+    X = ((torch.arange(W, device=device, dtype=torch.float32) + 0.5) / W)[None, :]
+    inside = torch.zeros((H, W), dtype=torch.bool, device=device)
+    for i, (x1, y1) in enumerate(points):
+        x2, y2 = points[(i + 1) % len(points)]
+        if y1 != y2:
+            inside ^= ((y1 > Y) != (y2 > Y)) & (X < (x2 - x1) * (Y - y1) / (y2 - y1) + x1)
+    return inside
+
+
+def _picked(sam3, frame_hwc: torch.Tensor, pick: dict, device, dtype, refine_iterations: int = 2):
+    """What a click or a drawn line on the picture catches in one frame: a full-size [H, W] mask (0/1, CPU), or None.
+    pick: {"points": [[x, y], ...], "minus": [[x, y], ...]} or {"lasso": [[x, y], ...]}, all in 0..1 of the picture."""
+
+    H, W = frame_hwc.shape[0], frame_hwc.shape[1]
+    image_in = comfy.utils.common_upscale(frame_hwc[None, ..., :3].movedim(-1, 1), 1008, 1008, "bilinear", crop="disabled")
+    frame = image_in.to(device=device, dtype=dtype)
+
+    def segment(**prompt) -> torch.Tensor:
+        logit = sam3.forward_segment(frame, **prompt)
+        for _ in range(max(0, refine_iterations - 1)):
+            logit = sam3.forward_segment(frame, mask_inputs=logit)
+        return F.interpolate(logit.float(), size=(H, W), mode="bilinear", align_corners=False).reshape(-1, H, W)[0] > 0
+
+    lasso = pick.get("lasso")
+    if lasso:
+        drawn = outline(lasso, H, W, device)
+        if not drawn.any():
+            return None
+        xs, ys = [x for x, _ in lasso], [y for _, y in lasso]
+        corners = torch.tensor([[[min(xs) * 1008, min(ys) * 1008], [max(xs) * 1008, max(ys) * 1008]]], device=device, dtype=dtype)
+        near = grow(drawn[None, None].float(), max(2, round(min(H, W) / 120)))[0, 0] > 0
+        caught = segment(box_inputs=corners) & near
+        # a line round a thing catches the thing; a line round a patch of wall is that patch
+        mask = caught if caught.sum() >= 0.25 * drawn.sum() else drawn
+    else:
+        points, minus = list(pick.get("points") or []), list(pick.get("minus") or [])
+        if not points:
+            return None
+        coords = torch.tensor([[[x * 1008, y * 1008] for x, y in points + minus]], dtype=dtype, device=device)
+        labels = torch.tensor([[1] * len(points) + [0] * len(minus)], dtype=torch.int32, device=device)
+        mask = segment(point_inputs={"point_coords": coords, "point_labels": labels})
+    return mask.float().cpu() if mask.any() else None
+
+
 def _track(sam3, images: torch.Tensor, initial, text_prompts, threshold, most, interval, device, dtype):
     """forward_video over `images` ([N, H, W, C]); returns per-object hard masks [n_obj, N, h, w] (bool, CPU)."""
 
@@ -171,6 +225,13 @@ class StudioLayersFind:
         with torch.inference_mode():
             for index, item in enumerate(wanted):
                 word, most = str(item["word"]).strip(), int(item.get("most") or 1)
+                pick = item.get("pick")
+                if pick:    # picked on the picture: the word is only its name
+                    at = max(0, min(N - 1, int(pick.get("frame") or 0)))
+                    mask = _picked(sam3, images[at], pick, device, dtype)
+                    found.append({"index": index, "word": word, "most": 1, "new": False, "anchor": at if mask is not None else None,
+                                  "objects": [(mask, 1.0)] if mask is not None else [], "prompts": None})
+                    continue
                 prompts = _encode(clip, word, device, dtype)
                 anchor, objects = None, []
                 for f in [0] + list(range(6, N, 6)):
@@ -242,6 +303,35 @@ class StudioLayersFind:
             json.dump({"layers": report, "timing": timing, "size": [W, H], "frames": N}, out)
         records.append(_record(path, sub, "find.json"))
         return {"ui": {"layers": records}}
+
+
+class StudioLayersPick:
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {
+            "image": ("IMAGE",), "model": ("MODEL",),
+            "pick": ("STRING", {"default": "{}", "multiline": True,
+                                "tooltip": 'JSON: {"points": [[0.4, 0.5]], "minus": []} or {"lasso": [[0.1, 0.1], ...]}, in 0..1 of the picture'}),
+            "folder": ("STRING", {"default": ""}),
+        }}
+
+    RETURN_TYPES = ()
+    FUNCTION = "run"
+    OUTPUT_NODE = True
+    CATEGORY = "studio"
+
+    def run(self, image, model, pick, folder):
+        path, sub = _folder(folder)
+        H, W = image.shape[1], image.shape[2]
+        mm.load_model_gpu(model)
+        device = mm.get_torch_device()
+        with torch.inference_mode():
+            mask = _picked(model.model.diffusion_model, image[0], json.loads(pick), device, model.model.get_dtype())
+        hard = (mask.numpy() > 0.5) if mask is not None else np.zeros((H, W), bool)
+        np.save(os.path.join(path, "pick.npy"), hard.astype(np.uint8) * 255)
+        with open(os.path.join(path, "pick.json"), "w") as out:
+            json.dump({"cover": round(float(hard.mean()), 5), "size": [W, H]}, out)
+        return {"ui": {"layers": [_record(path, sub, "pick.npy"), _record(path, sub, "pick.json")]}}
 
 
 def _stabilise(disparity: list, valid=None) -> list:
@@ -329,6 +419,7 @@ class StudioLayersDepth:
         return {"ui": {"layers": [_record(path, sub, "depth.npy"), _record(path, sub, "depth.json")]}}
 
 
-NODE_CLASS_MAPPINGS = {"StudioLayersFind": StudioLayersFind, "StudioLayersDepth": StudioLayersDepth}
+NODE_CLASS_MAPPINGS = {"StudioLayersFind": StudioLayersFind, "StudioLayersDepth": StudioLayersDepth, "StudioLayersPick": StudioLayersPick}
 NODE_DISPLAY_NAME_MAPPINGS = {"StudioLayersFind": "Layers: find and follow (SAM 3.1)",
+                              "StudioLayersPick": "Layers: what a click or a drawn line catches (SAM 3.1)",
                               "StudioLayersDepth": "Layers: depth (Depth Anything 3)"}

@@ -682,6 +682,13 @@ next frame.
    looking for new ones as they walk in (a crowd), in a pass of its own. A layer takes what matches on the first frame:
    say exactly what you mean when something similar is already in the picture (a parked bicycle before a cyclist rides
    in). Press **Find the layers**.
+
+   A thing can also be picked in the picture, with no words. Press **Click on it** or **Draw round it**, move the
+   slider under the picture to a frame that shows the thing, then click it or draw a line round it. What it catches
+   lights up in a second or two. Shift and click adds more of the same thing; Option (Alt) and click takes a part
+   away. A line drawn round a thing catches the thing; a line round a patch with no thing in it (part of a wall) is
+   that patch. Each pick becomes a layer called *picked 1*, *picked 2*; rename it under **Fine-tune what it looks
+   for**. It is followed through the whole clip from the frame you picked it on.
 2. **The editor opens by itself.** The clip plays with every layer; the clip opens again as you left it, and **Undo**
    and **Redo** step through what you did.
    - **Click a thing** in the picture, or its name in the list, to choose it. A line is drawn round it, with its name

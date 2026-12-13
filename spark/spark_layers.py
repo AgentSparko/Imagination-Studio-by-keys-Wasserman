@@ -88,20 +88,25 @@ def find(args) -> None:
     words = json.loads(args.words)
     if not isinstance(words, list) or not words or len(words) > 8:
         sys.exit("give one to eight words")
-    words = [{"word": str(w["word"]).strip()[:60], "most": max(1, min(16, int(w.get("most") or 1))), "new": bool(w.get("new"))}
+    words = [{"word": str(w["word"]).strip()[:60], "most": max(1, min(16, int(w.get("most") or 1))), "new": bool(w.get("new")),
+              **({"pick": dict(w["pick"])} if isinstance(w.get("pick"), dict) else {})}   # picked on the picture: the word is its name
              for w in words if str(w.get("word", "")).strip()]
     timing = {}
     t = time.time()
     clip = prepare(args.video, bundle, args.longest, args.frames)
     W, H = clip["size"]
     timing["prepare_s"] = round(time.time() - t, 2)
-    say(f"{clip['frames']} frames of {W}x{H}; finding " + ", ".join(f"“{w['word']}”" for w in words))
+    for w in words:
+        if w.get("pick"):
+            w["pick"]["frame"] = picked_frame(w["pick"], clip["frames"])
+    say(f"{clip['frames']} frames of {W}x{H}; finding " + ", ".join(
+        f"“{w['word']}”" + (f" (picked on frame {w['pick']['frame'] + 1})" if w.get("pick") else "") for w in words))
     # a person's hair, face, neck and hands, found in the same pass and kept out of their colour (paint_<i>.mkv)
     helpers = [{"word": w, "most": 8, "new": False} for w in core.PROTECT_WORDS] if any(core.PERSON.search(w["word"]) for w in words) else []
     # ComfyUI: SAM 3.1 and Depth Anything 3, with the studio's own two nodes
     sg.ensure_server("layers")
     have = sg.call("/object_info")
-    missing = [n for n in NODES if n not in have]
+    missing = [n for n in NODES + (("StudioLayersPick",) if any(w.get("pick") for w in words) else ()) if n not in have]
     if missing:
         sys.exit(f"ComfyUI has no node {', '.join(missing)}: run `bash spark/setup-layers.sh`, then `bash spark/comfy.sh stop`")
     if SAM not in wf.listed("CheckpointLoaderSimple", "ckpt_name"):
@@ -166,6 +171,8 @@ def find(args) -> None:
         start = core.first_seen(matte)
         entry = {"word": word["word"], "most": word["most"], "new": word["new"], "objects": seen["objects"],
                  "scores": seen["scores"], "frames_seen": seen["frames_seen"], "cover": seen["mean_cover"], "start": start}
+        if word.get("pick"):
+            entry["picked"] = word["pick"]
         if i in same:
             entry.update(objects=0, cover=0.0, frames_seen=0, same_as=words[same[i]]["word"])
         if start is None:
@@ -203,6 +210,72 @@ def find(args) -> None:
     shutil.rmtree(work, ignore_errors=True)
     say(json.dumps({"outputs": [str(bundle / "atlas.mp4"), str(bundle / "layers.json")], "action": "layers",
                     "layers": [{k: l[k] for k in ("word", "objects", "frames_seen", "cover", "hue", "same_as") if k in l} for l in layers], "timing": timing}))
+
+
+def picked_frame(pick: dict, frames: int) -> int:
+    """The frame of the prepared clip (24 a second) a pick was made on: `t` is the player's time in seconds."""
+
+    try:
+        at = float(pick.get("t") or 0)
+    except (TypeError, ValueError):
+        at = 0.0
+    return max(0, min(frames - 1, round(at * core.FPS)))
+
+
+def pick(args) -> None:
+    """What one click or drawn line catches on its frame, before the clip is gone through: <output>/pick.png, white
+    where the thing is and clear elsewhere, at the size Layers works at. The same frame and the same call as `find`."""
+
+    import cv2
+    import spark_generate as sg
+    import spark_workflows as wf
+
+    started = time.time()
+    folder = Path(args.output)
+    folder.mkdir(parents=True, exist_ok=True)
+    chosen = json.loads(args.pick)
+    probe = sg.probe_media(args.video)
+    if probe["video"] is None:
+        sys.exit(f"{args.video} has no picture")
+    width, height = probe["video"]
+    scale = min(1.0, args.longest / max(width, height))
+    W, H = int(width * scale) // 2 * 2, int(height * scale) // 2 * 2
+    at = picked_frame(chosen, SECONDS * core.FPS)
+    frame = folder / "frame.png"
+    for n in (at, 0):   # past the clip's end: its first frame
+        done = subprocess.run([core.ffmpeg(), "-v", "error", "-y", "-i", args.video, "-vf",
+                               f"fps={core.FPS},scale={W}:{H}:flags=lanczos:out_color_matrix=bt709:out_range=tv,setsar=1,select=eq(n\\,{n})",
+                               "-frames:v", "1", str(frame)], capture_output=True, text=True)
+        if not done.returncode and frame.is_file():
+            break
+    else:
+        sys.exit(f"the clip could not be read: {done.stderr.strip()[-300:]}")
+    sg.ensure_server("layers")
+    have = sg.call("/object_info")
+    if "StudioLayersPick" not in have:
+        sys.exit("ComfyUI has an older copy of the studio's layer nodes: run `bash spark/comfy.sh stop`, then pick again")
+    if SAM not in wf.listed("CheckpointLoaderSimple", "ckpt_name"):
+        sys.exit(f"{SAM} is not installed: run `bash spark/setup-layers.sh`")
+    name = f"layers_{uuid.uuid4().hex[:8]}"
+    w = {"1": {"class_type": "LoadImage", "inputs": {"image": sg.upload(str(frame))}},
+         "3": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": SAM}},
+         "4": {"class_type": "StudioLayersPick", "inputs": {"image": ["1", 0], "model": ["3", 0], "pick": json.dumps(chosen), "folder": name}}}
+    try:
+        saved, _ = wf.execute(w, "4")
+    finally:
+        sg.forget_uploads()
+    for items in saved.values():
+        for item in items:
+            wf.take(item, folder / item["filename"])
+    mask = np.load(folder / "pick.npy")
+    cover = float((mask > 127).mean())
+    if not cover:
+        sys.exit("nothing was caught there: click on the thing itself, or draw a line round it")
+    cv2.imwrite(str(folder / "pick.png"), np.dstack([np.full_like(mask, 255)] * 3 + [mask]))
+    for name in ("pick.npy", "pick.json", "frame.png"):
+        (folder / name).unlink(missing_ok=True)
+    say(json.dumps({"outputs": [str(folder / "pick.png")], "action": "layers-pick", "frame": at, "size": [W, H],
+                    "cover": round(cover, 5), "seconds": round(time.time() - started, 2)}))
 
 
 def load_bundle(bundle: Path) -> tuple[dict, np.ndarray, list, np.ndarray]:
@@ -479,6 +552,9 @@ def main() -> None:
     f.add_argument("--threshold", type=float, default=0.4); f.add_argument("--interval", type=int, default=4)
     f.add_argument("--longest", type=int, default=LONGEST)
     f.add_argument("--frames", type=int, default=0, help="at most this many frames (0: the clip's, up to 15 s)")
+    pk = sub.add_parser("pick")
+    pk.add_argument("--video", required=True); pk.add_argument("--pick", required=True); pk.add_argument("-o", "--output", required=True)
+    pk.add_argument("--longest", type=int, default=LONGEST)
     c = sub.add_parser("clean")
     c.add_argument("--bundle", required=True); c.add_argument("--layers", required=True); c.add_argument("--lora", required=True)
     c.add_argument("--window", type=int, default=22); c.add_argument("--steps", type=int, default=12)
@@ -492,7 +568,7 @@ def main() -> None:
     r.add_argument("--bundle", required=True); r.add_argument("--edits", required=True); r.add_argument("-o", "--output", required=True)
     r.add_argument("--resolve", default="", help="also write the Resolve folder, zipped, here")
     args = parser.parse_args()
-    {"find": find, "clean": clean, "fill-frame": fill_frame, "fill": fill, "render": render}[args.action](args)
+    {"find": find, "pick": pick, "clean": clean, "fill-frame": fill_frame, "fill": fill, "render": render}[args.action](args)
 
 
 if __name__ == "__main__":

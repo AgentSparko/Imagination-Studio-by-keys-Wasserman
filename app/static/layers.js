@@ -33,14 +33,81 @@ function layersToggle(name, most) { const i = layersHas(name); if (i >= 0) { LAY
   llDraw(); }
 // what the panel offers: everything found in the shot, and anything added by hand, each one click on or off
 function layersChoices() { const sug = LAYERS.sug || {}, typed = LAYERS.words.map(w => String(w.word).trim()).filter(Boolean), found = sug.found || [], names = found.map(f => f.name.toLowerCase());
-  const extra = typed.filter(w => !names.includes(w.toLowerCase())).map(w => ({ name: w, count: (LAYERS.words[layersHas(w)] || {}).most || 1 })), add = el("input", { placeholder: "Add something else", "aria-label": "Add something else to find", maxlength: 60 });
+  const mode = (LAYERS.pick || {}).mode, extra = typed.filter(w => !names.includes(w.toLowerCase())).map(w => ({ name: w, count: (LAYERS.words[layersHas(w)] || {}).most || 1 })), add = el("input", { placeholder: "Add something else", "aria-label": "Add something else to find", maxlength: 60 });
   const adding = () => { const v = add.value.trim(); add.value = ""; if (v && layersHas(v) < 0) layersToggle(v, 1); };
   add.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); adding(); } });
   return el("div", {}, el("div", { class: "ll-head" }, el("label", { style: "margin:0" }, sug.loading ? "Looking at the shot…" : found.length ? "Found in this shot · click to include or leave out" : "What to separate"),
       sug.loading ? null : el("button", { type: "button", class: "small fit", title: "Look at the shot again", onclick: () => layersSuggest(LAYERS.for, true) }, "Look again")),
     sug.why ? el("div", { class: "note m-flat" }, sug.why) : null,
     el("div", { class: "chips ly-choices" }, found.concat(extra).map(f => el("button", { type: "button", class: "small" + (layersHas(f.name) >= 0 ? " on" : ""), "aria-pressed": layersHas(f.name) >= 0 ? "true" : "false", onclick: () => layersToggle(f.name, f.count) }, f.name + (f.count > 1 ? " ×" + f.count : "")))),
-    el("div", { class: "ll-find", style: "margin-top:10px" }, add, el("button", { type: "button", class: "small fit", onclick: adding }, "Add"))); }
+    el("div", { class: "ll-find", style: "margin-top:10px" }, add, el("button", { type: "button", class: "small fit", onclick: adding }, "Add")),
+    el("div", { class: "ll-head", style: "margin-top:10px" }, el("label", { style: "margin:0" }, "Or pick it in the picture")),
+    el("div", { class: "chips ly-choices" }, [["click", "Click on it"], ["lasso", "Draw round it"]].map(([m, words]) => el("button", { type: "button", class: "small" + (mode === m ? " on" : ""), "aria-pressed": mode === m ? "true" : "false", onclick: () => { LAYERS.pick = { mode: mode === m ? null : m }; llDraw(); } }, words)),
+      mode ? el("button", { type: "button", class: "small", onclick: () => { LAYERS.pick = null; llDraw(); } }, "Done") : null),
+    mode ? el("div", { class: "note m-flat" }, "Move the slider under the picture to a frame that shows the thing, then " + (mode === "click" ? "click on it. Shift and click adds more of the same thing; Option (Alt) and click takes a part away." : "draw a line round it.") + " What it catches lights up; it is then followed through the clip.") : null,
+    lyPicked().map(w => w.see && w.see.why ? el("div", { class: "note m-flat", style: "color:var(--warn)" }, w.word + ": " + w.see.why) : w.see && !w.see.picture ? el("div", { class: "note m-flat" }, w.word + ": looking at what it catches…") : w.see ? el("div", { class: "note m-flat" }, w.word + ": lit up on the picture" + (Math.abs(lyNow() - w.pick.t) < 0.05 ? "" : ", on the frame it was picked on")) : null)); }
+
+// ------------------------------------------------------------------------------------------------- picking on the picture
+// A thing can be picked on the clip itself in place of a word (LAYERS.pick.mode "click" | "lasso"): a click on it, or a
+// line drawn round it. Each pick is a word of its own ("picked 1", only a name) with `pick`: {t, points, minus} or
+// {t, lasso}, places in 0..1 of the picture and t the player's second. A quick job ("layers-pick", spark_layers.py pick)
+// shows what it catches on that frame, in the layer's colour; "Find the layers" then follows it through the clip.
+const lyPicked = () => LAYERS.words.filter(w => w.pick);
+function lyPickName() { for (let n = 1; ; n++) if (layersHas("picked " + n) < 0) return "picked " + n; }
+// what a pick catches: the quick job is asked for and watched here (the page's own redraw waits while a field has the
+// focus), and its picture (white where the thing is) is drawn over the clip. A newer look at the same pick replaces this one
+function lyPickSee(w, path) { const see = w.see = {}, wait = ms => new Promise(r => setTimeout(r, ms));
+  api("/api/jobs", { kind: "layers-pick", params: { video: path, pick: w.pick } }).then(async job => { see.job = job.id; poll();
+    for (let n = 0; n < 200 && w.see === see && LAYERS.words.includes(w); n++) { await wait(n < 30 ? 400 : 1500); let now; try { now = await api("/api/jobs/" + job.id); } catch { continue; }
+      if (now.status === "done") { const picture = new Image(); picture.onload = lyStageDraw; picture.src = file(now.outputs[0]); see.picture = picture; return llDraw(); }
+      if (now.status === "failed" || now.status === "cancelled") { see.why = now.status === "cancelled" ? "stopped before it was looked at" : String(now.error || "it could not be looked at").trim().split("\n").pop().slice(0, 200); return llDraw(); } }
+  }).catch(e => { see.why = e.message; llDraw(); }); }
+// the clip with a canvas over it. Kept between redraws of the panel, so the clip stays on the frame it was left at
+function lyStage(o) { let st = LAYERS.stage;
+  if (!st || st.path !== o.path || !st.video.getAttribute("src")) {   // a new clip, or the page let go of this player when another room was opened (shell.js releaseMedia)
+    const video = el("video", { class: "ly-clip", src: file(o.path), controls: true, loop: true, playsinline: true, preload: "metadata", "aria-label": "The clip" }); video.muted = true;
+    const canvas = el("canvas", { class: "ly-pick", "aria-label": "The picture: click a thing, or draw a line round it" });
+    const seek = el("input", { type: "range", class: "ly-seek", min: 0, max: 1, step: 0.001, value: 0, "aria-label": "Frame of the clip", oninput: e => { video.currentTime = Number(e.target.value); } });
+    st = LAYERS.stage = { path: o.path, video, canvas, seek, line: null, box: el("div", { class: "ly-stage" }, video, canvas, seek) };
+    video.addEventListener("loadedmetadata", () => { seek.max = video.duration || 1; });
+    ["timeupdate", "seeked", "loadeddata"].forEach(n => video.addEventListener(n, () => { if (document.activeElement !== seek) seek.value = video.currentTime; lyStageDraw(); }));
+    if (window.ResizeObserver) new ResizeObserver(lyStageDraw).observe(video);
+    canvas.addEventListener("pointerdown", e => lyPickDown(e, o.path)); canvas.addEventListener("pointermove", lyPickMove); canvas.addEventListener("pointerup", () => lyPickUp(o.path));
+    canvas.addEventListener("pointercancel", () => { st.line = null; lyStageDraw(); }); }
+  const armed = !!(LAYERS.pick && LAYERS.pick.mode); st.box.classList.toggle("armed", armed); st.video.controls = !armed; if (armed) st.video.pause();
+  requestAnimationFrame(lyStageDraw); return st.box; }
+function lyStageDraw() { const st = LAYERS.stage; if (!st || !st.canvas.isConnected) return; const v = st.video, c = st.canvas, r = v.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  const w = Math.max(1, Math.round(r.width * d)), h = Math.max(1, Math.round(r.height * d)); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } c.style.height = r.height + "px";   // over the picture only, not the slider under it
+  const g = c.getContext("2d"), path = line => { g.beginPath(); line.forEach(([x, y], k) => k ? g.lineTo(x * w, y * h) : g.moveTo(x * w, y * h)); };
+  const dot = (x, y, fill, ring) => { g.beginPath(); g.arc(x * w, y * h, 6 * d, 0, 7); g.fillStyle = fill; g.fill(); g.strokeStyle = ring; g.stroke(); };
+  g.clearRect(0, 0, w, h); g.lineWidth = 2 * d;
+  LAYERS.words.forEach((word, i) => { const p = word.pick; if (!p) return; const colour = LY_COLOURS[i % 8], here = Math.abs(v.currentTime - p.t) < 0.05, seen = word.see && word.see.picture;
+    if (here && seen && seen.complete && seen.naturalWidth) { const t = st.tint || (st.tint = document.createElement("canvas")), tg = t.getContext("2d"); t.width = w; t.height = h;   // the mask, in the layer's colour
+      tg.drawImage(seen, 0, 0, w, h); tg.globalCompositeOperation = "source-in"; tg.fillStyle = colour; tg.fillRect(0, 0, w, h); g.globalAlpha = 0.5; g.drawImage(t, 0, 0); }
+    g.globalAlpha = here ? 1 : 0.4;   // on another frame the marks stay, fainter: the thing has moved on from them
+    if (p.lasso) { path(p.lasso); g.closePath(); g.setLineDash([6 * d, 4 * d]); g.strokeStyle = colour; g.stroke(); g.setLineDash([]); }
+    else { (p.points || []).forEach(([x, y]) => dot(x, y, colour, "#fff"));
+      (p.minus || []).forEach(([x, y]) => { dot(x, y, "#151515", colour); g.beginPath(); g.moveTo(x * w - 3 * d, y * h); g.lineTo(x * w + 3 * d, y * h); g.strokeStyle = "#fff"; g.stroke(); }); }
+    g.globalAlpha = 1; });
+  if (st.line && st.line.length > 1) { path(st.line); g.strokeStyle = "#fff"; g.setLineDash([6 * d, 4 * d]); g.stroke(); g.setLineDash([]); } }
+const lyAt = e => { const r = LAYERS.stage.canvas.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height].map(n => Math.round(Math.min(1, Math.max(0, n)) * 10000) / 10000); };
+const lyNow = () => LAYERS.stage ? Math.round(LAYERS.stage.video.currentTime * 1000) / 1000 : 0;
+function lyPickAdd(pick, path) { const most = (LAYERS.state || {}).words_most || 8, blank = LAYERS.words.findIndex(w => !String(w.word).trim() && !w.pick), item = { word: lyPickName(), most: 1, new: false, pick };
+  if (blank >= 0) LAYERS.words[blank] = item; else if (LAYERS.words.length < most) LAYERS.words.push(item); else return toast("At most eight layers");
+  lyPickSee(item, path); llDraw(); }
+function lyPickDown(e, path) { const mode = (LAYERS.pick || {}).mode, st = LAYERS.stage; if (!mode || e.button > 0) return; e.preventDefault(); const at = lyAt(e), t = lyNow();
+  if (mode === "lasso") { st.line = [at]; try { st.canvas.setPointerCapture(e.pointerId); } catch { /* a pointer that is already gone */ } return; }
+  const last = [...LAYERS.words].reverse().find(w => w.pick && w.pick.points && Math.abs(w.pick.t - t) < 0.05);   // more of the last thing clicked on this frame, or less
+  if ((e.shiftKey || e.altKey) && last) { const key = e.altKey ? "minus" : "points"; if ((last.pick[key] || []).length >= 8) return toast("At most eight clicks on one thing");
+    last.pick = { ...last.pick, [key]: [...(last.pick[key] || []), at] }; lyPickSee(last, path); llDraw(); return; }
+  lyPickAdd({ t, points: [at] }, path); }
+function lyPickMove(e) { const st = LAYERS.stage; if (!st || !st.line) return; const at = lyAt(e), [x, y] = st.line[st.line.length - 1], r = st.canvas.getBoundingClientRect();
+  if (Math.hypot((at[0] - x) * r.width, (at[1] - y) * r.height) >= 3) { st.line.push(at); lyStageDraw(); } }
+function lyPickUp(path) { const st = LAYERS.stage; if (!st || !st.line) return; let line = st.line; st.line = null;
+  const xs = line.map(q => q[0]), ys = line.map(q => q[1]), r = st.canvas.getBoundingClientRect();
+  if (line.length < 3 || (Math.max(...xs) - Math.min(...xs)) * r.width < 8 || (Math.max(...ys) - Math.min(...ys)) * r.height < 8) { lyStageDraw(); return toast("Draw a line round the thing"); }
+  if (line.length > 200) { const step = line.length / 200; line = Array.from({ length: 200 }, (_, k) => line[Math.floor(k * step)]); }
+  lyPickAdd({ t: lyNow(), lasso: line }, path); }
 async function layersLoad() { try { LAYERS.state = await api("/api/layers"); } catch { LAYERS.state = { ready: false, why: "" }; } }
 function layersDefaults(info) { return { layers: info.layers.map(() => ({ show: true, paint: null, amount: 1, hue: 0, sat: 1, main_only: true, text: null, move: null })),
   depth: { fog: 0, defocus: 0, focus: info.focus ?? 0.7, warm: 0, show: false, fog_color: [0.62, 0.66, 0.72] }, signs: [], plate: info.plate || "quick" }; }
@@ -60,7 +127,7 @@ function layersSave() { clearTimeout(LAYERS.saving); LAYERS.saving = setTimeout(
 // Undo in Live edits: what is drawn from the edits (the text and the signs on the GPU) is drawn again from what comes back
 function layersUndoTo(v) { const e = LAYERS.edits, ed = LAYERS.ed; Object.assign(e, v); if (ed && ed.textChanged) { e.layers.forEach((l, i) => ed.textChanged(i, l.text && l.text.words ? layersTextPicture(l.text.words, l.text.color) : null)); ed.signsChanged(); ed.edited(); } llDraw(); }
 function layersBody(o) { const st = LAYERS.state || {}, redraw = () => llDraw();
-  if (LAYERS.for !== o.path) { LAYERS.for = o.path; LAYERS.info = null; LAYERS.edits = null; if (LAYERS.ed) LAYERS.ed.dispose(); LAYERS.ed = null; LAYERS.opened = null;
+  if (LAYERS.for !== o.path) { LAYERS.for = o.path; LAYERS.info = null; LAYERS.edits = null; if (LAYERS.ed) LAYERS.ed.dispose(); LAYERS.ed = null; LAYERS.opened = null; LAYERS.pick = null;
     const named = (LL.data ? LL.data.objects : []).slice(0, 8).map(x => ({ word: x.label, most: 1, new: false })); LAYERS.words = named.length ? named : [{ word: "", most: 1, new: false }];
     api("/api/layers/for?path=" + encodeURIComponent(o.path)).then(r => { if (r.folder && LAYERS.for === o.path) layersOpen(r.folder); else layersSuggest(o.path); }).catch(() => layersSuggest(o.path)); }
   const filled = actJob("layers-clean"); if (filled && filled.status === "done") layersFilled(filled);
@@ -71,18 +138,18 @@ function layersBody(o) { const st = LAYERS.state || {}, redraw = () => llDraw();
   const rows = LAYERS.words.map((w, i) => el("div", { class: "row", style: "align-items:center" },
     el("span", { style: `width:12px;height:12px;border-radius:3px;background:${LY_COLOURS[i % 8]};flex:0 0 12px;min-width:0;display:inline-block` }),
     bind(w, "word", el("input", { maxlength: 60, placeholder: i ? "umbrella · pedestrian · the star · a red car" : "yellow raincoat · woman · Santa Claus", "aria-label": "What layer " + (i + 1) + " is" })),
-    field("How many", bind(w, "most", el("input", { type: "number", min: 1, max: 16, style: "max-width:70px" }), () => { w.most = Math.max(1, Math.min(16, Math.round(Number(w.most) || 1))); })),
-    el("label", { class: "ll-check", title: "Keep looking for new ones as they come into the picture (a crowd): a pass of its own, slower" },
+    w.pick ? el("span", { class: "note", style: "margin:0;white-space:nowrap" }, "picked in the picture · its name") : null,
+    w.pick ? null : field("How many", bind(w, "most", el("input", { type: "number", min: 1, max: 16, style: "max-width:70px" }), () => { w.most = Math.max(1, Math.min(16, Math.round(Number(w.most) || 1))); })),
+    w.pick ? null : el("label", { class: "ll-check", title: "Keep looking for new ones as they come into the picture (a crowd): a pass of its own, slower" },
       bind(w, "new", el("input", { type: "checkbox", style: "width:auto" })), "and newcomers"),
     LAYERS.words.length > 1 ? el("button", { class: "small", onclick: () => { LAYERS.words.splice(i, 1); redraw(); } }, "Remove") : null));
   const ready = LAYERS.words.filter(w => String(w.word).trim());
   // the clip beside the choices, so what to separate is picked while looking at it
-  const clip = el("video", { class: "ly-clip", src: file(o.path), controls: true, loop: true, playsinline: true, preload: "metadata", "aria-label": "The clip" }); clip.muted = true;
-  put(box, el("div", { class: "ll-wrap" }, el("div", {}, clip), el("div", { class: "ly-side" }, layersChoices(),
+  put(box, el("div", { class: "ll-wrap" }, el("div", {}, lyStage(o)), el("div", { class: "ly-side" }, layersChoices(),
     el("details", { class: "ly-fine", ...(LAYERS.fine ? { open: true } : {}), ontoggle: e => { LAYERS.fine = e.target.open; } }, el("summary", {}, "Fine-tune what it looks for"), ...rows,
       field("Depth", el("select", { "aria-label": "Depth", onchange: e => { LAYERS.depth = e.target.value; } }, [["mono", "Depth Anything 3"], ["off", "No depth"]].map(([v, t]) => el("option", { value: v, selected: LAYERS.depth === v }, t))))),
     el("button", { class: "hot", disabled: ACT.busy || !ready.length, onclick: () => actQueue("layers", { video: o.path, depth: LAYERS.depth,
-      words: ready.map(w => ({ word: String(w.word).trim(), most: Number(w.most) || 1, new: !!w.new })) }, "layers") }, ready.length ? "Find " + ready.length + (ready.length === 1 ? " layer" : " layers") : "Find the layers"),
+      words: ready.map(w => ({ word: String(w.word).trim(), most: Number(w.most) || 1, new: !!w.new, ...(w.pick ? { pick: w.pick } : {}) })) }, "layers") }, ready.length ? "Find " + ready.length + (ready.length === 1 ? " layer" : " layers") : "Find the layers"),
     actShow("layers", job => el("div", { class: "note" }, layersFound(job))),
     el("div", { class: "note" }, st.licence || ""))));
   return box; }

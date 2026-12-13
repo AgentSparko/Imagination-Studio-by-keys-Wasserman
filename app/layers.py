@@ -24,7 +24,7 @@ from fastapi import APIRouter, HTTPException
 import remake  # noqa: E402  (a colour swatch's final is drawn again by Remake, edit mode)
 import take_names  # noqa: E402  (a take's readable folder and file names, issue #257)
 
-KINDS = ("layers", "layers-clean", "layers-render")
+KINDS = ("layers", "layers-clean", "layers-render", "layers-pick")
 TITLE = "Layers"
 WORDS_MOST = 8
 DEPTHS = ("mono", "off")
@@ -36,6 +36,7 @@ INSTALL = "bash oneshot-setup-spark.sh --layers"
 LICENCE = "SAM 3.1 (Meta): SAM License. Depth Anything 3 (ByteDance Seed): Apache-2.0."
 # measured on a DGX Spark (GB10), 121 frames, a joint tracking pass and a pass for a crowd (docs/user-guide.md, Layers)
 FIND_S = {480: 105, 768: 115, 1080: 125}
+PICK_S = 15                                       # one frame through SAM 3.1 (longer the first time: the model loads)
 CLEAN_WINDOW_S = {480: 80, 768: 250, 1080: 250}   # one window of 22 frames of the remover
 RENDER_S = {480: 6, 768: 8, 1080: 14}
 # A colour swatch on the final. The instant recolour (layers_core) can only shift the colours of the pixels there are,
@@ -223,6 +224,30 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds,
             raise HTTPException(400, f"{given} is not a layers folder")
         return folder
 
+    def pick_of(given) -> dict:
+        """A thing picked on the picture in place of a word: clicks on it (and clicks that take a part away), or a line
+        drawn round it; `t` is the player's time in seconds, the places are 0..1 of the picture, x then y."""
+
+        def places(value, least: int, most: int, what: str) -> list:
+            good = (isinstance(value, list) and least <= len(value) <= most
+                    and all(isinstance(q, (list, tuple)) and len(q) == 2
+                            and all(isinstance(n, (int, float)) and not isinstance(n, bool) and 0 <= n <= 1 for n in q) for q in value))
+            if not good:
+                raise HTTPException(400, what)
+            return [[round(float(x), 4), round(float(y), 4)] for x, y in value]
+
+        if not isinstance(given, dict):
+            raise HTTPException(400, "a pick is a click on the picture or a line drawn round a thing")
+        at = given.get("t", 0)
+        if isinstance(at, bool) or not isinstance(at, (int, float)) or not 0 <= at <= 3600:
+            raise HTTPException(400, "a pick's time is the second of the clip it was made on")
+        if given.get("lasso") is not None:
+            return {"t": round(float(at), 3), "lasso": places(given["lasso"], 3, 400, "a drawn line is 3 to 400 places inside the picture")}
+        out = {"t": round(float(at), 3), "points": places(given.get("points"), 1, 8, "a pick is one to eight clicks inside the picture")}
+        if given.get("minus"):
+            out["minus"] = places(given["minus"], 1, 8, "at most eight clicks take a part away")
+        return out
+
     def words_of(given) -> list[dict]:
         if not isinstance(given, list) or not given:
             raise HTTPException(400, "name at least one thing to find: yellow raincoat, umbrella")
@@ -235,7 +260,10 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds,
             most = item.get("most", 1)
             if isinstance(most, bool) or not isinstance(most, int) or not 1 <= most <= 16:
                 raise HTTPException(400, "most is how many of that thing to find: 1 to 16")
-            out.append({"word": " ".join(item["word"].split())[:60], "most": most, "new": bool(item.get("new"))})
+            entry = {"word": " ".join(item["word"].split())[:60], "most": most, "new": bool(item.get("new"))}
+            if item.get("pick") is not None:   # picked on the picture: the word is only its name
+                entry.update(most=1, new=False, pick=pick_of(item["pick"]))
+            out.append(entry)
         if len(out) > WORDS_MOST:
             raise HTTPException(400, f"at most {WORDS_MOST} layers")
         return out
@@ -401,6 +429,14 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds,
             folder = home / "layerlab" / "live" / job_id  # not under renders/: the Library lists every video there
             command = [python, script, "find", "--video", str(clip), "--words", json.dumps(words), "--depth", depth, "-o", str(folder)]
             return command, env, [str(folder / "layers.json"), str(folder / "atlas.mp4")]
+        if kind == "layers-pick":   # what one click or drawn line catches, shown on the picture before the clip is gone through
+            why = missing("layers", "off")
+            if why:
+                raise HTTPException(400, why)
+            clip = media(params.get("video"))
+            folder = home / "layerlab" / "picks" / job_id
+            command = [python, script, "pick", "--video", str(clip), "--pick", json.dumps(pick_of(params.get("pick"))), "-o", str(folder)]
+            return command, env, [str(folder / "pick.png")]
         folder = bundle_of(params.get("bundle"))
         pictured = kind == "layers-clean" and params.get("method") == "picture"   # from one clean frame: no remover
         why = missing("layers" if pictured else kind)
@@ -452,11 +488,13 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds,
             return f"Layer Lab: {words} in {name}" if name else "Layer Lab"
         if kind == "layers-clean" and params.get("method") == "picture":
             return "Layer Lab: filled in behind what was moved"
+        if kind == "layers-pick":
+            return "Layer Lab: what the " + ("drawn line" if (params.get("pick") or {}).get("lasso") else "click") + " catches"
         return {"layers-clean": "Layer Lab: background drawn again", "layers-render": "Layer Lab: final"}[kind]
 
     def source_of(kind: str, params: dict) -> str | None:
         try:
-            if kind == "layers":
+            if kind in ("layers", "layers-pick"):
                 return relative(inside(params["video"])) if params.get("video") else None
             folder = bundle_of(params.get("bundle"))
             info = json.loads((folder / "layers.json").read_text())
@@ -469,6 +507,8 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds,
             if kind == "layers":
                 short = size_of(inside(params["video"]))
                 return band(short, FIND_S) + 15 * max(0, len(params.get("words") or []) - 2)
+            if kind == "layers-pick":
+                return PICK_S
             folder = bundle_of(params.get("bundle"))
             short = min(json.loads((folder / "layers.json").read_text())["size"])
             if kind == "layers-clean" and params.get("method") == "picture":

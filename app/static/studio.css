@@ -1118,6 +1118,13 @@ button.ll-del { color:var(--red); }
 .ly-fill { align-items:center; gap:10px; }
 .ly-fill span { flex:1 1 260px; min-width:0; }
 .ly-clip { display:block; width:100%; border:1px solid var(--line2); border-radius:var(--r2); background:#000; }
+/* the clip with a canvas over it: a thing is picked by a click or by a line drawn round it (layers.js lyStage) */
+.ly-stage { position:relative; }
+.ly-pick { position:absolute; left:0; top:0; width:100%; pointer-events:none; border-radius:var(--r2); }
+.ly-stage.armed .ly-pick { pointer-events:auto; cursor:crosshair; touch-action:none; }
+.ly-stage.armed .ly-clip { outline:2px solid var(--accent, #f59e0b); outline-offset:-2px; }
+.ly-seek { display:none; width:100%; margin:8px 0 0; }
+.ly-stage.armed .ly-seek { display:block; }
 .ly-rows { display:flex; flex-direction:column; gap:2px; margin:4px 0 10px; }
 .ly-row { display:flex; align-items:center; gap:6px; border:1px solid transparent; border-radius:var(--r1); padding-right:4px; }
 .ly-row.on { border-color:var(--blue); background:var(--raise2); }

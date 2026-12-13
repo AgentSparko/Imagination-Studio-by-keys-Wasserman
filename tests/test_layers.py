@@ -97,6 +97,47 @@ def test_finding_layers_runs_the_find_step_with_the_words_and_writes_a_folder(tm
     assert env["SPARK_MODELS"] == str(s.models) and env["PREFIX"] == str(s.prefix)
 
 
+def test_a_thing_picked_on_the_picture_goes_with_the_words_and_is_looked_at_first(tmp_path):
+    s = stand_in(tmp_path)
+    click = {"t": 1.25, "points": [[0.4, 0.5], [0.42, 0.61]], "minus": [[0.7, 0.2]]}
+    line = {"t": 0, "lasso": [[0.1, 0.1], [0.3, 0.1], [0.3, 0.4], [0.1, 0.4]]}
+    command, _, _ = s.build("layers", {"video": "uploads/clip.mp4", "words": [
+        "umbrella", {"word": "picked 1", "most": 4, "new": True, "pick": click}, {"word": "the poster", "pick": line}]}, "job8")
+    words = json.loads(arg(command, "--words"))
+    assert words[0] == {"word": "umbrella", "most": 1, "new": False}
+    assert words[1] == {"word": "picked 1", "most": 1, "new": False, "pick": click}       # one thing, its word only a name
+    assert words[2] == {"word": "the poster", "most": 1, "new": False, "pick": line}
+    # what one pick catches, on its frame, before the clip is gone through
+    command, env, outputs = s.build("layers-pick", {"video": "uploads/clip.mp4", "pick": click}, "job9")
+    assert command[1].endswith("spark/spark_layers.py") and command[2] == "pick" and json.loads(arg(command, "--pick")) == click
+    assert outputs == [str(s.home / "layerlab/picks/job9/pick.png")] and env["PREFIX"] == str(s.prefix)
+    assert s.title("layers-pick", {"pick": click}) == "Layer Lab: what the click catches"
+    assert s.title("layers-pick", {"pick": line}) == "Layer Lab: what the drawn line catches"
+    assert s.source("layers-pick", {"video": "uploads/clip.mp4"}) == "uploads/clip.mp4" and s.guess("layers-pick", {}) == layers.PICK_S
+    for bad, why in (({"t": 0, "points": []}, "one to eight clicks"), ({"t": 0, "points": [[1.2, 0.5]]}, "one to eight clicks"),
+                     ({"t": -1, "points": [[0.5, 0.5]]}, "second of the clip"), ({"t": 0, "lasso": [[0, 0], [1, 1]]}, "3 to 400"),
+                     ("here", "a click on the picture"), ({"t": 0, "points": [[0.5, 0.5]], "minus": [[0.5]]}, "take a part away")):
+        with pytest.raises(HTTPException) as error:
+            s.build("layers-pick", {"video": "uploads/clip.mp4", "pick": bad}, "j")
+        assert why in error.value.detail
+        with pytest.raises(HTTPException):
+            s.build("layers", {"video": "uploads/clip.mp4", "words": [{"word": "picked 1", "pick": bad}]}, "j")
+
+
+def test_the_engine_takes_a_pick_on_the_frame_it_was_made_on():
+    sys.path.insert(0, str(ROOT / "spark"))
+    engine = pytest.importorskip("spark_layers")
+
+    assert engine.picked_frame({"t": 1.25}, 120) == 30 and engine.picked_frame({"t": 0}, 120) == 0
+    assert engine.picked_frame({"t": 99}, 120) == 119 and engine.picked_frame({"t": "x"}, 120) == 0     # past the end: the last frame
+    text = (ROOT / "spark/spark_layers.py").read_text() + (ROOT / "spark/studio_layers/__init__.py").read_text()
+    for part in ('"StudioLayersPick": StudioLayersPick', '"pick": pick', "point_inputs=", "box_inputs=", "def outline("):
+        assert part in text, part
+    page = (ROOT / "app/static/layers.js").read_text()
+    for part in ('kind: "layers-pick"', "Click on it", "Draw round it", "pick: w.pick"):
+        assert part in page, part
+
+
 @pytest.mark.parametrize("words, why", [([], "at least one"), ([""], "a few words"), ([{"word": "a", "most": 0}], "1 to 16"),
                                         ([{"word": "a", "most": True}], "1 to 16"), (["x"] * 9, "at most 8"), ("raincoat", "at least one")])
 def test_finding_refuses_words_it_cannot_use(tmp_path, words, why):
