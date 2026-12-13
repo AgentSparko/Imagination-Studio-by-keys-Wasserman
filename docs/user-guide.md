@@ -402,11 +402,13 @@ file to `~/ImaginationStudio/trash`.
 ![Tutorial (screenshot from 2.4; the tab now has a part for each tab of the app)](../samples/ui_tutorial.png)
 
 **Tutorial** teaches the rest of the app in short lessons, one step on screen at a time, with an example and a tip
-where they help. They are grouped in eight parts, one per tab: Create, Production, Motion Previs, Voice, Music,
-Editor, Library and Sparks. A full install shows 22 lessons on a Mac and 23 on a DGX Spark (the memory guard has a
-lesson of its own there); lessons for parts that are not installed, such as Ref2VA or the Sharp Spec, are left out.
-Every feature through 2.9 has one: the picture models, Edit a picture, references and a last frame, long videos,
-the LoRA hub, the Sharp Spec, Voice, Music, the Library actions and the Sparks setting. *Show me in the app* opens
+where they help. They are grouped in 14 parts: Start here, Create, Apps, Change a clip, Production, Motion Previs,
+Voice, Music, Sound effects, Editor, Agent, Library, Sparks and Studio. A full install shows 49 lessons on a Mac and
+50 on a DGX Spark (the memory guard has a lesson of its own there); lessons for parts that are not installed, such as
+Ref2VA or the Sharp Spec, are left out. Every room and every app has one, from a tour of the studio and a first clip
+to Remake, Layer Lab, Fix far faces, notes for the agent, the final mix and updates. At the top of the page a search
+box finds a lesson by any word in it, and **What do you want to do?** lists goals in a filmmaker's words ("Put a
+different person in a clip", "Take someone out of a shot"), each opening the lesson and the step that answers it. *Show me in the app* opens
 the tab a step is about and outlines the control; a bar at the bottom then carries the lesson forward from inside
 the app. Finished lessons are remembered in the browser.
 
@@ -739,7 +741,8 @@ Layer Lab edits what is in a finished shot, on the picture itself. Under a clip 
 open it from Apps). It splits the clip into the things you name, each a layer: click one in the picture, drag it
 somewhere else, pull a corner to resize it, give it a new colour, hide it or write on it. Add fog, defocus or a warm
 key from the clip's depth, and replace a sign. Nothing here is drawn by a video model, so every change shows on the
-next frame.
+next frame. The way of working and its engine are [Layer Lab](https://github.com/joshdaws/layer-lab) by **Josh Daws**
+(MIT).
 
 1. **Name what to separate.** The studio looks at the shot and offers what it sees; click a name to include it or leave
    it out, or add your own, a few words each (*yellow raincoat*, *umbrella*, *Santa Claus*, *the star*). Under

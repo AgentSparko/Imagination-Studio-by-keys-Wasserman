@@ -68,6 +68,7 @@ FastH3 video with sound (125 GB), motion graphics, Finish and phone notification
 | `--h3-image` | MiniMax-H3-Image pictures and edits, on a DGX Spark (23 GB more; its text encoder is FastH3's) or a Mac (50 GB, on the Mac's ComfyUI). Moves that install's ComfyUI to v0.45.1. Not part of `--all` |
 | `--music` | MiniMax Music 3 (22 GB more) |
 | `--yue2` | YuE2 songs, the Music tab's default engine on Linux with an NVIDIA GPU (about 14 GB more; not on a Mac) |
+| `--yue2-ftw` | YuE2-RS-FTW-4.6B by goldhub beside YuE2, which it adds: a second, larger song model to choose in Music, an early preview (9.3 GB more; weights CC BY-NC-SA 4.0, non-commercial) |
 | `--bolt` | Nemotron 3.5 Bolt, the studio's brain (about 25 GB more) |
 | `--sound` | Sound effects and foley: Mac uses Open (11 GB, gated); Spark installs Small SFX and MMAudio (about 12 GB). Small SFX still needs a real Spark memory measurement before rendering |
 | `--sound-legacy` | CUDA build only: additionally install optional Stable Audio Open (about 6 GB, gated); Small SFX and Foley remain installed |

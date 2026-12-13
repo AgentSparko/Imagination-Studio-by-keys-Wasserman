@@ -4,6 +4,42 @@
 
 Historical release notes, retained as written for provenance. Old install commands, requirements and limitations describe their releases, not current support. Start with the [README](../README.md) or [Windows guide](windows.md).
 
+## New in 4.6.0 (2026-12-13)
+
+**Change a clip you already made**, **notes the agent carries out**, and **one room for every app and look**. The
+engines are the same as 4.2.1's, and so is the carrier image. To update, `git pull` and restart; the updater does this
+by itself on a Mac and a DGX Spark. The new parts are optional installs on a DGX Spark or an NVIDIA GPU: run
+`bash oneshot-setup-spark.sh` and tick them in its list, or name them (`--remake`, `--layers`, `--faces`, `--yue2-ftw`).
+
+- **Remake**: re-shoot a clip with Viggle Remake. Say who a person becomes, or what changes, and press one button:
+  the studio paints the first frame and re-shoots the clip, with the camera, the motion and the sound kept. **Restyle a
+  clip** and **Fix one thing** now work through it, so a look holds for the whole clip.
+- **Layer Lab** (the way of working and its engine are Josh Daws's Layer Lab): click a thing in a finished shot or draw
+  round it, then move it, resize it, recolour it or hide it, with the real background drawn behind it. **Layers** splits
+  a clip into layers by words, for colour, depth fog and defocus, and exports them as a DaVinci Resolve folder.
+- **Fix far faces**: a small, smeared face far from the camera is drawn again from the clip's own frames and pasted
+  back. A close-up, a head turned away and a face too small to repair are left as they are, and the card says why.
+- **Notes beside the player**: press C at a moment in the Editor, mark the picture, type what is wrong and send every
+  note to the agent in one press. The agent reads what each note means, chooses how to deliver it, and the studio
+  checks the result on the note's own frame. Each resolved note has Before / after and Reopen.
+- **Apps & Looks is one room**: every tool and every look is a card, a look is installed and removed on its card, and
+  My looks holds the ones you trained or added. **Rest the pointer on a card**, a Library action or a room and a card
+  says what it does, what you give it and what comes back, with a before-and-after still where there is one.
+- **Remove a person** takes what the person holds when you name it, and says so when a thin, fast thing is lost.
+- **Looks**: Style Transfer and Character Swap for pictures join the hub; each look's notes say what the test renders
+  showed. **YuE2 FTW 4.6B** by goldhub is a second, larger song model in Music (`--yue2-ftw`).
+- **The agent**: "Not sure what to make?" offers a kind of piece, a feel and a length, then three ideas, or the agent
+  asks you questions first. It keeps characters steady with first frames at the Wasserman Sharp Spec, and has Remake,
+  Fix far faces and a trim as tools.
+- **The text encoder is chosen for a clip**: where a second MiniMax H3 text encoder is installed, a clip whose prompt
+  describes violent action runs with it and every other clip keeps the regular one. A named encoder is always kept.
+- **Export** has a Loudness choice (online, -14 LUFS, or as mixed), and a clip with no sound, such as a title card, no
+  longer fails a timeline export.
+- **Learn** has lessons for every room and every app, a search box and a list of goals that opens the right lesson.
+- **Undo and Redo** in the tools, the Editor, Nodes, Slate, Sound, Music and Graphics; **one picker** for every tool:
+  the whole Library, search and upload.
+- **Updates**: a Windows-only setup step no longer stops a Mac's or a DGX Spark's update.
+
 ## New in 4.5.0 (2026-11-15)
 
 **Other machines as workers**, **a safer machine**, and **the Library's trash**. The engines are the same as 4.2.1's,

@@ -58,6 +58,9 @@
 #                                             # and license their songs royalty-free; a company needs the authors' licence.
 #                                             # On a GB10 it also builds TensorFold's decode engine for YuE2's tokens
 #                                             # (spark/build-yue2-engine.sh, 0.7 GB with Zig and the source)
+#   bash oneshot-setup-spark.sh --yue2-ftw    # add goldhub's YuE2-RS-FTW-4.6B beside YuE2 (which it adds), 9.3 GB more: a second
+#                                             # song model to choose in Music, YuE2-3B grown to 38 layers, an early preview.
+#                                             # Weights CC BY-NC-SA 4.0: non-commercial, with credit, share-alike
 #   bash oneshot-setup-spark.sh --bolt        # add NVIDIA Nemotron 3.5 Bolt as the Studio's own brain engine, about 25 GB more:
 #                                             # NVIDIA's 24 GB checkpoint (a326822a) and its LiLiCorr drafter (4c6a5613), and
 #                                             # the engine (spark/build-bolt.sh: TensorFold with MiaAI-Lab's Bolt backend).
@@ -145,14 +148,14 @@ fi
 # written down in this repo to copy, and the resolver keeps them beside the torch pinned here.
 TORCH_PIN=(torch==2.14.1 torchvision==0.29.1)  # requirements.lock; scripts/setup-comfy.sh pins the same pair
 STUDIO_PIN=(huggingface_hub==1.33.0 fastapi==0.142.2 uvicorn==0.54.0 python-multipart==0.0.32 pillow==12.3.0)  # requirements.lock
-IMAGE_ONLY=0; RENDER=1; VERIFY=0; REF2VA=0; MOTION=0; VOICE=0; UPGRADE=0; LORAS=""; H3_BASE=0; WORKFLOWS=1; IMAGE_EDIT=0; FLUX3=0; MOSS=0; H3IMAGE=0; MUSIC=0; SOUND=0; SOUND_LEGACY=0; BOLT=0; TRAIN=0; GRAPHICS=""; FINISH=""; YUE2=0; SWAP=0; REMAKE=0; MEMGUARD=1; MEMGUARD_FOREIGN=0; LAYERS=0; FACES=0
+IMAGE_ONLY=0; RENDER=1; VERIFY=0; REF2VA=0; MOTION=0; VOICE=0; UPGRADE=0; LORAS=""; H3_BASE=0; WORKFLOWS=1; IMAGE_EDIT=0; FLUX3=0; MOSS=0; H3IMAGE=0; MUSIC=0; SOUND=0; SOUND_LEGACY=0; BOLT=0; TRAIN=0; GRAPHICS=""; FINISH=""; YUE2=0; YUE2_FTW=0; SWAP=0; REMAKE=0; MEMGUARD=1; MEMGUARD_FOREIGN=0; LAYERS=0; FACES=0
 for arg in "$@"; do
   case "$arg" in
     # --sound also asks for Stable Audio Open: Small SFX has no measured memory estimate on a DGX Spark yet, so Open is
     # the model a sound effect renders with there. Without access to its gated page it is skipped, as before.
     --sound-legacy) SOUND=1; SOUND_LEGACY=1;;
-    --ref2va) REF2VA=1;; --swap) SWAP=1;; --remake) REMAKE=1;; --faces) FACES=1;; --layers) LAYERS=1;; --h3-base) H3_BASE=1;; --image-edit) IMAGE_EDIT=1;; --flux3) FLUX3=1;; --moss) MOSS=1;; --h3-image) H3IMAGE=1;; --music) MUSIC=1;; --yue2) YUE2=1;; --bolt) BOLT=1;; --train) TRAIN=1;; --graphics) GRAPHICS=1;; --no-graphics) GRAPHICS=0;; --finish) FINISH=1;; --no-finish) FINISH=0;; --sound) SOUND=1; SOUND_LEGACY=1;; --motion) MOTION=1;; --voice) VOICE=1;; --image-only) IMAGE_ONLY=1;; --no-render) RENDER=0;; --verify) VERIFY=1; RENDER=0;; --upgrade) UPGRADE=1; RENDER=0; MOTION=1;;
-    --all) SWAP=1; REMAKE=1; FACES=1; LAYERS=1; REF2VA=1; H3_BASE=1; IMAGE_EDIT=1; FLUX3=1; MOSS=1; MUSIC=1; YUE2=1; SOUND=1; BOLT=1; VOICE=1; MOTION=1; TRAIN=1; GRAPHICS=1; FINISH=1;;  # every feature
+    --ref2va) REF2VA=1;; --swap) SWAP=1;; --remake) REMAKE=1;; --faces) FACES=1;; --layers) LAYERS=1;; --h3-base) H3_BASE=1;; --image-edit) IMAGE_EDIT=1;; --flux3) FLUX3=1;; --moss) MOSS=1;; --h3-image) H3IMAGE=1;; --music) MUSIC=1;; --yue2) YUE2=1;; --yue2-ftw) YUE2=1; YUE2_FTW=1;; --bolt) BOLT=1;; --train) TRAIN=1;; --graphics) GRAPHICS=1;; --no-graphics) GRAPHICS=0;; --finish) FINISH=1;; --no-finish) FINISH=0;; --sound) SOUND=1; SOUND_LEGACY=1;; --motion) MOTION=1;; --voice) VOICE=1;; --image-only) IMAGE_ONLY=1;; --no-render) RENDER=0;; --verify) VERIFY=1; RENDER=0;; --upgrade) UPGRADE=1; RENDER=0; MOTION=1;;
+    --all) SWAP=1; REMAKE=1; FACES=1; LAYERS=1; REF2VA=1; H3_BASE=1; IMAGE_EDIT=1; FLUX3=1; MOSS=1; MUSIC=1; YUE2=1; YUE2_FTW=1; SOUND=1; BOLT=1; VOICE=1; MOTION=1; TRAIN=1; GRAPHICS=1; FINISH=1;;  # every feature
     --no-workflows) WORKFLOWS=0;;
     --no-memguard) MEMGUARD=0;; --memguard-stop-foreign) MEMGUARD_FOREIGN=1;;  # the machine memory guard (scripts/memguard.py)
     --yes|-y) ;;  # the plain install without the checklist
@@ -191,6 +194,7 @@ if [ "$UPGRADE" = 1 ]; then
   [ ! -s "$MODELS/MiniMax-H3-Image-Comfy/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors" ] || H3IMAGE=1
   [ ! -s "$MODELS/MiniMax-Music3-Comfy/diffusion_models/minimax_music3_dit_fp16.safetensors" ] || MUSIC=1
   [ ! -x "${YUE2_HOME:-$PREFIX/yue2}/venv/bin/python" ] || YUE2=1
+  [ ! -s "${YUE2_WEIGHTS:-${YUE2_HOME:-$PREFIX/yue2}/weights}/YuE2-RS-FTW-4.6B/.checked" ] || YUE2_FTW=1
   [ ! -d "$PREFIX/ComfyUI/custom_nodes/ComfyUI-MMAudio" ] || SOUND=1
   [ ! -s "$MODELS/Sound-Comfy/checkpoints/stable_audio_3_small_sfx.safetensors" ] || SOUND=1
   [ ! -s "$MODELS/Sound-Comfy/stable-audio-open-1.0/model.safetensors" ] || { SOUND=1; SOUND_LEGACY=1; }
@@ -284,6 +288,7 @@ if [ "$IMAGE_ONLY" = 0 ]; then
   [ "$H3IMAGE" = 0 ] || ! missing "$MODELS/MiniMax-H3-Image-Comfy/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors" || NEED=$((NEED + 23 + ($([ -s "$MODELS/FastH3-Comfy/text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors" ] && echo 0 || echo 27))))
   [ "$MUSIC" = 0 ] || ! missing "$MODELS/MiniMax-Music3-Comfy/diffusion_models/minimax_music3_dit_fp16.safetensors" || NEED=$((NEED + 23))
   [ "$YUE2" = 0 ] || ! missing "${YUE2_WEIGHTS:-${YUE2_HOME:-$PREFIX/yue2}/weights}/YuE2-3B/model.safetensors" || NEED=$((NEED + 14))
+  [ "$YUE2_FTW" = 0 ] || ! missing "${YUE2_WEIGHTS:-${YUE2_HOME:-$PREFIX/yue2}/weights}/YuE2-RS-FTW-4.6B/.checked" || NEED=$((NEED + 10))
   [ "$SOUND" = 0 ] || ! missing "$MODELS/Sound-Comfy/checkpoints/stable_audio_3_small_sfx.safetensors" || NEED=$((NEED + 3))
   [ "$SOUND" = 0 ] || ! missing "$MODELS/Sound-Comfy/text_encoders/t5gemma_b_b_ul2.safetensors" || NEED=$((NEED + 2))
   [ "$SOUND" = 0 ] || ! missing "$MODELS/Sound-Comfy/mmaudio/mmaudio_large_44k_v2_fp16.safetensors" || NEED=$((NEED + 8))
@@ -555,7 +560,7 @@ if [ "$MUSIC" = 1 ]; then
 fi
 
 if [ "$YUE2" = 1 ]; then  # YuE2 for the Music tab, in its own environment (spark/setup-yue2.sh, idempotent)
-  if PREFIX="$PREFIX" bash "$HERE/spark/setup-yue2.sh" $([ "$VERIFY" = 0 ] || echo --verify); then
+  if PREFIX="$PREFIX" bash "$HERE/spark/setup-yue2.sh" $([ "$VERIFY" = 0 ] || echo --verify) $([ "$YUE2_FTW" = 0 ] || echo --ftw); then
     # TensorFold's decode engine for YuE2's tokens (a DGX Spark's GB10 only): the server uses it where it is built,
     # its own PyTorch token loop where it is not (YUE2_BACKEND=torch|blocks chooses)
     case "$GPU" in *GB10*)
@@ -782,7 +787,7 @@ if [ "$UPGRADE" = 1 ]; then
   say "Upgraded: $INSTALLED -> $(cat "$PREFIX/VERSION"). Checking the install (restart the app to serve the new pages: scripts/app.sh)"
   [ "$SOUND_LEGACY" = 0 ] || set -- --sound-legacy
   [ "$SOUND_LEGACY" = 1 ] || set --
-  exec bash "$HERE/oneshot-setup-cuda.sh" --verify "$@" $([ "$IMAGE_ONLY" = 0 ] || echo --image-only) $([ "$REF2VA" = 0 ] || echo --ref2va) $([ "$SWAP" = 0 ] || echo --swap) $([ "$REMAKE" = 0 ] || echo --remake) $([ "$FACES" = 0 ] || echo --faces) $([ "$LAYERS" = 0 ] || echo --layers) $([ "$FLUX3" = 0 ] || echo --flux3) $([ "$MOSS" = 0 ] || echo --moss) $([ "$H3IMAGE" = 0 ] || echo --h3-image) $([ "$MUSIC" = 0 ] || echo --music) $([ "$YUE2" = 0 ] || echo --yue2) $([ "$SOUND" = 0 ] || echo --sound) $([ "$BOLT" = 0 ] || echo --bolt) $([ "$VOICE" = 0 ] || echo --voice) $([ "$TRAIN" = 0 ] || echo --train) $([ "$GRAPHICS" = 0 ] && echo --no-graphics || echo --graphics) $([ "$FINISH" = 0 ] && echo --no-finish || echo --finish)
+  exec bash "$HERE/oneshot-setup-cuda.sh" --verify "$@" $([ "$IMAGE_ONLY" = 0 ] || echo --image-only) $([ "$REF2VA" = 0 ] || echo --ref2va) $([ "$SWAP" = 0 ] || echo --swap) $([ "$REMAKE" = 0 ] || echo --remake) $([ "$FACES" = 0 ] || echo --faces) $([ "$LAYERS" = 0 ] || echo --layers) $([ "$FLUX3" = 0 ] || echo --flux3) $([ "$MOSS" = 0 ] || echo --moss) $([ "$H3IMAGE" = 0 ] || echo --h3-image) $([ "$MUSIC" = 0 ] || echo --music) $([ "$YUE2" = 0 ] || echo --yue2) $([ "$YUE2_FTW" = 0 ] || echo --yue2-ftw) $([ "$SOUND" = 0 ] || echo --sound) $([ "$BOLT" = 0 ] || echo --bolt) $([ "$VOICE" = 0 ] || echo --voice) $([ "$TRAIN" = 0 ] || echo --train) $([ "$GRAPHICS" = 0 ] && echo --no-graphics || echo --graphics) $([ "$FINISH" = 0 ] && echo --no-finish || echo --finish)
 fi
 # The essential LoRA bundle: every preset of the LoRA hub, fetched once from its author's page into one folder laid out
 # by the hub's groups, then installed (oneshot-essential-bundle.sh). --loras=GROUPS takes some groups, --lora-bundle=PATH

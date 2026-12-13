@@ -57,7 +57,7 @@ commercial product must show "MiniMax-Music3" in its interface). The script prin
 **On a DGX Spark** the same `bash oneshot-setup.sh` installs the CUDA build (it hands over to
 `oneshot-setup-spark.sh`). It passes on every flag the CUDA install takes (`--all`, `--yes`, `--ref2va`, `--image-edit`,
 `--h3-base`, `--flux3`, `--moss`, `--h3-image`, `--music`, `--voice`, `--sound`, `--bolt`, `--motion`, `--train`, `--graphics`, `--finish`,
-`--yue2`, `--swap`, `--remake`, `--faces`, `--layers`, `--image-only`, `--no-render`, `--verify`, `--upgrade` and the LoRA flags). There is no `--turbo`, no `--app` and no 2x
+`--yue2`, `--yue2-ftw`, `--swap`, `--remake`, `--faces`, `--layers`, `--image-only`, `--no-render`, `--verify`, `--upgrade` and the LoRA flags). There is no `--turbo`, no `--app` and no 2x
 decoder there, and Finish runs Tesseract on a Mac over ssh (Settings → Connections). Five parts are only there:
 `--yue2` (YuE2 songs, the Music tab's default there, about 14 GB), `--swap` (the Library's Character Swap, 2.1 GB
 beside Ref2VA, which it adds), `--remake` (the Library's Remake, Viggle Remake, about 55 GB), `--faces` (the
@@ -107,7 +107,7 @@ any time to come back. Drag it to the Dock to keep it there.
   - A clip made on another Spark shows that Spark's name and its seed.
   - Tick files and press **Delete selected** to delete several; **Restore last deletion** puts them back; **Empty
     trash** erases what the trash holds and frees the space.
-- **Tutorial:** short lessons for every tab, one step at a time. *Show me in the app* opens the tab and outlines the
+- **Tutorial:** short lessons for every room and every app, one step at a time, with a search box and a list of goals. *Show me in the app* opens the tab and outlines the
   control; a bar at the bottom carries the lesson on from there.
 - **Clearing:** every prompt form has **Clear** (with **Undo**). In the queue, 🗑 deletes a finished job and what it
   made, and **Clear failed** / **Delete all finished** tidy the list. Deleted files go to `~/ImaginationStudio/trash`.

@@ -6,8 +6,53 @@ Available models and settings depend on the machine, installed components and ru
 
 ![Imagination Studio](docs/screenshots/imagination-studio.webp)
 
-**Start here:** [Windows](#windows) · [Mac](#mac) · [NVIDIA Linux](#nvidia-linux) ·
-[Using Studio](#using-studio) · [Documentation](#documentation)
+**Start here:** [What you can make](#what-you-can-make) · [Windows](#windows) · [Mac](#mac) ·
+[NVIDIA Linux](#nvidia-linux) · [Using Studio](#using-studio) · [Documentation](#documentation)
+
+## What you can make
+
+Write a shot and get a clip with its sound, then keep working on it: recast a person, change one thing, fix a face,
+take someone out, or leave notes on the picture and let your agent carry them out. Each pair below is two frames of
+clips made in the studio on a DGX Spark, before and after.
+
+<table>
+<tr>
+<td width="50%"><img src="app/static/art/examples/remake.webp" alt="A woman at a café window, and the same shot with an older man in her place"><br><b>Remake.</b> Say who a person becomes. The camera, the motion and the sound stay.</td>
+<td width="50%"><img src="app/static/art/examples/fix.webp" alt="The same café shot before and after her cup becomes a red mug"><br><b>Fix one thing.</b> One sentence changes one detail and keeps the rest of the clip.</td>
+</tr>
+<tr>
+<td><img src="app/static/art/examples/faces.webp" alt="A man far down a station platform, his face before and after the fix"><br><b>Fix far faces.</b> A small, smeared face far from the camera is drawn again and pasted back.</td>
+<td><img src="app/static/art/examples/remove.webp" alt="A man with a lantern on a shore, and the shore without him"><br><b>Remove a person.</b> The shot is rebuilt behind them, with what they were holding.</td>
+</tr>
+<tr>
+<td><img src="app/static/art/examples/restyle.webp" alt="A man in a yellow raincoat on a shore, and the same clip as a gouache painting"><br><b>Restyle a clip.</b> The same motion and camera in a new look.</td>
+<td><img src="app/static/art/examples/notes.webp" alt="The café shot before and after three notes were carried out"><br><b>Notes for the agent.</b> Mark the picture, type what is wrong, and send every note in one press.</td>
+</tr>
+<tr>
+<td><img src="app/static/art/examples/style-transfer.webp" alt="A cyclist on a seafront, plain and as a linocut print"><br><b>Looks.</b> A LoRA hub with a card for every look: install one, use it, remove it.</td>
+<td><img src="app/static/art/examples/transformation.webp" alt="A stone owl on a shore at the start of a clip and transformed at its end"><br><b>Transformation.</b> One of the looks: a thing becomes another across the clip.</td>
+</tr>
+</table>
+
+<p>
+<img src="app/static/art/app-layerlab.webp" width="24%" alt="Layer Lab">
+<img src="app/static/art/app-remake.webp" width="24%" alt="Remake">
+<img src="app/static/art/app-notes.webp" width="24%" alt="Notes">
+<img src="app/static/art/app-faces.webp" width="24%" alt="Fix far faces">
+</p>
+
+- **Apps & Looks** is one room with a card for every tool and every look. Rest the pointer on a card to read what it
+  does, what you give it and what comes back.
+- **Layer Lab** (the way of working and its engine are Josh Daws's Layer Lab): click a thing in a finished shot, then
+  move it, resize it, recolour it or hide it.
+- **Your agent** (Claude Code, Codex, Gemini, Grok, Hermes, Copilot or a local model) makes things with the studio's
+  tools. Not sure what to make? It offers ideas for a trailer, a short film, a music video and more, or asks you
+  questions first.
+- **Voices and songs:** spoken lines with Fish Audio Drama 3, which can clone a voice you have the right to use, and
+  songs with MiniMax-Music3 or YuE2.
+- **Learn** has a short lesson for every room and every app, with a search box and a list of goals.
+
+What is new in each release: [release history](docs/changelog.md).
 
 ## Windows
 
@@ -191,6 +236,8 @@ terms before commercial use. Weights are not redistributed by this repository.
 **Keys (drowzeys)** built Studio and its engine integrations with **Sam Wasserman and Wasserman Productions**,
 who shaped the filmmaking workflow and Wasserman's Filmmaker Suite. Powered by **TensorFold**; built with
 **Qwen**, **Fish Audio** and **MiniMax-Music3**, with contributions from the makers of all the models and tools.
+Layer Lab is **Josh Daws**'s [Layer Lab](https://github.com/joshdaws/layer-lab); Remake runs **Viggle AI**'s Viggle
+Remake; Fix far faces builds on **Carasibana**'s ComfyUI-H3-FaceRefine; YuE2 FTW is by **goldhub**.
 Retain the required attribution in forks and redistributions.
 
 Full credits and notices: [CREDITS.md](CREDITS.md), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md),
