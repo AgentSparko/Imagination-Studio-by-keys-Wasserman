@@ -46,14 +46,17 @@ function muCaption(style) {
   const v = k => String(style[k] || "").trim().replace(/[.\s]+$/, "");
   const head = [v("genre"), v("bpm") ? (/bpm/i.test(v("bpm")) ? v("bpm") : v("bpm") + " BPM") : "", v("key") ? (/^in /i.test(v("key")) ? v("key") : "in " + v("key")) : "", v("mood")].filter(Boolean).join(", ");
   return [head, v("instruments"), v("vocals")].filter(Boolean).map(s => s.charAt(0).toUpperCase() + s.slice(1) + ".").join(" "); }
-// what the lyrics' tags say before the song is queued: no tags at all, a tag the model may not know, a tag with no lines
-function muLyricsNotes(lyrics) {
+// what the lyrics' tags say before the song is queued: no tags at all, a tag the model may not know, a tag with no lines;
+// and a song too short for its words (YuE2 on a DGX Spark, one sung line: no word of it at 10 s, half at 20 s, all at 30 s)
+const MU_SUNG_S = 30;
+function muLyricsNotes(lyrics, seconds) {
   const text = String(lyrics || ""), found = [...text.matchAll(/\[([^\]\n]{1,40})\]/g)].map(m => m[1].trim());
   const notes = [];
   if (!text.trim()) return ["No lyrics: the song is an instrumental."];
   if (!found.length) notes.push("No section tags: put [Verse], [Chorus] … on lines of their own above the lines they hold, or the model chooses the shape itself.");
   const odd = found.filter(t => !(muState() || S.music).sections.some(s => s.toLowerCase() === t.toLowerCase().replace(/\s+\d+$/, "")));
   if (odd.length) notes.push("Tags the model may read as words: " + [...new Set(odd)].slice(0, 5).map(t => "[" + t + "]").join(", ") + ".");
+  if (Number(seconds) > 0 && Number(seconds) < MU_SUNG_S) notes.push("A song under " + MU_SUNG_S + " seconds may end before its words are sung: the singing starts after an intro. Give lyrics " + MU_SUNG_S + " seconds or more.");
   return notes; }
 // played while it is made (the Mac engine's stream; ComfyUI's route on a Spark cannot): on unless unticked
 const muStreams = st => !!(st && st.available && st.stream);
@@ -135,7 +138,7 @@ function viewMusic() {
   if (!st.available) put(box, el("div", { class: "tip" }, el("b", {}, "Not available here. "), st.why || ""));
   const lyrics = bind(MU, "lyrics", el("textarea", { style: "min-height:170px", disabled: !st.available, placeholder: "[Verse]\nThe lines that are sung…\n\n[Chorus]\nThe hook…" }));
   const tagButton = name => el("button", { class: "small fit", type: "button", disabled: !st.available, title: "Add [" + name + "] on a line of its own", onclick: () => { MU.lyrics = (MU.lyrics.replace(/\s+$/, "") + (MU.lyrics.trim() ? "\n\n" : "") + "[" + name + "]\n"); render(); } }, "[" + name + "]");
-  const notes = st.sections ? muLyricsNotes(MU.lyrics) : [];
+  const notes = st.sections ? muLyricsNotes(MU.lyrics, MU.seconds) : [];
   put(box, el("div", { class: "group", "data-clear": "music" }, el("h3", {}, "Lyrics"), lyrics,
     el("div", { class: "row", style: "margin-top:6px;flex-wrap:wrap;gap:6px" }, MU_TAGS.map(tagButton), el("span")),
     el("div", { class: "note" }, "Section tags go on lines of their own, above the lines they hold: ", el("code", {}, "[Intro]"), ", ", el("code", {}, "[Verse]"), ", ", el("code", {}, "[Pre-Chorus]"), ", ", el("code", {}, "[Chorus]"), ", ", el("code", {}, "[Bridge]"), ", ", yue ? [el("code", {}, "[Interlude]"), ", "] : null, el("code", {}, "[Outro]"),
@@ -144,7 +147,7 @@ function viewMusic() {
     notes.length ? el("div", { class: "note", style: "color:var(--warn)" }, notes.join(" ")) : null,
     el("h3", {}, "Style"), bind(MU, "caption", el("textarea", { style: "min-height:70px", disabled: !st.available, placeholder: "Genre, tempo, key, mood, the voice that sings and the instruments: “Hip-hop anthem, 92 BPM, boom-bap drums and deep 808 bass. Confident male rap vocal.”" })),
     el("div", { class: "row", style: "margin-top:8px" },
-      el("div", { class: "fit", style: "width:140px" }, el("label", { title: "The longest the song may be: the model may end it sooner" }, "Length (s)"), bind(MU, "seconds", el("input", { type: "number", min: st.seconds[0], max: st.seconds[1], step: 5, disabled: !st.available }))),
+      el("div", { class: "fit", style: "width:140px" }, el("label", { title: "The longest the song may be: the model may end it sooner" }, "Length (s)"), bind(MU, "seconds", el("input", { type: "number", min: st.seconds[0], max: st.seconds[1], step: 5, disabled: !st.available, onchange: () => render() }))),
       el("div", { class: "fit", style: "width:120px" }, el("label", {}, "Seed"), bind(MU, "seed", el("input", { type: "number", min: 0, step: 1, disabled: !st.available }))), ...clearButton("music")),
     muHelper()));
   const secs = Math.min(Math.max(Number(MU.seconds) || 60, st.seconds[0]), st.seconds[1]);

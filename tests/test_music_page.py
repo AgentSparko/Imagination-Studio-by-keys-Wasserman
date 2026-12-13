@@ -57,6 +57,7 @@ def test_the_tab_shows_the_credit_the_tags_and_the_helper():
       out.notes_odd = muLyricsNotes("[Verse]\\nla\\n[Kazoo Interlude]\\nla");
       out.notes_ok = muLyricsNotes("[Verse 2]\\nla\\n[chorus]\\nla");
       out.notes_empty = muLyricsNotes("");
+      out.notes_short = [muLyricsNotes("[Verse]\\nla", 10), muLyricsNotes("[Verse]\\nla", 30), muLyricsNotes("", 10)];
       S.music.available = false; S.music.why = "No MiniMax Music 3 weights"; out.off = text(viewMusic()); S.music.available = true;
     """)
     if got is None:
@@ -68,6 +69,9 @@ def test_the_tab_shows_the_credit_the_tags_and_the_helper():
     assert got["only_bpm"] == "92 bpm." and got["empty"] == ""
     assert "No section tags" in got["notes_none"][0] and "[Kazoo Interlude]" in got["notes_odd"][0]
     assert got["notes_ok"] == [] and "instrumental" in got["notes_empty"][0]
+    # a song too short for its words says so before it is made; 30 seconds and an instrumental say nothing
+    assert "under 30 seconds may end before its words are sung" in got["notes_short"][0][0] and got["notes_short"][1] == []
+    assert got["notes_short"][2] == ["No lyrics: the song is an instrumental."]
     assert "Not available here." in got["off"] and "No MiniMax Music 3 weights" in got["off"]
 
 
