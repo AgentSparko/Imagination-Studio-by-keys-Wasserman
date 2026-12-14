@@ -305,6 +305,13 @@ aside#bay.open .baybody { display:block; }
 .fold summary::before { content:"›"; font:500 17px var(--mono); color:var(--faint); transition:transform var(--t1) var(--ease); }
 .fold[open] summary::before { transform:rotate(90deg); }
 .fold summary::-webkit-details-marker { display:none; } .fold[open] summary { margin-bottom:10px; color:var(--text); }
+/* Create's Advanced: a bar that reads as something to open, with what is inside and a Show / Hide tag at its end */
+.fold.advanced > summary { padding:11px 14px; border:1px solid var(--line2); border-radius:var(--r2); background:var(--bg2); color:var(--text); font-weight:600; flex-wrap:wrap; transition:border-color var(--t1) var(--ease), background var(--t1) var(--ease); }
+.fold.advanced > summary:hover { border-color:var(--amber-muted); background:var(--raise); }
+.fold.advanced > summary::before { color:var(--amber); font-size:20px; }
+.fold.advanced > summary .note { flex:1 1 12em; min-width:0; font-weight:400; }
+.fold.advanced > summary::after { content:"Show options"; margin-left:auto; padding:3px 11px; border-radius:999px; border:1px solid var(--amber-muted); color:var(--amber); font:500 12.5px var(--sans); white-space:nowrap; }
+.fold.advanced[open] > summary::after { content:"Hide"; border-color:var(--line2); color:var(--dim); }
 .chat { display:flex; flex-direction:column; gap:10px; margin:12px 0; max-height:56vh; overflow:auto; }
 .chat > div { border:1px solid var(--line); border-radius:var(--r3); padding:12px 15px; max-width:86%; background:var(--raise); box-shadow:var(--sh-card); }
 .chat .user { align-self:flex-end; border-color:rgba(6,102,255,.35); background:var(--blue-wash); }

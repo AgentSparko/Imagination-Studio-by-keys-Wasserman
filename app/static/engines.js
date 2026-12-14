@@ -71,6 +71,10 @@ const ENGINE_PAGES = {
   edit: () => ({ line: "Put the takes in order and send the cut to Resolve, with its media.", marks: [],
     primary: ["Open the timeline", () => go("Editor")], cards: [
       { art: "act-edit-timeline", sign: "edit", title: "Timeline", one: "Clips in order, trimmed, with sound", run: () => go("Editor") },
+      // notes on a clip (review.js): the same door as the Apps room's card, here where the cut is made
+      { art: typeof apArt === "function" ? apArt("app-notes", "act-edit-timeline") : "act-edit-timeline", sign: "edit", title: "Notes for the agent",
+        one: "Notes on the picture at their moment; the agent redoes what they ask",
+        run: () => typeof reviewClip === "function" && typeof apPick === "function" ? apPick("video", "Notes", path => reviewClip(path)) : go("Editor") },
       { art: "act-edit-resolve", sign: "suite", title: "To Resolve", one: "A ZIP with media, FCPXML or an EDL", run: () => go("Import") },
       { art: "act-edit-dailies", sign: "suite", title: "Dailies", one: "Picked takes for Circle Take", run: () => go("Import") },
       { art: "act-edit-library", sign: "library", title: "Library", one: "Every take on this machine", run: () => go("Library") }] }),

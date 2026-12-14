@@ -806,6 +806,9 @@ def test_each_engine_opens_on_a_landing_whose_cards_open_the_views():
       out.still = click(viewImage, "A still"); out.edit = click(viewImage, "Edit a picture"); out.clip = click(viewVideo, "A clip with sound");
       out.refs = click(viewVideo, "References"); out.voice = click(viewSound, "A voice line")[0]; out.song = click(viewSound, "A song")[0];
       out.motion = click(viewPrevis, "Motion Previs")[0]; out.timeline = click(viewEditHub, "Timeline")[0];
+      go("Home"); out.notesBare = click(viewEditHub, "Notes for the agent")[0];
+      globalThis.apPick = (need, title, then) => { out.notesPick = [need, title]; then("renders/a.mp4"); }; globalThis.reviewClip = path => { out.notesClip = path; };
+      go("Home"); out.notesTab = click(viewEditHub, "Notes for the agent")[0]; delete globalThis.apPick; delete globalThis.reviewClip;
       button(viewStory(), "Wasserman Slate").attrs.onclick(); out.slate = [tab, SL.mode];
       button(viewStory(), "Film board").attrs.onclick(); out.board = [tab, SL.mode];
       for (const r of ROOMS.filter(r => r.group === "engines")) { goRoom(r.id); out["land_" + r.id] = tab; }
@@ -816,6 +819,9 @@ def test_each_engine_opens_on_a_landing_whose_cards_open_the_views():
     assert out["still"] == ["Create", "image", "text"] and out["edit"][:2] == ["Create", "edit"] and out["clip"] == ["Create", "video", "text"]
     assert out["refs"] == ["Create", "video", "refs"]
     assert (out["voice"], out["song"], out["motion"], out["timeline"]) == ("Voice", "Music", "Motion Previs", "Editor")
+    # notes on a clip are in the Edit room too: a clip is chosen and opens with its notes; without that page, the Editor
+    assert "Notes for the agent" in out["pages"]["Edit"] and out["notesBare"] == "Editor"
+    assert out["notesPick"] == ["video", "Notes"] and out["notesClip"] == "renders/a.mp4" and out["notesTab"] == "Home"
     assert out["slate"] == ["Production", "slate"] and out["board"] == ["Production", "board"]
     assert [out["land_" + k] for k in ("story", "image", "video", "previs", "sound", "edit")] == ["Story", "Image", "Video", "Previs", "Sound", "Edit"]
     assert out["art"] == "slot" and not out["img"]  # no art is ready in the manifest: a plain panel, never a broken image
@@ -1809,3 +1815,11 @@ def test_a_remake_paint_stays_with_its_picture_and_a_new_clip_drops_the_old_jobs
     assert out["left"] == []
     assert out["simple"] and out["asked"] == [["/api/remake/quick", "b.mp4", "an old sailor", True]] and out["slot"] == "job-p"
     assert out["after"] == ["job-n", True]                                            # the remake that followed takes the painted frame's place
+
+
+def test_creates_advanced_reads_as_something_to_open():
+    css = (ROOT / "app/static/studio.css").read_text()
+    page = (ROOT / "app/static/index.html").read_text()
+    assert 'el("details", { class: "fold advanced", id: "advanced"' in page  # the bar these rules dress
+    assert '.fold.advanced > summary::after { content:"Show options"' in css and '.fold.advanced[open] > summary::after { content:"Hide"' in css
+    assert ".fold.advanced > summary { padding:11px 14px; border:1px solid var(--line2)" in css  # a bordered bar, not a line of dim text
