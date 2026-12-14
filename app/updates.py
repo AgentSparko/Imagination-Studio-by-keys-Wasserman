@@ -112,6 +112,57 @@ def resolve(pack: Path, attached: str, fetch: bool, known: dict) -> str:
     return branch
 
 
+def unattached(pack: Path, fetch: bool, known: dict) -> str:
+    """The branch a detached checkout moves to (a release tag or a commit was checked out, not a branch):
+    STUDIO_UPDATE_BRANCH, else the repository's default branch."""
+    override = os.environ.get("STUDIO_UPDATE_BRANCH", "").strip()
+    if override:
+        known["following"] = branch = branch_name(pack, override)
+        return branch
+    try:
+        branch = default_branch(pack, fetch)
+    except UpdateError:
+        if fetch:
+            raise
+        branch = default_branch(pack, True)  # a clone that never recorded origin's HEAD: ask origin
+    known["following"] = known["default_branch"] = branch
+    return branch
+
+
+def follow(pack: Path, branch: str, target: str) -> bool:
+    """After a detached checkout was moved to ``target``: put it on ``branch``, so the next update arrives by itself.
+    Only where nothing is lost: the local branch is new, or it is behind ``target`` and tracks origin's branch of the
+    same name (or nothing). Otherwise the checkout stays detached, at the new commit. No file changes either way."""
+    try:
+        try:
+            have = git(pack, "rev-parse", "--verify", "--quiet", "refs/heads/" + branch, timeout=10)
+        except UpdateError:
+            have = ""
+        if have:
+            tracked = upstream_of(pack, branch)
+            if tracked and tracked != ("origin", branch):
+                return False
+            git(pack, "merge-base", "--is-ancestor", have, target, timeout=10)  # fails when it has commits of its own
+        git(pack, "checkout", "-q", "-B", branch)  # HEAD is already the target: the branch is put there and attached
+        if not upstream_of(pack, branch):
+            git(pack, "config", "branch." + branch + ".remote", "origin", timeout=10)
+            git(pack, "config", "branch." + branch + ".merge", "refs/heads/" + branch, timeout=10)
+        return True
+    except UpdateError:
+        return False
+
+
+def said(found: dict) -> str:
+    """What the Updates page says after a check that worked."""
+    if not found.get("detached"):
+        return "An update is ready." if found["available"] else "Studio is up to date."
+    where = "This installation is on a fixed commit, not on a branch (a detached checkout)"
+    if found["available"]:
+        return ("An update is ready. " + where + ", so it is not installed by itself: Update and restart moves it to the latest "
+                + found["following"] + " and follows it from then on.")
+    return "Studio is up to date. " + where + ": the next update waits for you to press Update and restart."
+
+
 def installs_here(name: str, windows: bool | None = None) -> bool:
     """Whether a changed file is part of this machine's installation, so the update needs the installer's --upgrade
     run by hand: requirements.lock and the setup scripts (and app/requirements-windows.txt on Windows). A PowerShell script runs only on Windows, so on Linux and
@@ -144,9 +195,10 @@ def _inspect(pack: Path, fetch: bool, known: dict) -> dict:
     known["current"] = current = git(pack, "rev-parse", "HEAD")
     try:
         attached = git(pack, "symbolic-ref", "--quiet", "--short", "HEAD")
-    except UpdateError as error:
-        raise UpdateError("Updates are paused on a detached checkout. Check out the branch you installed to update.") from error
-    branch = resolve(pack, attached, fetch, known)
+    except UpdateError:
+        attached = ""  # a detached checkout: a release tag or a commit was checked out, not a branch
+    known["detached"] = not attached
+    branch = resolve(pack, attached, fetch, known) if attached else unattached(pack, fetch, known)
     if "default_branch" not in known:
         # Informational when a tracked or chosen branch is followed: its absence never blocks an update.
         try:
@@ -154,7 +206,7 @@ def _inspect(pack: Path, fetch: bool, known: dict) -> dict:
         except UpdateError:
             known["default_branch"] = None
     base = {"source": source, "branch": branch, "following": branch, "default_branch": known["default_branch"],
-            "current": current, "available": False, "target": None}
+            "current": current, "available": False, "target": None, "detached": not attached}
     known.update(base)
     if git(pack, "status", "--porcelain", "--untracked-files=all"):
         raise UpdateError("Local code changes were found. Save or review them before updating; they will be kept.")
@@ -174,14 +226,18 @@ def _inspect(pack: Path, fetch: bool, known: dict) -> dict:
     try:
         git(pack, "merge-base", "--is-ancestor", current, target)
     except UpdateError as error:
-        raise UpdateError("This installation has its own commits. Updates will keep them; merge them manually first.") from error
+        raise UpdateError("This installation has its own commits. Updates will keep them; merge them manually first." if attached else
+                          "This installation is on a commit that is not part of " + branch + " (a detached checkout). In the "
+                          "studio's folder run `git switch " + branch + "` to follow " + branch + " again; your commit is kept.") from error
     changed = git(pack, "diff", "--name-only", current, target).splitlines()
     if any(installs_here(name) for name in changed):
+        # `git pull` needs a branch: a detached checkout goes back to the followed one first
+        onto = "" if attached else "git switch " + branch
         raise UpdateError("This update also changes installation dependencies: in the studio's folder run "
-                          + ("`git pull`, rerun the PowerShell setup of each changed scripts\\setup-windows-*.ps1 (and "
+                          + ((("`" + onto + "`, ") if onto else "") + "`git pull`, rerun the PowerShell setup of each changed scripts\\setup-windows-*.ps1 (and "
                              "`scripts\\app.ps1 -Install` for a changed app\\requirements-windows.txt), then restart the studio."
                              if sys.platform == "win32" else
-                             "`git pull && bash oneshot-setup.sh --upgrade`, then restart the studio."))
+                             "`" + ((onto + " && ") if onto else "") + "git pull && bash oneshot-setup.sh --upgrade`, then restart the studio."))
     try:
         version = git(pack, "show", target + ":VERSION", timeout=10)[:80]
     except UpdateError:
@@ -337,11 +393,11 @@ class Manager:
         try:
             try:
                 found = inspect(self.pack, fetch=True)
-                found = {**found, "message": "An update is ready." if found["available"] else "Studio is up to date."}
+                found = {**found, "message": said(found)}
             except UpdateError as error:
                 # Keep what was learned (source, followed branch) so the page can say what failed where.
                 known = {key: value for key, value in getattr(error, "info", {}).items()
-                         if key in ("source", "following", "default_branch", "current")}
+                         if key in ("source", "following", "default_branch", "current", "detached")}
                 if "following" in known:
                     known["branch"] = known["following"]
                 found = {**known, "available": False, "target": None, "message": str(error)}
@@ -375,8 +431,9 @@ class Manager:
                 raise UpdateError("Check for updates before installing.")
             if not self.managed() or self.restart is None:
                 raise UpdateError("Open Studio with " + LAUNCH_SCRIPT + " to install updates. Managed workers update through Sparks.")
-            # The scheduler rechecks the toggle under the same mutex as settings writes.
-            if automatic and not self.automatic():
+            # The scheduler rechecks the toggle under the same mutex as settings writes. A detached checkout may be a
+            # version someone chose to stay on: it moves only when the person presses Update and restart.
+            if automatic and (not self.automatic() or self.info.get("detached")):
                 return self.status()
             with self.queue_lock:
                 if self.busy():
@@ -415,7 +472,7 @@ class Manager:
             return
         if self.checked_monotonic is None or time.monotonic() - self.checked_monotonic >= INTERVAL:
             self.check()
-        if self.status().get("available"):
+        if self.status().get("available") and not self.info.get("detached"):
             try:
                 self.apply(automatic=True)
             except UpdateError as error:
@@ -535,6 +592,8 @@ def apply_stopped(pack: Path, request: dict) -> tuple[str, str]:
     backup = "refs/studio-backups/" + time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:8]
     git(pack, "update-ref", backup, found["current"])
     git(pack, "merge", "--ff-only", "--no-edit", found["target"])
+    if found.get("detached"):
+        follow(pack, found["following"], found["target"])
     return found["current"], backup
 
 

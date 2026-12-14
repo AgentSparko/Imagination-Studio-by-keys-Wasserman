@@ -84,7 +84,7 @@ def test_update_fetches_without_changing_files_then_fast_forwards_and_recovers(h
     assert command(clone, "rev-parse", "HEAD") == old and "old" in (clone / "code.py").read_text()
 
 
-@pytest.mark.parametrize("change", ["tracked", "untracked", "staged", "branch", "detached", "own-commit", "merge"])
+@pytest.mark.parametrize("change", ["tracked", "untracked", "staged", "branch", "detached-own-commit", "own-commit", "merge"])
 def test_local_work_blocks_updates_and_is_preserved(history, change):
     upstream, clone = history
     publish(upstream)
@@ -97,8 +97,11 @@ def test_local_work_blocks_updates_and_is_preserved(history, change):
         command(clone, "add", ".")
     elif change == "branch":
         command(clone, "switch", "-c", "my-feature")
-    elif change == "detached":
+    elif change == "detached-own-commit":
         command(clone, "checkout", "--detach")
+        (clone / "custom.txt").write_text("custom")
+        command(clone, "add", ".")
+        command(clone, "commit", "-m", "custom")
     elif change == "own-commit":
         (clone / "custom.txt").write_text("custom")
         command(clone, "add", ".")
@@ -111,6 +114,105 @@ def test_local_work_blocks_updates_and_is_preserved(history, change):
         updates.inspect(clone, fetch=True)
     assert command(clone, "rev-parse", "HEAD") == head
     assert command(clone, "status", "--porcelain") == before
+
+
+def test_a_detached_checkout_is_offered_the_update_and_put_back_on_the_branch(history):
+    upstream, clone = history
+    old = command(clone, "rev-parse", "HEAD")
+    command(clone, "checkout", "--detach")  # as after `git checkout v1.0`: a release tag, not a branch
+    target = publish(upstream)
+    found = updates.inspect(clone, fetch=True)
+    assert found["available"] and found["detached"] and found["following"] == "main" and found["target"] == target
+    assert "not installed by itself" in updates.said(found) and "main" in updates.said(found)
+    assert command(clone, "rev-parse", "HEAD") == old and command(clone, "rev-parse", "main") == old
+    old_again, backup = updates.apply_stopped(clone, found)
+    assert old_again == old and command(clone, "rev-parse", backup) == old
+    assert command(clone, "symbolic-ref", "--short", "HEAD") == "main" and command(clone, "rev-parse", "HEAD") == target
+    assert command(clone, "status", "--porcelain") == "" and "new" in (clone / "code.py").read_text()
+    again = updates.inspect(clone, fetch=True)  # an ordinary install from here on
+    assert not again["detached"] and not again["available"] and again["following"] == "main"
+    updates.rollback(clone, old, target)
+    assert command(clone, "rev-parse", "HEAD") == old and "old" in (clone / "code.py").read_text()
+
+
+def test_a_detached_checkout_with_no_local_branch_gets_one_that_tracks_origin(history):
+    upstream, clone = history
+    command(clone, "checkout", "--detach")
+    command(clone, "branch", "-D", "main")  # as after `git clone -b v1.0`: no local branch at all
+    target = publish(upstream)
+    found = updates.inspect(clone, fetch=True)
+    assert found["available"] and found["detached"]
+    updates.apply_stopped(clone, found)
+    assert command(clone, "symbolic-ref", "--short", "HEAD") == "main" and command(clone, "rev-parse", "HEAD") == target
+    assert command(clone, "config", "--get", "branch.main.remote") == "origin"
+    assert command(clone, "config", "--get", "branch.main.merge") == "refs/heads/main"
+    later = publish(upstream, "print('newer')\n")
+    found = updates.inspect(clone, fetch=True)
+    assert found["available"] and not found["detached"] and found["target"] == later
+
+
+def test_a_detached_checkout_stays_detached_when_the_local_branch_has_its_own_commits(history):
+    upstream, clone = history
+    old = command(clone, "rev-parse", "HEAD")
+    (clone / "custom.txt").write_text("custom")
+    command(clone, "add", ".")
+    command(clone, "commit", "-m", "custom")
+    mine = command(clone, "rev-parse", "main")
+    command(clone, "checkout", "--detach", old)
+    target = publish(upstream)
+    found = updates.inspect(clone, fetch=True)
+    assert found["available"] and found["detached"]
+    updates.apply_stopped(clone, found)
+    assert command(clone, "rev-parse", "HEAD") == target and command(clone, "rev-parse", "main") == mine
+    with pytest.raises(AssertionError):
+        command(clone, "symbolic-ref", "--short", "HEAD")  # still detached: the branch was not theirs to move
+
+
+def test_a_detached_commit_off_the_branch_is_told_how_to_come_back(history):
+    upstream, clone = history
+    command(clone, "checkout", "--detach")
+    (clone / "custom.txt").write_text("custom")
+    command(clone, "add", ".")
+    command(clone, "commit", "-m", "custom")
+    head = command(clone, "rev-parse", "HEAD")
+    publish(upstream)
+    with pytest.raises(updates.UpdateError, match="git switch main"):
+        updates.inspect(clone, fetch=True)
+    assert command(clone, "rev-parse", "HEAD") == head
+
+
+def test_a_detached_checkout_that_needs_the_installer_is_told_to_switch_first(history, monkeypatch):
+    upstream, clone = history
+    monkeypatch.setattr(updates.sys, "platform", "linux")
+    command(clone, "checkout", "--detach")
+    (upstream / "requirements.lock").write_text("different-dependency==1\n")
+    publish(upstream)
+    with pytest.raises(updates.UpdateError, match="git switch main && git pull && bash oneshot-setup.sh --upgrade"):
+        updates.inspect(clone, fetch=True)
+
+
+def test_a_detached_checkout_updates_only_when_asked(history, tmp_path, monkeypatch):
+    upstream, clone = history
+    command(clone, "checkout", "--detach")
+    publish(upstream)
+    monkeypatch.setenv("STUDIO_UPDATE_SESSION", "test-session")
+    manager = updates.Manager(clone, tmp_path / "home", threading.Lock(), lambda: False, lambda: None)
+    status = checked(manager)
+    assert status["available"] and status["detached"] and "detached checkout" in status["message"]
+    manager.set_automatic(True)
+    manager.tick()  # automatic updates leave a version someone may have chosen
+    assert not manager.maintenance.is_set() and not manager.request_path.exists()
+    manager.apply()  # the person presses Update and restart
+    assert manager.maintenance.is_set() and manager.request_path.exists()
+
+
+def test_a_detached_checkout_at_the_newest_commit_says_so(history, tmp_path, monkeypatch):
+    upstream, clone = history
+    command(clone, "checkout", "--detach")
+    monkeypatch.setenv("STUDIO_UPDATE_SESSION", "test-session")
+    manager = updates.Manager(clone, tmp_path / "home", threading.Lock(), lambda: False, lambda: None)
+    status = checked(manager)
+    assert not status["available"] and status["detached"] and status["message"].startswith("Studio is up to date.")
 
 
 def test_dependencies_require_setup_instead_of_changing_runtime(history):
