@@ -1,7 +1,9 @@
 """Nodes: a small ComfyUI-style canvas over the studio's own jobs (app/static/nodes.js).
 
 A graph is cards joined by typed edges. Running one checks it (no loops, every edge between ports of one type, every
-required input joined), puts its cards in order and queues the studio's existing jobs one after another: a picture is
+required input joined), puts its cards in order and queues the studio's existing jobs, each once the cards it takes
+from are done (with more than one Spark, cards that do not wait on each other go into the queue together and the
+queue spreads their clips over the Sparks; on one machine the jobs go in in the cards' order): a picture is
 a scout job, an edit an edit job, a clip a video job, a line a Drama 3 take, a song a MiniMax-Music3 take, an export
 the Editor's export. Each job goes in through the app's own route for it (POST /api/jobs, /api/voice/takes,
 /api/music/takes), so it gets the same checks a job from any other tab gets, the memory guard's among them; what a job
@@ -42,8 +44,11 @@ KEPT_RUNS = 30
 IMAGES = (".png", ".jpg", ".jpeg", ".webp")
 VIDEOS = (".mp4", ".mov")
 SOUNDS = (".wav", ".mp3", ".m4a", ".aac", ".flac", ".ogg")
-IMAGE_MODELS = ("qwen", "qwen-full", "flux3k-fast", "flux3k-full", "moss-image")
-EDIT_MODELS = ("qwen", "flux3k-fast", "flux3k-full")
+# The picture models a Picture card may name, as server.py IMAGE_MODELS has them (Windows' SD-Turbo aside), and the ones
+# an Edit card may name, as picture_edit.py STEPS has them. Whether the model is installed on this machine is the job
+# route's check, so an absent one fails its card with that route's "not installed here" and the setup flag that adds it.
+IMAGE_MODELS = ("qwen", "qwen-full", "flux3k-fast", "flux3k-full", "moss-image", "h3-image")
+EDIT_MODELS = ("qwen", "flux3k-fast", "flux3k-full", "h3-image")
 PRESETS = ("small", "draft", "p720", "p960", "native", "2k", "qhd", "sharp")
 QUALITIES = ("fh8", "fh4", "fh20", "standard", "high", "full", "fast")
 
@@ -63,7 +68,7 @@ NODE_TYPES = {
              "inputs": {"prompt": {"types": ["text"], "required": True}, "first_frame": {"types": ["image"]},
                         "refs": {"types": ["image", "video", "audio"], "many": True}},
              "outputs": {"video": "video"},
-             "params": {"preset": "small", "quality": "fh8", "seconds": 5, "seed": 1, "look": ""}},
+             "params": {"preset": "small", "quality": "fh8", "seconds": 5, "seed": 1, "look": "", "text_encoder": ""}},
     "voice": {"label": "Voice", "job": "voice", "inputs": {"text": {"types": ["text"], "required": True}},
               "outputs": {"audio": "audio"}, "params": {"seed": 1}},
     "song": {"label": "Song", "job": "music", "inputs": {"style": {"types": ["text"], "required": True}, "lyrics": {"types": ["text"]}},
@@ -239,6 +244,8 @@ def problems(graph: dict, inside=None) -> list[dict]:
                 said(node["id"], f"{title_of(node)}: unknown picture model")
             if params["width"] % 16 or params["height"] % 16 or not (256 <= params["width"] <= 2048 and 256 <= params["height"] <= 2048):
                 said(node["id"], f"{title_of(node)}: picture sides are multiples of 16 between 256 and 2048")
+            if params["image_model"] == "h3-image" and (params["width"] % 32 or params["height"] % 32):
+                said(node["id"], f"{title_of(node)}: MiniMax-H3-Image makes pictures in steps of 32 pixels a side")
             if not 1 <= params["count"] <= 12:
                 said(node["id"], f"{title_of(node)} makes 1 to 12 pictures")
         if node["type"] == "edit" and params["image_model"] not in EDIT_MODELS:
@@ -350,6 +357,7 @@ def attach(home: Path, enqueue, jobs: dict, lock, inside, relative) -> APIRouter
     runs: dict[str, dict] = {}
     runs_lock = threading.Lock()
     starting = threading.Lock()  # held while a run is checked and started (start)
+    project_lock = threading.Lock()
 
     def graph_file(graph_id: str) -> Path:
         if not ID.fullmatch(graph_id or ""):
@@ -409,16 +417,16 @@ def attach(home: Path, enqueue, jobs: dict, lock, inside, relative) -> APIRouter
 
     # ---------- runs ----------
 
-    def route(app, path: str):
-        """The POST route's function at ``path``, in the app and the routers included in it: FastAPI 0.142 (the
+    def route(app, path: str, method: str = "POST"):
+        """The route's function at ``path``, in the app and the routers included in it: FastAPI 0.142 (the
         lock's) keeps an included router whole, as one entry, so Voice's and Music's routes are found only inside."""
 
         for one in getattr(app, "routes", []) or []:
-            if getattr(one, "path", None) == path and "POST" in (getattr(one, "methods", None) or ()):
+            if getattr(one, "path", None) == path and method in (getattr(one, "methods", None) or ()):
                 return one.endpoint
             inner = getattr(one, "original_router", None)
             if inner is not None and inner is not one:
-                found = route(inner, path)
+                found = route(inner, path, method)
                 if found is not None:
                     return found
         return None
@@ -441,6 +449,8 @@ def attach(home: Path, enqueue, jobs: dict, lock, inside, relative) -> APIRouter
             with runs_lock:
                 state["job_status"] = job["status"]
                 state["progress"] = job.get("progress")
+                if job.get("spark"):  # the machine the queue gave the job to (sparks.py claim)
+                    state["spark"] = job["spark"]
             if job["status"] in ("done", "failed", "cancelled"):
                 return job
             if run["_cancel"].is_set():
@@ -532,6 +542,8 @@ def attach(home: Path, enqueue, jobs: dict, lock, inside, relative) -> APIRouter
                     job_params.setdefault(key, []).append(value)
                 if params["look"]:
                     job_params["loras"] = [{"id": params["look"]}]
+                if params["text_encoder"]:  # as the Create page sends it: left out, the studio chooses (encoders.py)
+                    job_params["text_encoder"] = params["text_encoder"]
                 job = run_job(run, state, "/api/jobs", "video", f"Nodes · {label}", job_params)
                 clips = media(job, VIDEOS)
                 if not clips:
@@ -567,6 +579,10 @@ def attach(home: Path, enqueue, jobs: dict, lock, inside, relative) -> APIRouter
         queued = submit(run, path, kind, title, params)
         with runs_lock:
             state["job"] = queued["id"]
+        woken = run.get("_changed")  # on one machine the next card waits for this job to be in the queue
+        if woken is not None:
+            with woken:
+                woken.notify_all()
         job = wait(run, state, queued["id"])
         if job["status"] == "cancelled":
             raise Cancelled()
@@ -575,6 +591,10 @@ def attach(home: Path, enqueue, jobs: dict, lock, inside, relative) -> APIRouter
         return job
 
     def add_to_project(project_id: str, clips: list[dict]) -> str:
+        with project_lock:  # two Timeline cards of one run may finish together: one read-and-write at a time
+            return add_clips(project_id, clips)
+
+    def add_clips(project_id: str, clips: list[dict]) -> str:
         file = home / "projects" / project_id / "project.json"
         if not file.is_file():
             raise RuntimeError("the project for the timeline is gone")
@@ -585,28 +605,40 @@ def attach(home: Path, enqueue, jobs: dict, lock, inside, relative) -> APIRouter
         fresh.replace(file)
         return data.get("name") or project_id
 
+    def machines(app) -> int:
+        """How many machines a clip of this run may go to: the Sparks page's number, at most the machines that are up
+        (GET /api/sparks, sparks.py overview). 1 where the studio has no such route or no workers."""
+
+        overview = route(app, "/api/sparks", "GET")
+        if overview is None:
+            return 1
+        try:
+            said = overview() or {}
+            if said.get("supported") is False:
+                return 1
+            return max(1, min(int(said.get("default") or 1), int(said.get("available") or 1)))
+        except Exception:  # noqa: BLE001 - a Sparks page that cannot answer leaves the run on one machine
+            return 1
+
     def execute(run: dict, graph: dict) -> None:
+        """Runs the cards: each starts once every card it takes from is done, in a thread of its own that queues its
+        job and waits for it. With more than one machine every card that is ready goes into the queue at once, so
+        cards that do not wait on each other render side by side (the queue hands clips to free worker Sparks). On
+        one machine a card also waits until every card before it in the run's order has put its job in the queue, so
+        the queue gets the jobs in the order the cards were always run in. A card that fails skips what waits on it, not the rest."""
+
         with runs_lock:
             run["status"], run["started"] = "running", time.time()
-        failed = set()
+        failed, started, finished = set(), set(), set()
         waits = {}
         for edge in graph["edges"]:
             waits.setdefault(edge["to"], set()).add(edge["from"])
-        for nid in run["order"]:
+        titles = {n["id"]: title_of(n) for n in graph["nodes"]}
+        side_by_side = run.get("machines", 1) > 1
+        changed = run["_changed"] = threading.Condition()
+
+        def one(nid: str) -> None:
             state = run["nodes"][nid]
-            if run["_cancel"].is_set():
-                with runs_lock:
-                    state["status"] = "cancelled"
-                continue
-            behind = waits.get(nid, set()) & failed
-            if behind:
-                failed.add(nid)
-                with runs_lock:
-                    state["status"] = "skipped"
-                    state["error"] = "waits on " + ", ".join(title_of(next(n for n in graph["nodes"] if n["id"] == b)) for b in sorted(behind)) + ", which did not finish"
-                continue
-            with runs_lock:
-                state["status"], state["started"], run["current"] = "running", time.time(), nid
             try:
                 perform(run, graph, nid)
                 with runs_lock:
@@ -616,12 +648,51 @@ def attach(home: Path, enqueue, jobs: dict, lock, inside, relative) -> APIRouter
                     state["status"] = "cancelled"
                 run["_cancel"].set()
             except Exception as error:  # noqa: BLE001 - one card that fails stops what waits on it, not the run
-                failed.add(nid)
+                with changed:
+                    failed.add(nid)
                 with runs_lock:
                     state["status"], state["error"] = "failed", str(getattr(error, "detail", error))[-600:]
             finally:
                 with runs_lock:
                     state["finished"] = time.time()
+                with changed:
+                    finished.add(nid)
+                    changed.notify_all()
+
+        while True:
+            with changed:
+                for nid in run["order"]:
+                    if nid in started:
+                        continue
+                    state = run["nodes"][nid]
+                    if run["_cancel"].is_set():
+                        started.add(nid)
+                        finished.add(nid)
+                        with runs_lock:
+                            state["status"] = "cancelled"
+                        continue
+                    behind = waits.get(nid, set()) & failed
+                    if behind:
+                        started.add(nid)
+                        finished.add(nid)
+                        failed.add(nid)
+                        with runs_lock:
+                            state["status"] = "skipped"
+                            state["error"] = "waits on " + ", ".join(titles[b] for b in sorted(behind)) + ", which did not finish"
+                        continue
+                    if not waits.get(nid, set()) <= finished:
+                        if side_by_side:
+                            continue  # this card waits; a later one that is ready may start
+                        break  # one machine: nothing starts ahead of a card that is still waiting
+                    if not side_by_side and any(not run["nodes"][one_before].get("job") for one_before in started - finished):
+                        break  # one machine: the card before this one has not put its job in the queue yet
+                    started.add(nid)
+                    with runs_lock:
+                        state["status"], state["started"], run["current"] = "running", time.time(), nid
+                    threading.Thread(target=one, args=(nid,), daemon=True).start()
+                if len(finished) == len(run["order"]):
+                    break
+                changed.wait(POLL_S)
         with runs_lock:
             run["current"] = None
             run["finished"] = time.time()
@@ -663,7 +734,7 @@ def attach(home: Path, enqueue, jobs: dict, lock, inside, relative) -> APIRouter
                     raise HTTPException(400, f"{title_of(node)}: {room.get('reason') or 'it does not fit this machine’s memory'}")
         run_id = "r" + time.strftime("%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
         run = {"id": run_id, "graph": str(body.get("id") or "") or None, "name": graph["name"], "status": "queued", "created": time.time(),
-               "started": None, "finished": None, "current": None, "order": steps,
+               "started": None, "finished": None, "current": None, "order": steps, "machines": machines(app),
                "nodes": {n["id"]: {"status": "waiting" if n["id"] in steps else "idle", "job": None, "outputs": {}, "error": None, "thumb": None}
                          for n in graph["nodes"]},
                "_cancel": threading.Event(), "_app": app}
@@ -695,9 +766,11 @@ def attach(home: Path, enqueue, jobs: dict, lock, inside, relative) -> APIRouter
             raise HTTPException(404, "no such run")
         if run["status"] in ("queued", "running"):
             run["_cancel"].set()
-            current = run["nodes"].get(run.get("current") or "", {})
-            if current.get("job"):
-                stop(run, current["job"])
+            with runs_lock:  # every card whose job is in the queue or rendering: several at once with more than one machine
+                live = [s["job"] for s in run["nodes"].values() if s["status"] == "running" and s.get("job")
+                        and s.get("job_status") not in ("done", "failed", "cancelled")]
+            for job_id in live:
+                stop(run, job_id)
         return public(run)
 
     return router

@@ -252,3 +252,43 @@ def test_clip_preflight_refuses_selected_worker_memory_and_does_not_pin_graph_to
     assert "selected worker's available memory on Remote Spark" in out["refused"]
     assert out["calls"] == ["/api/nodes/check", "/api/estimate"]
     assert "placement" not in out["body"] and out["body"]["graph"]["name"] == "Worker memory"
+
+
+def create_encoder_helpers() -> str:
+    """The Create page's own encoderName and encoderChoices (index.html), set up for the page under test."""
+
+    lines = (ROOT / "app/static/index.html").read_text().splitlines()
+    found = [line for line in lines if line.startswith(("const encoderName = ", "const encoderChoices = "))]
+    assert len(found) == 2
+    return "\n".join("globalThis." + line[len("const "):] for line in found) + "\n"
+
+
+def test_a_clip_card_offers_the_create_pages_text_encoders():
+    out = run(create_encoder_helpers() + """
+      const field = node => ndFields(node).filter(Boolean).find(f => text(f).includes("text encoder"));
+      const options = f => find(f, n => n.tag === "select").kids.filter(k => k.tag === "option").map(k => [k.attrs.value, text(k), !!k.attrs.selected]);
+      ndLoad({ name: "Old", nodes: [{ id: "c1", type: "clip", x: 0, y: 0, params: { preset: "small", quality: "fh8", seconds: 5, seed: 1, look: "" } }], edges: [] });
+      const c = ND.graph.nodes[0]; out.loaded = c.params.text_encoder;
+      S.text_encoder_auto = false; S.text_encoders = []; out.alone = !!field(c);
+      S.text_encoder_auto = true; S.text_encoders = ["qwen3vl_32b_minimax_h3_test_encoder.safetensors"]; out.auto = options(field(c));
+      S.text_encoder_auto = false; out.plain = options(field(c));
+      const f = field(c), select = find(f, n => n.tag === "select");
+      select.attrs.onchange({ target: { value: "qwen3vl_32b_minimax_h3_test_encoder.safetensors" } });
+      out.sent = ndSerialize().nodes[0].params.text_encoder; out.dirty = ND.dirty;
+      out.edit = Object.keys(ND_EDIT_MODELS);""")
+    assert out["loaded"] == ""  # a graph saved before the choice: the default
+    assert out["alone"] is False  # one encoder only: nothing to choose
+    assert out["auto"] == [["", "Automatic", True], ["regular", "Regular", False], ["qwen3vl_32b_minimax_h3_test_encoder.safetensors", "test encoder", False]]
+    assert out["plain"] == [["", "Regular", True], ["qwen3vl_32b_minimax_h3_test_encoder.safetensors", "test encoder", False]]
+    assert out["sent"] == "qwen3vl_32b_minimax_h3_test_encoder.safetensors" and out["dirty"] is True
+    assert out["edit"] == ["qwen", "flux3k-fast", "flux3k-full", "h3-image"]
+
+
+def test_with_several_sparks_a_card_says_which_one_its_job_went_to():
+    out = run("""ndLoad(ndBlank()); const c = ndAdd("clip", 0, 0);
+      ND.run = { id: "r1", status: "running", order: [c.id], machines: 2, nodes: { [c.id]: { status: "running", job: "j1", job_status: "running", spark: "worker-b" } } };
+      out.two = text(ndOut(c));
+      ND.run.nodes[c.id] = { status: "done", job: "j1", outputs: { video: "renders/j1.mp4" }, spark: "worker-b" }; out.done = text(ndOut(c));
+      ND.run.machines = 1; ND.run.nodes[c.id] = { status: "running", job: "j1", job_status: "running", spark: "head" }; out.one = text(ndOut(c));""")
+    assert "Rendering on worker-b" in out["two"] and "Made on worker-b" in out["done"]
+    assert "Rendering" in out["one"] and " on " not in out["one"]

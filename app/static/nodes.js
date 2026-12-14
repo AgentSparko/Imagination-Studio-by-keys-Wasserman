@@ -1,7 +1,8 @@
 "use strict";
 /* Nodes · a small ComfyUI-style canvas over the studio's own jobs (app/nodes.py).
    Cards with typed ports, joined by curves: a Text card feeds a Picture, the Picture a Clip's first frame, and so on.
-   Run checks the graph on the server, puts its cards in order and queues the studio's existing jobs one after another
+   Run checks the graph on the server, puts its cards in order and queues the studio's existing jobs, each once the cards
+   it takes from are done, so with more than one Spark cards that do not wait on each other render side by side
    (a scout, an edit, a clip, a Drama 3 line, a MiniMax-Music3 song, an export), each card showing what it made.
    The canvas is drawn by hand: cards are HTML in one transformed layer, links an SVG beneath them. Pan by dragging the
    background (or space and drag), zoom with the wheel, link by dragging from an output to an input, Backspace deletes,
@@ -16,7 +17,7 @@ const ND_TYPES = {
   edit: { label: "Edit picture", line: "A picture re-drawn from words", inputs: { image: { types: ["image"], required: true }, prompt: { types: ["text"], required: true } },
     outputs: { image: "image" }, params: { image_model: "qwen", seed: 1 } },
   clip: { label: "Clip", line: "Video Engine: a clip with sound", inputs: { prompt: { types: ["text"], required: true }, first_frame: { types: ["image"] },
-    refs: { types: ["image", "video", "audio"], many: true } }, outputs: { video: "video" }, params: { preset: "small", quality: "fh8", seconds: 5, seed: 1, look: "" } },
+    refs: { types: ["image", "video", "audio"], many: true } }, outputs: { video: "video" }, params: { preset: "small", quality: "fh8", seconds: 5, seed: 1, look: "", text_encoder: "" } },
   voice: { label: "Voice", line: "Fish Audio Drama 3: a spoken line", inputs: { text: { types: ["text"], required: true } }, outputs: { audio: "audio" }, params: { seed: 1 } },
   song: { label: "Song", line: "YuE2 or MiniMax-Music3: a song from a style", inputs: { style: { types: ["text"], required: true }, lyrics: { types: ["text"] } },
     outputs: { audio: "audio" }, params: { seconds: 30, seed: 1 } },
@@ -32,7 +33,13 @@ const ND_PRESETS = { small: "Small 864x480", draft: "Draft 1344x768", p720: "720
 const ND_QUALITIES = { fh8: "FastH3 8 passes", fh4: "FastH3 4 passes", fh20: "FastH3 20 passes", standard: "H3 Turbo", high: "H3 high", full: "H3 full 20 steps", fast: "H3 fast" };
 const ND_KINDS = { image: "Picture", video: "Video", audio: "Sound" };
 const ND_SIZES = { "1920x1080": "1920x1080", "1280x720": "1280x720", "3840x2160": "3840x2160", "1080x1920": "1080x1920 (9:16)" };
-const ND_EDIT_MODELS = { qwen: "Qwen 2.1 Turbo", "flux3k-fast": "FLUX3-K Fast", "flux3k-full": "FLUX3-K Full", "moss-image": "MOSS-Image", "h3-image": "MiniMax-H3-Image" };
+// the models an edit takes (picture_edit.py STEPS; app/nodes.py EDIT_MODELS): MOSS-Image makes pictures and does not edit them
+const ND_EDIT_MODELS = { qwen: "Qwen 2.1 Turbo", "flux3k-fast": "FLUX3-K Fast", "flux3k-full": "FLUX3-K Full", "h3-image": "MiniMax-H3-Image" };
+// a clip's text encoder choices, as the Create page offers them (index.html encoderChoices), less "Your own", which needs
+// a file path the card has no field for: {value: label}. "" is the default, the same as Create's: Automatic where the
+// studio can choose by itself, otherwise Regular. The card shows the choice only when there is more than one.
+const ndEncoders = () => typeof encoderChoices === "function" && typeof S !== "undefined" && S
+  ? Object.fromEntries(Object.entries(encoderChoices()).filter(([v]) => v !== "__own").map(([v, [label]]) => [v, label])) : {};
 const ND_TEMPLATES = [];  // the server's starter graphs, once loaded
 const ND = { graph: null, view: { x: 40, y: 30, k: 1 }, sel: null, seq: 0, dirty: false, saved: null, run: null, est: {}, problems: {},
   drag: null, pan: null, link: null, space: false, palette: null, root: null, stage: null, layer: null, svg: null, cards: {}, asked: false,
@@ -207,6 +214,9 @@ function ndField(node, key, kind, options) {
   else if (kind === "look") { const looks = typeof LORAS !== "undefined" && Array.isArray(LORAS) ? LORAS.filter(r => r.installed && (r.target || "video") === "video") : [];
     input = el("select", { disabled: ro, onchange: e => { p.look = e.target.value; changed(false); } }, el("option", { value: "" }, "No look"),
       looks.map(r => el("option", { value: r.id, selected: p.look === r.id }, r.name)), p.look && !looks.some(r => r.id === p.look) ? el("option", { value: p.look, selected: true }, p.look) : null); }
+  else if (kind === "encoder") { const list = ndEncoders();
+    input = el("select", { disabled: ro, onchange: e => { p.text_encoder = e.target.value; changed(false); } }, opts(list),
+      p.text_encoder && !(p.text_encoder in list) ? el("option", { value: p.text_encoder, selected: true }, p.text_encoder.split("/").pop()) : null); }
   else if (kind === "library") { const list = (ND.library || []).filter(x => x.kind === p.kind);
     input = el("select", { disabled: ro, onchange: e => { p.path = e.target.value; changed(true); } }, el("option", { value: "" }, list.length ? "Choose a file…" : "Nothing of this kind in the Library"),
       ...(p.kind === "audio" ? [["voice", "Voice lines"], ["music", "Songs"], ["sfx", "Sound effects"]].map(([k, label]) => { const of = list.filter(x => (x.sound || "sfx") === k).slice(0, 200);
@@ -217,7 +227,7 @@ function ndField(node, key, kind, options) {
   else if (kind === "project") input = el("select", { disabled: ro, onchange: e => { p.project = e.target.value; changed(false); } }, el("option", { value: "" }, "Pass the clips on only"),
     (ND.projects || []).map(x => el("option", { value: x.id, selected: p.project === x.id }, "Add to " + x.name)));
   const words = { image_model: "model", music_db: "song dB", look: "look", path: "file", project: "editor", count: "how many", index: "which" }[key] || ndSay(key);
-  return el("div", { class: "nd-f" + (kind === "area" || kind === "library" || kind === "look" || kind === "project" || key === "image_model" ? " wide" : "") },
+  return el("div", { class: "nd-f" + (kind === "area" || kind === "library" || kind === "look" || kind === "encoder" || kind === "project" || key === "image_model" ? " wide" : "") },
     kind === "area" ? null : el("span", {}, words), input); }
 function ndFields(node) {
   const models = typeof S !== "undefined" && S && S.image_models && S.image_models.length ? Object.fromEntries(S.image_models.map(m => [m.id, m.label]))
@@ -228,7 +238,8 @@ function ndFields(node) {
     picture: () => [f("image_model", "select", models), f("width", "num"), f("height", "num"), f("seed", "num"), f("count", "num")],
     pick: () => [f("index", "num")],
     edit: () => [f("image_model", "select", ND_EDIT_MODELS), f("seed", "num")],
-    clip: () => [f("preset", "select", ND_PRESETS), f("quality", "select", ND_QUALITIES), f("seconds", "num"), f("seed", "num"), f("look", "look")],
+    clip: () => [f("preset", "select", ND_PRESETS), f("quality", "select", ND_QUALITIES), f("seconds", "num"), f("seed", "num"), f("look", "look"),
+      Object.keys(ndEncoders()).length > 1 || node.params.text_encoder ? f("text_encoder", "encoder") : null],
     voice: () => [f("seed", "num")], song: () => [f("seconds", "num"), f("seed", "num")],
     reference: () => [f("kind", "select", ND_KINDS), f("path", "library")],
     timeline: () => [f("project", "project")], export: () => [f("size", "select", ND_SIZES), f("music_db", "num")],
@@ -241,8 +252,11 @@ function ndOut(node) {
   else if (est && est.seconds && !st && (est.worker || typeof cardFace !== "function" || !cardFace() || est.where === "card")) out.push(el("div", { class: "nd-meta" }, "About " + mmss(est.seconds) + ndEstimateWhere(est)));
   if (ND.problems[node.id]) out.push(el("div", { class: "nd-err" }, ND.problems[node.id]));
   if (!st) return out;
+  // with more than one machine, the one the queue gave a card's job to (the job's "spark")
+  const on = ND.run.machines > 1 && st.spark ? " on " + st.spark : "";
   if (st.status === "running") { const pr = st.progress;
-    out.push(el("div", { class: "nd-meta live" }, st.job ? (st.job_status === "queued" ? "In the queue" : "Rendering") + (pr && pr.of ? " · " + (pr.stage || "step") + " " + pr.at + "/" + pr.of : "") : "Working")); }
+    out.push(el("div", { class: "nd-meta live" }, st.job ? (st.job_status === "queued" ? "In the queue" : "Rendering" + on) + (pr && pr.of ? " · " + (pr.stage || "step") + " " + pr.at + "/" + pr.of : "") : "Working")); }
+  if (st.status === "done" && on) out.push(el("div", { class: "nd-meta" }, "Made" + on));
   if (st.status === "waiting") out.push(el("div", { class: "nd-meta" }, "Waits its turn"));
   const images = st.outputs && Array.isArray(st.outputs.images) && st.outputs.images.length > 1 ? st.outputs.images : null;
   if (images) out.push(el("div", { class: "nd-strip" }, images.slice(0, 12).map((p, i) => el("img", { src: file(p), alt: "", title: "Picture " + (i + 1), loading: "lazy" }))));
@@ -302,8 +316,8 @@ function ndBar() {
     ro || !ND.graph.id ? null : el("button", { class: "small ghost", onclick: ndDelete }, "Delete"),
     ro ? null : el("button", { class: "small", title: "Save (⌘S)", onclick: ndSave }, "Save"),
     ro ? null : ND.starting ? el("button", { class: "primary", disabled: true, "aria-busy": "true", title: "Checking the graph and starting its run" }, "Starting…")
-      : busy ? el("button", { class: "small", title: "Stop the job that renders and the cards after it (Esc stops a link, not the run)", onclick: ndCancel }, "Cancel run")
-      : el("button", { class: "primary", title: "Run (⌘Enter): the cards' jobs go into the queue one after another", onclick: ndRun }, "Run")]; }
+      : busy ? el("button", { class: "small", title: "Stop the jobs that render and the cards after them (Esc stops a link, not the run)", onclick: ndCancel }, "Cancel run")
+      : el("button", { class: "primary", title: "Run (⌘Enter): each card's job goes into the queue once the cards it takes from are done", onclick: ndRun }, "Run")]; }
 function ndEmpty() {
   if (ND.graph.nodes.length) return null;
   return el("div", { class: "nd-empty" }, el("b", {}, "An empty canvas"), el("p", {}, ndPhone() ? "Open a saved graph above." : "Right-click or double-click to add a card, or start from one of these:"),

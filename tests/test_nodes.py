@@ -26,7 +26,7 @@ def edge(a, out, b, port):
 class Studio:
     """A studio folder, a queue and an app with the nodes router, as server.py wires it."""
 
-    def __init__(self, routes=True):
+    def __init__(self, routes=True, machines=None):
         self.home = Path(tempfile.mkdtemp())
         self.jobs, self.lock, self.queued, self.cancelled = {}, threading.Lock(), [], []
         self.app = FastAPI()
@@ -64,6 +64,10 @@ class Studio:
             @self.app.post("/api/estimate")
             def estimate(body: dict) -> dict:
                 return {"seconds": 60, "memory": self.room}
+        if machines is not None:  # the Sparks page's answer (sparks.py overview): its number and the machines up
+            @self.app.get("/api/sparks")
+            def sparks() -> dict:
+                return {"supported": True, "default": machines, "available": machines}
         self.client = TestClient(self.app)
 
     def enqueue(self, kind, title, params, estimate, via="enqueue"):
@@ -73,13 +77,14 @@ class Studio:
         self.queued.append((kind, params, via))
         return {"id": job_id}
 
-    def finish(self, outputs=None, error=None, timeout=10):
-        """The next queued job ends: done with these files (written under the studio folder) or failed."""
+    def finish(self, outputs=None, error=None, timeout=10, prompt=None):
+        """The next queued job (or the queued one with this prompt) ends: done with these files (written under the
+        studio folder) or failed."""
 
         until = time.time() + timeout
         while time.time() < until:
             with self.lock:
-                waiting = [j for j in self.jobs.values() if j["status"] == "queued"]
+                waiting = [j for j in self.jobs.values() if j["status"] == "queued" and (prompt is None or j["params"].get("prompt") == prompt)]
             if waiting:
                 job = waiting[0]
                 for path in outputs or []:
@@ -453,9 +458,171 @@ def test_scout_pick_song_timeline_export():
 
 
 def test_the_server_has_the_routes_a_run_goes_through():
-    """The paths nodes.py looks up on the app are the ones server.py, voice.py and music.py serve."""
+    """The paths nodes.py looks up on the app are the ones server.py, voice.py, music.py and sparks.py serve."""
 
-    source = (ROOT / "app/server.py").read_text() + (ROOT / "app/voice.py").read_text() + (ROOT / "app/music.py").read_text()
+    source = "".join((ROOT / "app" / name).read_text() for name in ("server.py", "voice.py", "music.py", "sparks.py"))
     for path in ('@app.post("/api/jobs")', '@app.post("/api/jobs/{job_id}/cancel")', '@app.post("/api/estimate")',
-                 '@router.post("/api/voice/takes")', '@router.post("/api/music/takes")'):
+                 '@router.post("/api/voice/takes")', '@router.post("/api/music/takes")', '@router.get("/api/sparks")'):
         assert path in source, path
+
+
+# ---------- MiniMax-H3-Image on a Picture and an Edit card ----------
+
+def picture_of(model, width=1344, height=768, card="picture"):
+    made = node("p", card, 300, 0, image_model=model, **({"width": width, "height": height} if card == "picture" else {}))
+    nodes_ = [node("t", "text", text="a lamp"), made] + ([node("r", "reference", 0, 200, path="stills/a.png", kind="image")] if card == "edit" else [])
+    edges = [edge("t", "text", "p", "prompt")] + ([edge("r", "file", "p", "image")] if card == "edit" else [])
+    return {"nodes": nodes_, "edges": edges}
+
+
+def test_every_picture_model_the_server_knows_is_one_a_picture_card_may_name():
+    """The Picture card's model list is the studio's installed models (/api/state image_models), so a model the server
+    offers and the card's check did not know was refused as an "unknown picture model" (MiniMax-H3-Image was)."""
+    import ast
+    tree = ast.parse((ROOT / "app/server.py").read_text())
+    offered = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign)
+                   and getattr(n.targets[0], "id", None) == "IMAGE_MODELS")
+    assert set(offered) == set(nodes.IMAGE_MODELS)
+    for model in offered:
+        assert messages(picture_of(model)) == [], model
+    assert messages(picture_of("no-such-model")) == ["Picture: unknown picture model"]
+
+
+def test_minimax_h3_image_takes_sides_in_steps_of_32_as_its_job_does():
+    assert messages(picture_of("h3-image", 1344, 768)) == []
+    assert messages(picture_of("h3-image", 1344, 784)) == ["Picture: MiniMax-H3-Image makes pictures in steps of 32 pixels a side"]
+    assert messages(picture_of("qwen", 1344, 784)) == []  # the other models take steps of 16
+
+
+def test_an_edit_card_takes_the_models_an_edit_does():
+    import ast
+    tree = ast.parse((ROOT / "app/picture_edit.py").read_text())
+    steps = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", None) == "STEPS")
+    assert set(nodes.EDIT_MODELS) == set(steps)
+    assert [m for m in messages(picture_of("h3-image", card="edit")) if "picture model" in m] == []
+    assert "Edit picture: unknown picture model for an edit" in messages(picture_of("moss-image", card="edit"))
+
+
+def test_a_minimax_h3_image_card_queues_its_scout_as_the_other_models_do():
+    studio = Studio()
+    run = studio.run(picture_of("h3-image"))
+    studio.finish(["scouts/j1/scout_s1.png"])
+    run = studio.settle(run["id"])
+    assert run["status"] == "done", run
+    assert studio.queued == [("scout", {"prompt": "a lamp", "count": 1, "seed": 1, "width": 1344, "height": 768, "image_model": "h3-image"}, "route")]
+
+
+def test_an_absent_model_fails_its_card_with_the_job_routes_words():
+    """Installed or not is the job route's check (server.py image_model_env): its reason is the card's error."""
+    studio = Studio()
+    route = next(r for r in studio.app.routes if getattr(r, "path", None) == "/api/jobs")
+    real = route.endpoint
+
+    def absent(body: dict) -> dict:
+        if body["params"].get("image_model") == "h3-image":
+            raise HTTPException(400, "MiniMax-H3-Image is not installed here: oneshot-setup.sh --h3-image adds it")
+        return real(body)
+
+    route.endpoint = absent
+    run = studio.settle(studio.run(picture_of("h3-image"))["id"])
+    assert run["status"] == "failed" and studio.queued == []
+    assert run["nodes"]["p"]["error"] == "MiniMax-H3-Image is not installed here: oneshot-setup.sh --h3-image adds it"
+
+
+# ---------- a clip's text encoder ----------
+
+def test_a_clips_text_encoder_is_sent_as_the_create_page_sends_it():
+    studio = Studio()
+    graph = {"nodes": [node("t", "text", text="a storm"), node("c", "clip", 300, 0, text_encoder="test-encoder.safetensors")],
+             "edges": [edge("t", "text", "c", "prompt")]}
+    run = studio.run(graph)
+    studio.finish(["renders/j1.mp4"])
+    assert studio.settle(run["id"])["status"] == "done"
+    assert studio.queued[0][1]["text_encoder"] == "test-encoder.safetensors"
+
+
+def test_a_saved_clip_without_a_text_encoder_leaves_the_choice_to_the_studio():
+    """A graph saved before the choice existed: the default, "", and nothing sent (Create's encoderOf() of "")."""
+    assert nodes.tidy({"nodes": [node("c", "clip")], "edges": []})["nodes"][0]["params"]["text_encoder"] == ""
+    studio = Studio()
+    run = studio.run({"nodes": [node("t", "text", text="a storm"), node("c", "clip", 300, 0)], "edges": [edge("t", "text", "c", "prompt")]})
+    studio.finish(["renders/j1.mp4"])
+    assert studio.settle(run["id"])["status"] == "done"
+    assert "text_encoder" not in studio.queued[0][1]
+
+
+# ---------- several Sparks ----------
+
+def wait_for(studio, count, timeout=5):
+    until = time.time() + timeout
+    while len(studio.queued) < count and time.time() < until:
+        time.sleep(0.02)
+    time.sleep(0.1)  # and nothing more comes in behind them
+    return [q[1].get("prompt") for q in studio.queued]
+
+
+def two_branches():
+    """A picture then a clip on it, and a clip on its own: t1 → p1 → c1 and t2 → c2, run in the order t1 t2 p1 c1 c2."""
+    return {"nodes": [node("t1", "text", 0, 0, text="a harbour"), node("p1", "picture", 300, 0), node("c1", "clip", 600, 0, seed=1),
+                      node("t2", "text", 0, 300, text="a lighthouse"), node("c2", "clip", 600, 300, seed=2)],
+            "edges": [edge("t1", "text", "p1", "prompt"), edge("p1", "image", "c1", "first_frame"), edge("t1", "text", "c1", "prompt"),
+                      edge("t2", "text", "c2", "prompt")]}
+
+
+def test_with_two_sparks_cards_that_do_not_wait_on_each_other_are_queued_together():
+    studio = Studio(machines=2)
+    run = studio.run(two_branches())
+    assert run["machines"] == 2 and run["order"] == ["t1", "t2", "p1", "c1", "c2"]
+    assert wait_for(studio, 2) == ["a harbour", "a lighthouse"]  # the picture and the lone clip at once
+    with studio.lock:
+        studio.jobs["j2"]["spark"] = "worker-b"  # the queue gave the lone clip to a worker
+    studio.finish(["renders/j2.mp4"], prompt="a lighthouse")
+    assert wait_for(studio, 2) == ["a harbour", "a lighthouse"]  # the clip on the picture still waits for it
+    studio.finish(["scouts/j1/scout_s1.png"], prompt="a harbour")
+    assert wait_for(studio, 3) == ["a harbour", "a lighthouse", "a harbour"]
+    assert studio.queued[2][1]["image"] == "scouts/j1/scout_s1.png"
+    studio.finish(["renders/j3.mp4"])
+    run = studio.settle(run["id"])
+    assert run["status"] == "done", run
+    assert {k: run["nodes"][k]["outputs"].get("video") for k in ("c1", "c2")} == {"c1": "renders/j3.mp4", "c2": "renders/j2.mp4"}
+    assert run["nodes"]["c2"]["spark"] == "worker-b"
+
+
+def test_on_one_spark_the_jobs_go_into_the_queue_in_the_cards_order():
+    """One machine (the Sparks page at 1, or no Sparks at all): the queue gets the jobs in the run's order, as before,
+    so they render in that order; a card only no longer waits for the job before it to finish to be queued."""
+    for studio in (Studio(), Studio(machines=1)):
+        run = studio.run(two_branches())
+        assert run["machines"] == 1
+        assert wait_for(studio, 1) == ["a harbour"]  # the lone clip waits behind the clip that waits on the picture
+        studio.finish(["scouts/j1/scout_s1.png"])
+        assert wait_for(studio, 3) == ["a harbour", "a harbour", "a lighthouse"]
+        studio.finish(["renders/j2.mp4"])
+        studio.finish(["renders/j3.mp4"])
+        run = studio.settle(run["id"])
+        assert run["status"] == "done", run
+        assert [q[0] for q in studio.queued] == ["scout", "video", "video"]
+        assert {k: run["nodes"][k]["outputs"].get("video") for k in ("c1", "c2")} == {"c1": "renders/j2.mp4", "c2": "renders/j3.mp4"}
+        assert "spark" not in run["nodes"]["c1"]
+
+
+def test_with_two_sparks_a_failed_branch_skips_only_what_waits_on_it():
+    studio = Studio(machines=2)
+    run = studio.run(two_branches())
+    wait_for(studio, 2)
+    studio.finish(error="Qwen-Image-2.1-Turbo is not installed here", prompt="a harbour")
+    studio.finish(["renders/j2.mp4"], prompt="a lighthouse")
+    run = studio.settle(run["id"])
+    assert run["status"] == "failed"
+    assert [run["nodes"][k]["status"] for k in ("p1", "c1", "c2")] == ["failed", "skipped", "done"]
+    assert len(studio.queued) == 2
+
+
+def test_cancel_stops_every_job_of_the_run_that_is_in_the_queue():
+    studio = Studio(machines=2)
+    run = studio.run(two_branches())
+    wait_for(studio, 2)
+    studio.client.post(f"/api/nodes/runs/{run['id']}/cancel")
+    run = studio.settle(run["id"])
+    assert run["status"] == "cancelled" and sorted(set(studio.cancelled)) == ["j1", "j2"]
+    assert [run["nodes"][k]["status"] for k in ("p1", "c1", "c2")] == ["cancelled", "cancelled", "cancelled"]
