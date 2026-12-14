@@ -152,14 +152,15 @@ SYSTEM = ("You are working for a filmmaker inside Imagination Studio. Save every
           "summary that lists the files you made.")
 
 # what the Agent room adds: a conversation that may need the user, and the Studio's own tools by name
-STUDIO_TOOLS = ("studio_state (call first), list_library, search_library, queue_still, queue_edit, queue_clip (references for Ref2VA), queue_long, "
-                "restyle_clip, extend_clip, fix_clip (work on a Library clip), swap_character (a character from a picture in place of the person in a clip), queue_voice, queue_song, queue_sound (sfx, foley), queue_soundtrack, "
+STUDIO_TOOLS = ("studio_state (call first), list_library, search_library, write_picture_prompt (a MiniMax-H3-Image prompt by MiniMax's guide, before queue_still or queue_edit with h3-image), queue_still, queue_edit, queue_clip (references for Ref2VA), queue_long, "
+                "restyle_clip, extend_clip, fix_clip (work on a Library clip), remake_clip (one thing changed in a clip, or its people recast, with the camera, motion and sound kept: the fast way where Remake is installed), fix_faces (a far, soft or smeared face in a clip drawn again and pasted back, the rest kept), swap_character (a character from a picture in place of the person in a clip), queue_voice, queue_song, queue_sound (sfx, foley), queue_soundtrack, "
                 "music_beats, rough_cut (a film or clips cut to a song on the beat, for Resolve), rough_cut_status, check_clip (the QA gate), motion_previs, "
                 "job_status, wait_for_jobs, cancel_job, list_jobs, list_projects, add_to_timeline, export_timeline, upload_file, "
+                "review_open, review_route and review_resolve (the filmmaker's timecoded notes from the Editor say what is wrong, never how to fix it: read them, judge the way that delivers each one and say it, and mark a note done, one at a time, only after doing it, saying what changed; the studio looks at the result before a note resolves), replace_timeline_clip (a new version in one placement of a timeline), trim_timeline_clip (where a placement starts and ends), "
                 "finish_cut (the final cut and mix through Tesseract), export_cut (Premiere or After Effects), "
                 "make_graphics (titles, lower thirds, captions, slideshows, music videos), "
                 "train_lora and training_status (a LoRA trained on a DGX Spark from Library clips, for hours), night_shift (a batch of Slate shots rendered overnight), "
-                "and Slate's slate_films, slate_film, slate_new_film, slate_add_scene, slate_add_shot, slate_render_shot, suite_imports and suite_attach (what the filmmaker suite brought in, sent into a film), and the Director's direct_film and director_status")
+                "and Slate's slate_films, slate_film, slate_new_film, slate_add_scene, slate_add_shot, slate_render_shot, slate_regenerate_shot, suite_imports and suite_attach (what the filmmaker suite brought in, sent into a film), and the Director's direct_film and director_status")
 
 
 def studio_tools() -> str:
@@ -2507,8 +2508,8 @@ def answer_of(base: str, body: dict, stopped) -> dict | None:
 # the system prompt (no gain), and Bolt's reasoning, `think` (as exact, three times slower; kept as a part to turn on).
 
 MAKERS = ("search_library", "queue_still", "queue_clip", "queue_voice", "queue_song", "queue_edit", "queue_long", "queue_sound", "queue_soundtrack", "rough_cut",
-          "check_clip", "motion_previs", "slate_new_film", "slate_add_scene", "slate_add_shot", "slate_render_shot", "night_shift", "direct_film",
-          "suite_attach", "add_to_timeline", "export_timeline", "upload_file", "restyle_clip", "extend_clip", "fix_clip", "swap_character", "train_lora", "finish_cut", "export_cut", "make_graphics")
+          "check_clip", "motion_previs", "slate_new_film", "slate_add_scene", "slate_add_shot", "slate_render_shot", "slate_regenerate_shot", "replace_timeline_clip", "trim_timeline_clip", "night_shift", "direct_film",
+          "suite_attach", "add_to_timeline", "export_timeline", "upload_file", "restyle_clip", "extend_clip", "fix_clip", "remake_clip", "fix_faces", "swap_character", "train_lora", "finish_cut", "export_cut", "make_graphics")
 LOCAL_RULES = (" Do only what the filmmaker asked, exactly: one call for each thing asked for, the number of pictures, takes or "
                "shots they asked for (one picture is count 1), the names and lengths they gave, word for word. Never add a picture, "
                "clip, song, voice line, sound or render they did not ask for, never render a Slate shot unless asked, and when they "
@@ -2526,7 +2527,8 @@ LOCAL_HINTS = {
                     "preset": "leave out unless a size is asked for; 'small' is 864x480"},
     "queue_clip": {"quality": "leave out (FastH3 4 passes, the fastest) unless the filmmaker names a quality",
                    "preset": "leave out unless a size is asked for; 'small' is 864x480",
-                   "seconds": "the length asked for; 22 frames is 0.92 s, the shortest"},
+                   "seconds": "the length asked for; 22 frames is 0.92 s, the shortest",
+                   "mature": "true when the clip should run with the second text encoder, false when it should not; leave out and the studio chooses"},
     "queue_long": {"quality": "leave out (FastH3 4 passes, the fastest) unless the filmmaker names a quality"},
     "queue_edit": {"image_model": "leave out (Qwen 2.1 Turbo) unless the filmmaker names a model"},
 }
@@ -2609,6 +2611,11 @@ class Ledger:
                     self.made.append(f"Slate shot {one.get('name')} ({one.get('shot')}), {one.get('seconds')} s, not rendered")
                 elif tool == "add_to_timeline":
                     self.made.append(f"Editor timeline {one.get('name') or one.get('project')}: {one.get('clips')} clip(s)")
+                elif tool == "replace_timeline_clip":
+                    self.made.append(f"Editor timeline {one.get('name') or one.get('project')}: placement {one.get('clip_id')} now uses {one.get('path')}")
+                elif tool == "trim_timeline_clip":
+                    self.made.append(f"Editor timeline {one.get('name') or one.get('project')}: placement {one.get('clip_id')} now plays {one.get('plays')} s, from {one.get('in') or 0:g} s"
+                                     + (f" to {one.get('out'):g} s" if one.get("out") else " to its end"))
 
     def paths(self) -> list[str]:
         return [str(o) for job in self.jobs.values() for o in job.get("outputs") or []]

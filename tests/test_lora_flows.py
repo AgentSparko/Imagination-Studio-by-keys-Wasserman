@@ -18,7 +18,7 @@ def presets(rows):
 
 ROWS = [{"id": "character-swap", "flow": "character-swap"}, {"id": "lineart-anime", "flow": "lineart"},
         {"id": "keyframe-animation", "flow": "keyframe"}, {"id": "anime-slider", "flow": "slider"},
-        {"id": "camera-motion"}, {"id": "odd", "flow": "no-such-flow"}]
+        {"id": "camera-motion"}, {"id": "odd", "flow": "no-such-flow"}, {"id": "style-transfer", "flow": "style-transfer"}]
 
 
 def test_a_preset_names_its_flow_and_the_rest_have_none():
@@ -53,6 +53,22 @@ def test_plain_prompts_and_the_authors_caption_styles():
     key = F.compose([{"id": "keyframe-animation"}], {"scene": "a fox, clean line on white", "action": "it leaps from a crouch to full stretch"})
     assert key.startswith("Create the next keyframe in the sequence. SCENE: a fox, clean line on white. MOVEMENT: it leaps") and "STATIC:" in key
     assert F.compose([{"id": "camera-motion"}, {"id": "anime-slider"}], {"scene": "x"}) is None
+
+
+def test_style_transfer_takes_one_style_picture_its_trigger_and_28_passes():
+    presets(ROWS)
+    style = [{"id": "style-transfer"}]
+    assert F.fits(style, 1, 0, False) is None and "style picture" in F.fits(style, 0, 0, False)
+    assert "at most 1 reference picture" in F.fits(style, 2, 0, False) and "no reference video" in F.fits(style, 1, 1, False)
+    assert "28 passes" in F.fits(style, 1, 0, True)
+    assert F.passes(style) == 28 and F.passes([{"id": "keyframe-animation"}]) is None and F.passes([]) is None
+    assert F.plain(style) and F.public("style-transfer")["passes"] == 28
+    text = F.compose(style, {"scene": "A wide shot of a woman cycling along a canal towpath", "action": "her scarf streams behind her",
+                             "camera": "The camera tracks beside her", "subjects": ["linocut print, bold black linework"]})
+    assert text == ("Styl3_transf3r, Use <Picture 1> as the exact style reference.\nintegrated_multimodal_description: [Shot 1] A wide "
+                    "shot of a woman cycling along a canal towpath. her scarf streams behind her. The camera tracks beside her. "
+                    "Style: linocut print, bold black linework.")
+    assert F.compose(style, {}).endswith("[Shot 1] A wide shot of the scene.")
 
 
 if __name__ == "__main__":

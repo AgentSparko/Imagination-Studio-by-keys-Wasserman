@@ -439,3 +439,13 @@ def test_an_engine_installed_while_the_app_runs_is_picked_up(monkeypatch):
     picked["route"] = (bolt.Cuda, "")
     monkeypatch.setattr(bolt, "_chosen_at", 0.0)
     assert isinstance(bolt.engine(), bolt.External)
+
+
+def test_on_a_spark_bolt_never_loads_beside_a_remake(fake, monkeypatch):
+    monkeypatch.setattr(server, "SPARK", True)
+    monkeypatch.setattr(server, "bolt_room_mb", lambda resident: 200_000)  # however much room the figures show
+    monkeypatch.setattr(server, "job_fit", lambda job, room=None: {"fits": True, "need_mb": 57_000, "available_mb": 200_000, "floor_mb": 12_000})
+    monkeypatch.setattr(server, "governed_start", lambda kind: False)
+    fits, said = server.bolt_need({"kind": "remake", "params": {"size": 480}}, 31.0)
+    assert not fits and "machine to itself" in said
+    assert server.bolt_need({"kind": "video", "params": {}}, 31.0)[0]  # a clip that fits keeps it, as before

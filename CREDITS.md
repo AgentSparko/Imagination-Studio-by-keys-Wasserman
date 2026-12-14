@@ -74,16 +74,19 @@ Wasserman (wassermanproductions.com). Powered by MiniMax H3.
 
 From 2.6.3 the hub lists twenty-one community LoRAs in seven groups, twenty for MiniMax H3 and one for Qwen-Image-2.1. Each is its author's own work, under
 that file's own licence. The pack holds only their recipes. The essential bundle first takes the LoRAs whose stated licences allow passing them
-on (14 of the 22) from one hosted copy, `huggingface.co/drowzeys/keys-studio-lora-essential`, and every other file from
-its author's page; each keeps its author's model card and licence beside it.
+on (13 of the hub's 23 presets) from one hosted copy, `huggingface.co/drowzeys/keys-studio-lora-essential`, and every other file from
+its author's page; each keeps its author's model card and licence beside it. Two have come since, each from its
+author's page: Style Transfer for MiniMax H3 and Character Swap for pictures, for MiniMax-H3-Image.
 
-- **Camera & Viewpoint:** Camera Motion by Jojocodex; Head-mounted FPV by neph1; Equirectangular 360° by shamanic;
-  360° Orbit by pablodawson.
+- **Camera & Viewpoint:** Camera Motion by Jojocodex; Head-mounted FPV by neph1; 360° Orbit
+  by pablodawson.
 - **Transformation & Morphing:** Transformation by Ashmotv; Turnaround by matlod; Keyframe Animation by alvdansen.
-- **Character Editing:** Character Swap and Person Remover by Akatz Labs (akatz-ai); Natural Face Speech by vpakarinen.
+- **Character Editing:** Character Swap and Person Remover by Akatz Labs (akatz-ai); Character Swap for pictures, for
+  MiniMax-H3-Image, by Akatz Labs (MiniMax-H3-Image Community License); Natural Face Speech by vpakarinen.
 - **Motion & Action:** Motion Continuity Repair, Combat Base V2 and Weapon Combat by JOKER141; Spatial Physics by
   Jojocodex.
-- **Art Style:** Anime Slider by adf99; Lineart Anime by DiffSynth-Studio; Realism People
+- **Art Style:** Anime Slider by adf99; Lineart Anime by DiffSynth-Studio; Style Transfer by Ashmotv
+  (huggingface.co/Ashmotv/H3-Style-Transfer-LoRA, MiniMax H3 Community License); Realism People
   by fal (huggingface.co/fal/MiniMax-H3-Realism-People-LoRA, MiniMax H3 Community License).
 - **Support & Finishing:** Video Upscaler LoRA by dntpi (with the latent upscaler by LBH-123-AI it builds on).
 - **Fun:** VH5 Tape (VHS) by KennethFal; Wushu Action by Jojocodex; Multiple Angles, for Qwen-Image-2.1, by akhaliq.
@@ -116,6 +119,23 @@ repository at a pinned commit when the Studio is installed; none of their code i
   Meta for the person (SAM License) and **MiniMax H3** Ref2VA. The settings are the ones Akatz Labs published; the
   code is this pack's own, on ComfyUI's own nodes (no node pack). The first frame is drawn by FLUX3-K (Black Forest
   Labs) where Openjutsu used a paid picture service.
+- **Remake:** Powered by **Viggle Remake** (https://huggingface.co/Viggle/Viggle-Remake) by **Viggle** AI: its swap and
+  edit LoRAs and their merged int8 transformers (Model Derivatives of MiniMax H3, MiniMax H3 Community License) and its
+  ComfyUI node pack (Apache-2.0), installed from Viggle's repository at a pinned revision. The graph and its settings
+  (six passes, the manual sigmas, the keyframe hold) are Viggle's own workflows'; the studio's code runs them and adds
+  the Sharp size. **MiniMax H3**'s fl2va transformer for bf16.
+- **Fix far faces:** the crop of a face, the start from the clip's own frames and the paste back are
+  [ComfyUI-H3-FaceRefine](https://github.com/Carasibana/ComfyUI-H3-FaceRefine) by **Carasibana** (MIT), installed from
+  its repository at a pinned commit. The fade by face size (whole on a small face, none on a close one) follows
+  **PixelAI Labs**' H3 Face Fix (MIT); the studio's node for it is its own code. Faces are found and followed with
+  **OpenCV**'s YuNet detector (MIT, from the OpenCV Zoo). It draws with **MiniMax H3** Ref2VA and **LightX2V**'s Turbo
+  adapter, or **FastVideo**'s FastH3.
+- **Layer Lab:** the way of working and its engine are [Layer Lab](https://github.com/joshdaws/layer-lab) by **Josh Daws**
+  (MIT). It tracks with SAM 3.1 (Meta) and renders with Viggle Remake on MiniMax H3.
+- **Layers:** **SAM 3.1** from Meta finds and follows each layer (SAM License) and **Depth Anything 3** by **ByteDance
+  Seed** (Apache-2.0) measures the depth, both as Comfy-Org repackaged them and on ComfyUI's own nodes; removing a layer
+  draws the background again with **Akatz Labs**' H3 Relay and Person Remover LoRA on **MiniMax H3**. The idea of
+  editing a generated clip as layers is **Higgsfield**'s Miracle; the code is this pack's own.
 
 ## The Motion Previs tab: Sam Wasserman's Motion Previs Studio
 
@@ -247,6 +267,11 @@ YuE2-3B reads its words with **qwen.tiktoken**, the tokenizer vocabulary of the 
 comes in the YuE2-3B download (the installer requires it); the Qwen team released it with Qwen under their Tongyi
 Qianwen licence, and it reaches this machine as the YuE2 authors distribute it, beside their weights. It is read by
 OpenAI's **tiktoken** (MIT), installed in YuE2's environment. The pack ships no weights and no tokenizer. **YuE2.**
+
+**goldhub** made **YuE2-RS-FTW-4.6B** (huggingface.co/goldhub/YuE2-RS-FTW-4.6B), YuE2-3B grown from 28 layers to 38 and
+trained further, an early preview the Music tab offers as a second YuE2 model where it is installed
+(`spark/setup-yue2.sh --ftw`). Its weights are **CC BY-NC-SA 4.0**, without the YuE2 authors' individual creator
+permission above; it uses YuE2's own code, tokenizer and decoder.
 
 ## Sound effects and foley: Stability AI, and Ho Kei Cheng and the MMAudio authors
 
@@ -506,6 +531,16 @@ guard now says so when it refuses, and the README gives the two fixes BTankut fo
 Qwen-Image-2.1-Turbo (#10). **gsp-agent (@gsp-agent)** found the cause (Hugging Face now ships the Turbo text encoder
 as one file with no index, and mflux's loader opens the index without looking) and wrote the workaround, an index
 built from the file's header, that the studio now makes itself.
+
+## The second MiniMax H3 text encoder: sakamakismile (Lna-Lab), ethanfel, llmfan46 and the Qwen team
+
+**sakamakismile** (Lna-Lab) made **Qwen3-VL-32B-Heretic-MiniMax-H3-NVFP4**
+(<https://huggingface.co/sakamakismile/Qwen3-VL-32B-Heretic-MiniMax-H3-NVFP4>), the file
+`qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors` that `--second-encoder` installs on a DGX Spark or an RTX Pro
+6000. It is an NVFP4 re-quantization of **ethanfel**'s **Qwen3-VL-32B-Ultra-Heretic-H3-ComfyUI-INT8-ConvRot**, a
+MiniMax H3 text encoder, which is built from **llmfan46**'s **Qwen3-VL-32B-Instruct-ultra-uncensored-heretic**, made
+from the **Qwen team**'s **Qwen3-VL-32B-Instruct**. Its model card gives the licence as Apache-2.0 and says licensing
+follows the upstream repositories, with MiniMax H3's own weights under the MiniMax H3 Community License. This pack ships none of it.
 
 ## Slate shots on a ComfyUI elsewhere, and on Comfy Cloud: 0eroiQ, AmbitiousRealism2025, Comfy Org
 

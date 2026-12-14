@@ -12,6 +12,9 @@ which passes it takes, each from the author's own model card:
   keyframe        Alvdansen Labs: one or two reference drawings, the full model (not a Turbo adapter), captions in
                   the adapters' SCENE / MOVEMENT / STATIC form.
   slider          adf99's Anime Slider: any clip, with or without references; minus strengths turn it the other way.
+  style-transfer  Ashmotv: `<Picture 1>` is the style reference and only reference, the trigger then the content in
+                  H3's shot form (`integrated_multimodal_description: [Shot 1] ...`), a few style words to ground it,
+                  28 passes on the full model (8 weakened the style in the author's tests).
 """
 
 from __future__ import annotations
@@ -38,7 +41,15 @@ FLOWS = {
         "hint": "The adapters hold a hand-drawn line on the full model only: 20 passes, not Turbo.",
     },
     "slider": {"videos": (0, 3), "pictures": (0, 9), "plain": False, "turbo": True, "asks": [], "hint": ""},
+    "style-transfer": {
+        "videos": (0, 0), "pictures": (1, 1), "plain": True, "turbo": False, "passes": 28,
+        "asks": ["The style picture as Picture 1: a frame, a painting or a print whose look the clip takes"],
+        "hint": "Under “Who or what it shows” of Picture 1, name the style in a few words: linocut print, bold black "
+                "linework. Scene, Action and Camera describe the new content only, not what the picture shows.",
+    },
 }
+
+STYLE_TRIGGER = "Styl3_transf3r"  # the trigger Ashmotv's Style Transfer LoRA was trained on
 
 
 def flow_of(lora_id: str) -> str:
@@ -77,7 +88,7 @@ def fits(loras, pictures: int, videos: int, turbo: bool) -> str | None:
             if count > high:
                 return f"{name} takes {'no' if high == 0 else 'at most ' + str(high)} {word}{'' if high == 1 else 's'}"
         if turbo and not rule["turbo"]:
-            return f"{name} runs on the full model: choose 20 passes, not the Turbo adapter"
+            return f"{name} runs on the full model: choose {rule.get('passes', 20)} passes, not the Turbo adapter"
     return None
 
 
@@ -85,6 +96,13 @@ def plain(loras) -> bool:
     """Whether the prompt goes to the model as written (a LoRA trained on plain captions)."""
 
     return any(FLOWS[flow]["plain"] for _, flow in picked(loras))
+
+
+def passes(loras) -> int | None:
+    """The passes the picked LoRAs' authors run a reference clip at, the most any of them asks; None for the default."""
+
+    asked = [FLOWS[flow]["passes"] for _, flow in picked(loras) if FLOWS[flow].get("passes")]
+    return max(asked) if asked else None
 
 
 def sentence(text: str) -> str:
@@ -110,6 +128,13 @@ def compose(loras, fields: dict) -> str | None:
     if "lineart" in flows:
         parts = [part for part in (scene, action) if part]
         return (". ".join(parts) + ".") if parts else "Generate anime videos from line art outlines."
+    if "style-transfer" in flows:
+        # the training captions held the content only; a few words naming the style, written under Picture 1, ground it
+        shot = ". ".join(part for part in (scene, action, camera) if part) or "A wide shot of the scene"
+        look = sentence((fields.get("subjects") or [""])[0])
+        text = (f"{STYLE_TRIGGER}, Use <Picture 1> as the exact style reference.\n"
+                f"integrated_multimodal_description: [Shot 1] {shot}." + (f" Style: {look}." if look else ""))
+        return text + (f" {sound}." if sound else "")
     if "keyframe" in flows:
         static = sentence(fields.get("static") or camera) or "the framing and the ground line hold"
         return (f"Create the next keyframe in the sequence. SCENE: {scene or 'a single figure, clean line on white'}. "
@@ -125,4 +150,5 @@ def public(lora_id: str) -> dict | None:
         return None
     rule = FLOWS[flow]
     return {"flow": flow, "asks": rule["asks"], "hint": rule["hint"], "turbo": rule["turbo"], "lineart": bool(rule.get("lineart")),
+            "passes": rule.get("passes"),
             "videos": list(rule["videos"]), "pictures": list(rule["pictures"])}

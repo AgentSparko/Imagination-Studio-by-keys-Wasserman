@@ -12,6 +12,16 @@ Where it runs: Linux with an NVIDIA GPU with BF16 (a DGX Spark, an RTX Pro 6000)
 MiniMax Music 3. Where it is installed it is the Music tab's default engine (music.default_engine; Settings, Presets,
 "Song engine" chooses, and each song can choose in the Music tab).
 
+Two models where both are installed (``yue2_model`` of a song; ``YUE2_MODEL`` the default): m-a-p's YuE2-3B (28 layers),
+the default, and goldhub's YuE2-RS-FTW-4.6B (spark/setup-yue2.sh --ftw), the same model grown to 38 layers: the same
+tokenizer, prompt, decoder and settings. The 4.6B is the best-quality choice and always runs at full precision (bf16) on
+YuE2's own PyTorch loop, whatever YUE2_QUANT and YUE2_BACKEND say: so it sang more of the lyrics in four takes of six
+of the Studio's own comparison (three songs, two seeds), where on the int8 decode engine it did no better than the 3B.
+That takes about 2.7 times as long as the 3B on the engine (a 100 s song in about 146 s against 54 s on a GB10) and
+about 2 GB more. It is an early preview, its weights plain CC BY-NC-SA 4.0: without the YuE2 authors' permission for
+individual creators to sell the songs they make, which the 3B carries. One is loaded at a time: a song for the other
+stops the server first.
+
 Licences: YuE2's code is Apache 2.0. Its weights are CC BY-NC 4.0 with the authors' additional permission for
 individual creators (MODEL_LICENSE of multimodal-art-projection/YuE, 2026-09-16): personal users, content creators and
 musicians acting in an individual capacity may generate, publish, distribute, sell, license or otherwise monetize their
@@ -26,6 +36,8 @@ import re
 import shutil
 import time
 from pathlib import Path
+
+from fastapi import HTTPException
 
 import music
 import voice
@@ -70,8 +82,27 @@ def lyrics_for(lyrics: str) -> tuple[str, bool]:
     return text, not music.sung(text).strip()
 
 
-def has_weights(folder: Path) -> bool:
-    return all((folder / name).is_file() for name in ("YuE2-3B/model.safetensors", "YuE2-3B/qwen.tiktoken", "YuE2-Vae/model.safetensors"))
+# the song models: id -> (folder under the weights, name, how much slower and how much more memory (MB) than the 3B
+# on the same path, note, the weights and loop it always runs on: None for the studio's own, YUE2_QUANT and YUE2_BACKEND).
+# The 4.6B: a 100 s song in 146 s bf16 on PyTorch against the 3B's 116 s there (GB10, three songs, two seeds)
+MODELS = {"3b": ("YuE2-3B", "YuE2 3B", 1.0, 0, "m-a-p's own, the default and the fastest", None),
+          "ftw-4.6b": ("YuE2-RS-FTW-4.6B", "YuE2 FTW 4.6B · best quality", 1.1, 2600,
+                       "goldhub's 38-layer YuE2 at full precision, an early preview: often clearer lyrics, about 2.7 times "
+                       "as long as the 3B; non-commercial", ("bf16", "torch"))}
+FTW_LICENCE = ("YuE2-RS-FTW-4.6B by goldhub is m-a-p's YuE2-3B grown to 38 layers and trained further. Its weights are "
+               "CC BY-NC-SA 4.0: non-commercial, with credit, and what is made from the weights shared under the same terms. "
+               "Unlike YuE2-3B it carries no permission for creators to sell the songs they make: for a song you mean to sell, use YuE2 3B.")
+
+
+def has_weights(folder: Path, model: str = "3b") -> bool:
+    name = MODELS.get(model, MODELS["3b"])[0]
+    return all((folder / one).is_file() for one in (f"{name}/model.safetensors", f"{name}/qwen.tiktoken", "YuE2-Vae/model.safetensors"))
+
+
+def models_here(folder: Path) -> list[str]:
+    """The song models installed in ``folder``, the 3B first."""
+
+    return [key for key in MODELS if has_weights(folder, key)]
 
 
 def nvidia() -> bool:
@@ -138,6 +169,23 @@ class Yue2(music.Cuda):
             # measured on a GB10; on a card it runs only where it was built with YUE2_ANY_GPU=1 (build-yue2-engine.sh)
             self.label, self.NEED_GB = "TensorFold CUDA · " + ("NVIDIA" if on_card() else "DGX Spark"), self.BLOCKS_NEED_GB
         self.guard_route = "music-yue2-" + ("blocks" if self.label.startswith("TensorFold") else self.weights)
+        self.variant = self.default_model()  # the model the server loads (argv); a song may ask for the other
+
+    def default_model(self) -> str:
+        """YUE2_MODEL where it names an installed model, else the 3B."""
+
+        asked = (os.environ.get("YUE2_MODEL") or "3b").strip().lower()
+        return asked if asked in MODELS and has_weights(self.model, asked) else "3b"
+
+    def model_of(self, params: dict) -> str:
+        return str(params.get("yue2_model") or self.default_model())
+
+    def route_for(self, params: dict) -> str:
+        """The memory guard's route for a song on the model it asks for (memory_guard.MUSIC_YUE2_ESTIMATE)."""
+
+        model = self.model_of(params)
+        fixed = MODELS.get(model, MODELS["3b"])[5]
+        return ("music-yue2-" + fixed[0] if fixed else self.guard_route) + ("-ftw" if model == "ftw-4.6b" else "")
 
     def python(self) -> Path:
         return self.venv / "bin" / "python"
@@ -148,13 +196,34 @@ class Yue2(music.Cuda):
 
         return voice.Served.environment(self)
 
-    def estimate(self, seconds: float) -> int:
-        return int((0 if self.loaded() else self.load_s) + self.plan_s + seconds * self.song_rtf + 2)
+    def runs_on(self, model: str = "") -> tuple[str, str]:
+        """The weights and token loop a model's server starts with: the 4.6B's own, else the studio's."""
+
+        fixed = MODELS.get(model or self.variant, MODELS["3b"])[5]
+        return fixed or (self.weights, self.backend if self.backend in ("torch", "blocks") else "torch")
+
+    def making_s(self, seconds: float, model: str = "") -> float:
+        """Seconds to make a song of ``seconds``, the model loaded."""
+
+        key = model or self.variant
+        fixed = MODELS.get(key, MODELS["3b"])[5]
+        plan, rtf = (self.PLAN_S_OF[fixed[0]], self.SONG_RTF_OF[fixed[0]]) if fixed else (self.plan_s, self.song_rtf)
+        return (plan + seconds * rtf) * MODELS.get(key, MODELS["3b"])[2]
+
+    def slower(self, model: str, seconds: float = 60) -> float:
+        """How many times as long a song takes on ``model`` as on the 3B (the Music tab's estimate)."""
+
+        return round(self.making_s(seconds, model) / self.making_s(seconds, "3b"), 2)
+
+    def estimate(self, seconds: float, model: str = "") -> int:
+        key = model or self.variant
+        load = type(self).load_s if MODELS.get(key, MODELS["3b"])[5] else self.load_s
+        return int((0 if self.loaded() and key == self.variant else load) + self.making_s(seconds, key) + 2)
 
     def argv(self) -> list[str]:
-        return [str(self.python()), "-I", str(self.server), "--model", str(self.model / "YuE2-3B"), "--vae",
-                str(self.model / "YuE2-Vae"), "--src", str(self.src), "--quant", self.weights,
-                "--backend", self.backend if self.backend in ("torch", "blocks") else "torch", "--serve"]
+        weights, backend = self.runs_on()
+        return [str(self.python()), "-I", str(self.server), "--model", str(self.model / MODELS[self.variant][0]), "--vae",
+                str(self.model / "YuE2-Vae"), "--src", str(self.src), "--quant", weights, "--backend", backend, "--serve"]
 
     def present(self) -> str:
         """What is missing for YuE2 here ("" when its environment and weights are there): files only, no process."""
@@ -194,10 +263,11 @@ class Yue2(music.Cuda):
     def room(self) -> str:
         """Why there is not memory enough for it now ("" when there is)."""
 
-        free = voice.mem_available_gb()
-        if 0 <= free < self.NEED_GB and not voice.comfy_up():
+        fixed = MODELS[self.variant][5]
+        free, need = voice.mem_available_gb(), (self.NEED_OF[fixed[0]] if fixed else self.NEED_GB) + MODELS[self.variant][3] / 1024
+        if 0 <= free < need and not voice.comfy_up():
             who = "GPU" if voice.has_card_memory() else "machine"
-            return (f"YuE2 needs about {self.NEED_GB:.1f} GB of free memory and this {who} has {free:.1f} GB available "
+            return (f"YuE2 needs about {need:.1f} GB of free memory and this {who} has {free:.1f} GB available "
                     "now (something outside the studio holds the rest).")
         return ""
 
@@ -215,6 +285,11 @@ class Yue2(music.Cuda):
 
         with self.mutex:
             began = time.time()
+            wanted = self.model_of(params)
+            if wanted != self.variant:  # one model is loaded at a time: the other one's server stops first
+                if self.process is not None:
+                    self.stop(f"a song asked for {MODELS[wanted][1]}")
+                self.variant = wanted
             try:
                 if not self.start(job):
                     return None
@@ -231,7 +306,7 @@ class Yue2(music.Cuda):
                 "engine_s": ms("total_ms"), "rtf": answer.get("rtf"), "peak_memory_gb": answer.get("peak_memory_gb"),
                 "tokens": answer.get("tokens"), "score": answer.get("score"), "cot": answer.get("cot"),
                 "instrumental": answer.get("instrumental"), "load_s": job.get("load_s"),
-                "weights": self.ready.get("weights") or self.weights,
+                "weights": self.ready.get("weights") or self.weights, "model": self.variant,
                 "total_s": round(time.time() - began, 1), "made_s": round(time.time() - loaded, 1)}
 
 
@@ -261,7 +336,12 @@ def checked(body: dict, params: dict) -> dict:
     """A YuE2 song's own settings over the common ones music.checked made: its lyrics as YuE2 reads them."""
 
     text, instrumental = lyrics_for(params["lyrics"])
-    params.update(engine="yue2", yue2_lyrics=text if not instrumental else (text if text != "[Instrumental]" else ""),
+    model = str(body.get("yue2_model") or "").strip().lower() or engine().default_model()
+    if model not in MODELS:
+        raise HTTPException(400, "yue2_model is " + " or ".join(MODELS))
+    if model != "3b" and not has_weights(engine().model, model):  # the 3B missing is the engine's own reason (present)
+        raise HTTPException(400, f"{MODELS[model][1]} is not installed here: bash spark/setup-yue2.sh" + (" --ftw" if model == "ftw-4.6b" else ""))
+    params.update(engine="yue2", yue2_model=model, yue2_lyrics=text if not instrumental else (text if text != "[Instrumental]" else ""),
                   instrumental=instrumental)
     return params
 

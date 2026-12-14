@@ -55,7 +55,7 @@ const startShown = (look, id) => (look.start_cards || []).includes(id) || (START
 const homePrefs = () => typeof prefs === "function" ? prefs() : { appearance: { start_cards: ["clip", "scout", "still", "sharp", "long", "voice"], poster: true }, presets: { recipe: "quick", mode: "clip", seconds: 5, seed: "fixed", qa_gate: true, image_model: "qwen" } };
 
 /* ---------- the composer: one box, four kinds of take, one Generate ---------- */
-const HC = { text: "", mode: null, recipe: null, seconds: null, est: {}, estInfo: {}, estAdmission: {}, estPending: {}, made: [], busy: false, image: null };
+const HC = { text: "", h3: null, mode: null, recipe: null, seconds: null, est: {}, estInfo: {}, estAdmission: {}, estPending: {}, made: [], busy: false, image: null };
 const hcSpan = sec => sec == null ? "" : sec < 90 ? Math.round(sec) + " s" : sec < 5400 ? Math.round(sec / 60) + " min" : Math.floor(sec / 3600) + " h " + Math.round(sec % 3600 / 60) + " min";
 const HC_MODES = { clip: ["Clip with sound", "minimax", "MiniMax H3", "Describe the shot: who is there, what happens, what is heard."],
   picture: ["Picture", "qwen", "Qwen 2.1", "Describe the picture: the subject, the place, the light, the lens."],
@@ -67,8 +67,22 @@ const hcRecipe = () => { const r = HC.recipe || homePrefs().presets.recipe; retu
 const hcPictureModel = () => {
   if (S?.platform === "windows" && typeof defaultImageModel === "function") return HC.pictureModel || defaultImageModel();
   const want = homePrefs().presets.image_model, have = S && S.image_models && S.image_models.length ? S.image_models.map(m => m.id) : ["qwen"];
-  return have.includes(want) ? want : "qwen";
+  return have.includes(HC.pictureModel) ? HC.pictureModel : have.includes(want) ? want : "qwen";  // picked in the box, else Settings → Presets
 };
+// The song engines of this machine as the box offers them: YuE2's models, then MiniMax Music 3; the one picked here,
+// else the studio's default (music.default_engine), which is where a song with no engine named goes
+const hcSongs = () => { const all = (S && S.music && S.music.engines) || {}, out = [];
+  if (all.yue2 && all.yue2.available) { const models = (all.yue2.models || []).length ? all.yue2.models : [{ id: all.yue2.model || "3b", label: "YuE2" }];
+    for (const one of models) out.push({ id: "yue2:" + one.id, engine: "yue2", model: one.id, label: one.label, mark: "yue", short: "YuE2", many: models.length > 1,
+      title: one.slower > 1 ? "About " + Math.round(one.slower * 10) / 10 + " times as long to make" : "" }); }
+  if (all.music3 && all.music3.available) out.push({ id: "music3", engine: "music3", label: "MiniMax Music 3", mark: "music3", short: "Music 3", title: "" });
+  return out; };
+const hcSong = () => { const all = hcSongs(), m = (S && S.music) || {}, def = ((m.engines || {})[m.engine] || {}).model;
+  return all.find(s => s.id === HC.song) || all.find(s => s.engine === m.engine && (!s.model || !def || s.model === def)) || all.find(s => s.engine === m.engine) || all[0] || null; };
+// one row under the modes: the models this machine has for what is being made, when there is a choice
+const hcModels = (label, list, now, set) => list.length < 2 ? null : el("div", { class: "cmp-models" }, el("span", { class: "eyebrow" }, label),
+  el("div", { class: "chips", role: "radiogroup", "aria-label": label }, list.map(o => el("button", { type: "button", role: "radio", "aria-checked": o.id === now ? "true" : "false", "data-model": o.id,
+    class: "small" + (o.id === now ? " on" : ""), title: o.title || "", onclick: () => { set(o.id); render(); } }, o.mark && typeof mark === "function" ? mark(o.mark, o.label) : o.label))));
 const hcWhy = mode => mode === "picture" && typeof imageModelWhy === "function" ? imageModelWhy(hcPictureModel())
   : capWhy({ clip: "video", voice: "voice", song: "music" }[mode]);
 const hcSeed = () => typeof prefSeed === "function" ? prefSeed() : 1;
@@ -133,14 +147,16 @@ async function hcRequest(mode, text, seed, retake) {
       : ["/api/jobs", { kind: "video", title: hcTitle(text), params: { ...params, seconds } }]; }
   if (mode === "picture") {
     const model = hcPictureModel(), checked = typeof imageCheckedRecipe === "function" ? imageCheckedRecipe(model) : null;
+    const sized = model === "h3-image" && HC.h3 && HC.h3.prompt === text ? { width: HC.h3.width, height: HC.h3.height } : null;  // Slate's picture brain chose it
     const params = { prompt: text, count: 1, seed, image_model: model,
-      ...(checked ? { width: checked.width, height: checked.height } : { preset: "2k" }) };
+      ...(sized || (checked ? { width: checked.width, height: checked.height } : { preset: "2k" })) };
     return ["/api/jobs", { kind: "scout", title: "Still: " + hcTitle(text).slice(0, 40),
       params: typeof stillParams === "function" ? stillParams(params) : params }];
   }
   if (mode === "voice") return ["/api/voice/takes", { text, seed }];
   const lyrics = /\[(intro|verse|pre-chorus|chorus|bridge|instrumental|outro)\]/i.test(text);
-  return ["/api/music/takes", lyrics ? { caption: "A warm, cinematic song with a clear lead vocal.", lyrics: text, seconds: 60, seed } : { caption: text, lyrics: "", seconds: 60, seed }]; }
+  const song = hcSong(), on = song ? { engine: song.engine, ...(song.model && song.many ? { yue2_model: song.model } : {}) } : {};
+  return ["/api/music/takes", { ...(lyrics ? { caption: "A warm, cinematic song with a clear lead vocal.", lyrics: text, seconds: 60, seed } : { caption: text, lyrics: "", seconds: 60, seed }), ...on }]; }
 async function hcGenerate(again) {
   const mode = again ? again.mode : hcMode(), text = (again ? again.text : HC.text).trim();
   if (!text) return toast("Say what you want to make first");
@@ -178,7 +194,11 @@ function homeComposer() {
   return el("section", { class: "composer", id: "composer" },
     el("div", { class: "cmp-modes", role: "tablist", "aria-label": "What to make" }, Object.entries(HC_MODES).map(([id, [label, mk, model]]) =>
       el("button", { type: "button", role: "tab", "data-mode": id, "aria-selected": mode === id ? "true" : "false", class: "cmp-mode" + (mode === id ? " on" : ""), onclick: () => { HC.mode = id; render(); } },
-        el("b", {}, label), typeof mark === "function" ? mark(id === "picture" && /^flux/.test(hcPictureModel()) ? "flux" : mk, id === "picture" && /^flux/.test(hcPictureModel()) ? "FLUX3-K" : model) : model))),
+        el("b", {}, label), typeof mark === "function" ? (id === "picture" && imageMark(hcPictureModel()) ? mark(imageMark(hcPictureModel()), { qwen: "Qwen 2.1", flux: "FLUX3-K" }[imageMark(hcPictureModel())])
+          : id === "song" && hcSong() ? mark(hcSong().mark, hcSong().short) : mark(mk, model)) : model))),
+    // the model of this picture or this song, picked here; Settings → Presets sets the one each starts on
+    mode === "picture" && S?.platform !== "windows" ? hcModels("Picture model", (typeof imageModels === "function" ? imageModels() : (S && S.image_models) || []).map(m => ({ id: m.id, label: m.label, mark: imageMark(m.id) })), hcPictureModel(), id => { HC.pictureModel = id; HC.h3 = null; }) : null,
+    mode === "song" ? hcModels("Song model", hcSongs(), (hcSong() || {}).id, id => { HC.song = id; }) : null,
     area, el("div", { class: "cmp-hint" }, hint),
     S?.platform === "windows" && mode === "picture" && typeof imageModels === "function" ? el("div", { class: "row" },
       el("select", { "aria-label": "Picture model", value: hcPictureModel(),
@@ -194,6 +214,11 @@ function homeComposer() {
       mode === "clip" ? el("button", { type: "button", class: "small cmp-recipe", title: "The render recipe: click for the next one (Settings → Presets sets the default)",
         onclick: () => { HC.recipe = ids[(ids.indexOf(rec) + 1) % ids.length]; render(); } }, el("span", { class: "eyebrow" }, "Recipe"), recipes[rec]) : null,
       mode === "clip" ? hcLength() : null,
+      mode === "picture" && hcPictureModel() === "h3-image" ? el("button", { type: "button", class: "small cmp-h3", disabled: HC.busy || !HC.text.trim(),
+        title: "Slate's brain rewrites this as the complete description MiniMax-H3-Image reads best (MiniMax's prompt guide), with every word on the picture quoted, and picks its shape",
+        onclick: async () => { HC.busy = true; render();
+          try { const r = await api("/api/slate/picture-prompt", { idea: HC.text, context: "A picture made in the Create box" }); HC.text = r.prompt; HC.h3 = r; toast("Written for MiniMax-H3-Image" + (r.aspect ? ", " + r.aspect : "") + ": " + r.width + " × " + r.height); }
+          catch (e) { toast(e.message, 6000); } HC.busy = false; render(); } }, "Write it for H3 Image") : null,
       el("button", { type: "button", class: "ghost cmp-agent", onclick: hcAgent }, "Ask your agent instead"),
       typeof suitePromptPicker === "function" ? el("button", { type: "button", class: "ghost cmp-suite", onclick: () => suitePromptPicker(hcFromSuite) }, "From the suite") : null,
       mode === "clip" && HC.image ? el("span", { class: "tag2", title: HC.image }, "First frame: " + HC.image.split("/").pop(), el("button", { type: "button", class: "small ghost", "aria-label": "Take the first frame off", onclick: () => { HC.image = null; render(); } }, "Remove")) : null,

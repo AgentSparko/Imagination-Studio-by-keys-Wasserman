@@ -610,6 +610,116 @@ def brain(body: dict, request: Request) -> dict:
     return {**out, "elapsedMs": int(1000 * (time.time() - started))}
 
 
+# ---------- a shot's prompt revised from feedback: the Slate page's Regenerate and the review notes' agent share this ----------
+
+BRAIN_FORMAT = "PROMPT FORMAT — the app's editor uses sectioned prompts. Write prompts exactly in this shape (only include sections that have content, keep this order):\n\n# Subject\n<who/what the shot is about, action, wardrobe — concrete and visual>\n\n# Composition\n<framing, shot size, blocking, foreground/background layers, negative space>\n\n# Lighting\n<key quality/direction, practicals, color temperature, contrast, atmosphere>\n\n# Camera\n<lens focal length, camera movement, perspective height, depth of field, shutter feel>\n\n# Style\n<medium, film stock or digital character, grade, era, texture>\n\n# Mood\n<the emotional register, rendered as visual language>"
+BRAIN_SYSTEM = "You are the prompt-craft brain inside Slate, a professional prompt studio for filmmakers who generate images and video with AI models. You are an expert cinematographer, director, and prompt engineer. You write vivid, concrete, production-ready visual language — never vague adjectives, never filler like \"high quality, 8k, masterpiece\". Physical, photographable descriptions only. Respect every continuity fact you are given about characters, wardrobe, props, locations, lighting state, and time of day; if the user's request conflicts with continuity, follow the request and flag the conflict in one short line at the end prefixed with \"CONTINUITY:\"." + "\n\n" + BRAIN_FORMAT  # the same words as SL_SYSTEM in slate.js (tests/test_slate_revise.py holds them in step)
+
+
+def _song_of(film: dict) -> dict | None:
+    given = ((film.get("tf") or {}).get("song") or {})
+    try:
+        bpm, beats = float(given.get("bpm") or 0), float(given.get("beatsPerBar") or 0) or 4
+    except (TypeError, ValueError):
+        return None
+    return {"name": given.get("name") or "", "bpm": bpm, "beats": beats, "first": given.get("firstBeat") or 0, "bar": beats * 60 / bpm} if 20 <= bpm <= 400 else None
+
+
+def _spec_words(film: dict, shot: dict) -> str:
+    spec, tf = shot.get("spec") or {}, shot.get("tf") or {}
+    lasts = f"{tf['bars']} bars" if tf.get("bars") and _song_of(film) else (f"{spec['durationSec']}s" if spec.get("durationSec") else None)
+    parts = [lasts, f"{spec['fps']}fps" if spec.get("fps") else None, spec.get("aspectRatio"), spec.get("size"), f"{spec['angle']} angle" if spec.get("angle") else None, spec.get("lens"), spec.get("movement")]
+    return ", ".join(str(p) for p in parts if p) or "unspecified"
+
+
+def _film_context(film: dict, scene: dict) -> str:
+    def joined(*values):
+        return "; ".join(str(v) for v in values if v)
+
+    out = ["PROJECT: " + str(film.get("name") or "")]
+    if film.get("logline"):
+        out.append("Logline: " + film["logline"])
+    if film.get("world"):
+        out.append("World & tone: " + film["world"])
+    if film.get("characters"):
+        out.append("\nCHARACTERS (keep these descriptions verbatim-consistent in every prompt):")
+        out += [f"- {c.get('name')}: " + joined(c.get("age"), c.get("gender"), c.get("ethnicity"), c.get("faceFeatures"), c.get("hair"), c.get("clothing")) for c in film["characters"]]
+    if film.get("locations"):
+        out.append("\nLOCATIONS:")
+        out += [f"- {l.get('name')} ({l.get('interiorExterior')}): {l.get('description')}" + (f"; {l['timeOfDay']}" if l.get("timeOfDay") else "") for l in film["locations"]]
+    if film.get("artDept"):
+        out.append("\nPROPS / WARDROBE / VEHICLES:")
+        out += [f"- {a.get('name')} ({a.get('kind')}): {a.get('description')}" + (f"; distinctive: {a['distinctive']}" if a.get("distinctive") else "") for a in film["artDept"]]
+    if film.get("lookbook"):
+        out.append("\nACTIVE STYLE PROFILES (apply their language where relevant):")
+        out += [f"- {s.get('source')}: tone {s.get('tone')}; palette {s.get('palette')}; lighting {s.get('lighting')}; lenses {s.get('lensLanguage')}; movement {s.get('movement')}" for s in film["lookbook"]]
+    if film.get("music"):
+        out.append("\nSCORE (music cues):")
+        out += [f"- {m.get('name')}" + (f" ({m['sceneRef']})" if m.get("sceneRef") else "") + ": " + ", ".join(str(v) for v in (m.get("genre"), m.get("mood")) if v) for m in film["music"]]
+    if film.get("voices"):
+        out.append("\nVOICE CAST:")
+        out += [f"- {v.get('name')}: " + ", ".join(str(x) for x in (v.get("ageGender"), v.get("accent"), v.get("timbre")) if x) for v in film["voices"]]
+    song = _song_of(film)
+    if song:
+        named = f' "{song["name"]}"' if song["name"] else ""
+        out.append(f"\nSONG{named}: {song['bpm']:g} BPM, {song['beats']:g} beats to the bar, one bar is {song['bar']:.3f} s; bar 1 starts {song['first']} s into the song. Shots are cut on bar lines: give each shot a slot in \"bars\".")
+    if scene:
+        out.append(f"\nCURRENT SCENE: {scene.get('name')}" + (f" \u2014 {scene['synopsis']}" if scene.get("synopsis") else ""))
+        if scene.get("shots"):
+            out.append("Shots so far in this scene (for continuity):")
+            out += [f"- {sh.get('name')} [{_spec_words(film, sh)}]: " + (sh.get("intent") or (sh.get("prompt") or "")[:110].replace("\n", " ") or "empty") for sh in scene["shots"]]
+    return "\n".join(out)
+
+
+def _locks_of(shot: dict) -> str:
+    lines = (shot.get("prompt") or "").split("\n")
+    locked = [f"{n}: {lines[n - 1]}" for n in shot.get("lockedLines") or [] if isinstance(n, int) and 1 <= n <= len(lines)]
+    return "\n\nPICTURE-LOCKED LINES \u2014 reproduce these lines EXACTLY, character for character, in your output:\n" + "\n".join(locked) if locked else ""
+
+
+def revision_brief(film: dict, scene: dict, shot: dict, feedback: str) -> str:
+    """What the brain is asked when a director's feedback on a take is to become the shot's next prompt."""
+
+    return (f"{_film_context(film, scene)}\n\nSHOT \"{shot.get('name')}\" [{_spec_words(film, shot)}] WAS RENDERED FROM THIS PROMPT:\n{shot.get('prompt')}{_locks_of(shot)}"
+            f"\n\nTHE DIRECTOR WATCHED THE TAKE AND GAVE THIS FEEDBACK:\n{feedback}\n\nRevise the prompt so the next render fixes exactly what the feedback names. "
+            "Change only what it asks for; keep everything that was not criticised, word for word where you can. If the feedback is about something the prompt already states, state it earlier and more concretely. "
+            "Never write what must not be seen (\"no X\", \"not yet X\", \"never X\"): the video model has no negative prompt, and a thing the prompt names tends to appear. Say what is there instead (\"plain dark walls\" for \"no photographs\"). "
+            "Return ONLY the full revised prompt in the sectioned format inside a fenced code block (```prompt ... ```). Never lose locked lines.")
+
+
+def fenced(text: str) -> str | None:
+    found = re.search(r"```(?:prompt)?\n([\s\S]*?)```", text or "")
+    return found.group(1).strip() if found else None
+
+
+@router.post("/api/slate/revise")
+def revise(body: dict, request: Request) -> dict:
+    """A shot's prompt rewritten by the film's brain to answer feedback on a take. Saves nothing: the caller keeps the old prompt in History and queues the new take."""
+
+    import agents
+
+    agents.local(request, True)  # runs the user's CLI sign-ins: the same check as the brain route
+    film = body.get("project") or get_project(body.get("projectId", ""))
+    feedback = (body.get("feedback") or "").strip()
+    pairs = [(scene, shot) for scene in film.get("scenes") or [] for shot in scene.get("shots") or [] if shot.get("id") == body.get("shotId")]
+    if not pairs:
+        raise HTTPException(404, "no such shot")
+    scene, shot = pairs[0]
+    if not feedback:
+        raise HTTPException(400, "give the feedback the prompt should answer")
+    if not (shot.get("prompt") or "").strip():
+        return {"ok": False, "text": "", "error": "This shot has no sectioned prompt for the brain to revise: write one, or clear the notes to regenerate at a new seed"}
+    defaults = film.get("defaults") or {}
+    try:
+        text = ask(defaults.get("brain") or AUTO, BRAIN_SYSTEM, revision_brief(film, scene, shot, feedback), "top", defaults.get("localEndpoint") or "", defaults.get("localModel") or "")
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "text": "", "error": f"the brain did not answer in {TIMEOUT // 60} minutes"}
+    except Exception as error:  # the reason goes to the page as it is
+        return {"ok": False, "text": "", "error": str(error)[:600]}
+    prompt = fenced(text)
+    return {"ok": True, "text": text, "prompt": prompt} if prompt else {"ok": False, "text": text, "error": "The brain gave no revised prompt: nothing was queued"}
+
+
 # ---------- a shot, compiled to MiniMax H3's prompt form and to a render ----------
 
 def sections(shot: dict) -> dict:

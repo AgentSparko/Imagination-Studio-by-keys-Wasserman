@@ -65,7 +65,6 @@ Rendered for this app on 2026-10-18 with the studio's own Image Engine (FLUX3-K 
 - art/look-camera-motion.webp
 - art/look-character-swap.webp
 - art/look-combat-base-v2.webp
-- art/look-equi360.webp
 - art/look-headmounted-fpv.webp
 - art/look-keyframe-animation.webp
 - art/look-lineart-anime.webp
@@ -102,3 +101,34 @@ style of the key art above. Invented content only.
 - art/app-restyle.webp: one film frame on a desk, half rainy street at night, half painted
 - art/app-fix.webp: a loupe over a 35mm film strip, one frame lit amber
 - art/app-extend.webp: a film strip unspooling off a reel along an editing bench at night
+- art/app-remake.webp: two 35mm frames of the same pier shot on an editing desk under an amber lamp, a man in one and the same pose recast as a woman in the other (made 2026-11-05 with the studio's own Image Engine, Qwen-Image-2.1 Turbo; invented people)
+- art/app-layerlab.webp: a film still on an editing desk under an amber lamp, a red mug cut out of the print as a separate paper layer and slid aside (made 2026-11-09 with the studio's own Image Engine, Qwen-Image-2.1 Turbo)
+- art/app-faces.webp: a darkroom under an amber safelight, an enlarger throwing a woman's face large and sharp onto its easel, and beside it a small print of a town square with the same woman tiny and far off (made 2026-12-13 with the studio's own Image Engine, Qwen-Image-2.1 Turbo; an invented person)
+- art/app-notes.webp: a film still of a waiter's tray on an editing desk under an amber lamp, the glass on it circled in red grease pencil with an arrow, the pencil and three blank paper tabs beside it (made 2026-12-13 with the studio's own Image Engine, Qwen-Image-2.1 Turbo)
+- art/app-swap-lora.webp: a dressing room at night, a green coat and scarf on a tailor's mannequin beside a mirror ringed with bulbs, a portrait photograph and a blank clapperboard on the table (made 2026-12-13 with the studio's own Image Engine, Qwen-Image-2.1 Turbo; an invented person)
+- art/app-cinema-studio.webp: a production designer's table at night, a small cardboard model of a street corner with a red diner and a yellow taxi under a brass lamp, a script, paint pots and colour swatches round it, rows of blank cards joined by red thread on a cork board behind (made 2026-12-13 with the studio's own Image Engine, Qwen-Image-2.1 Turbo; invented content)
+- art/app-train.webp: a workbench under an amber lamp, a grid of small photographs of one hand-made puppet in a yellow coat from every side, the puppet itself standing on a stack of film cans beside a strip of negatives (made 2026-12-13 with the studio's own Image Engine, Qwen-Image-2.1 Turbo; invented content)
+- art/app-add-look.webp: an open leather case of coloured glass lens filters on a desk at night, one amber filter leaning on a brass lamp and tinting half of a black and white photograph of a lighthouse (made 2026-12-13 with the studio's own Image Engine, Qwen-Image-2.1 Turbo; invented content)
+
+## Look banners
+
+Made on 2026-12-13 with the studio's own Image Engine (Qwen-Image-2.1 Turbo), in the style of the Apps key art. Invented
+content only; decorative card art, not output samples of the LoRAs.
+
+- art/looks/style-transfer.webp: a red and black linocut print of a lighthouse pinned to a board under a desk lamp, and a monitor showing a fishing harbour in the same linocut look, an ink roller on the desk
+- art/looks/h3-image-character-swap.webp: two prints side by side on a desk under an amber lamp, a silver-haired woman in a long red cloak in a studio portrait and the same woman at a diner counter at night (an invented person)
+
+## Example stills
+
+The before-and-after stills a card shows while the pointer rests on it (peek.js). Each is two or three frames of
+clips the studio made itself on a DGX Spark from invented prompts, 960x270: no real person, place or brand.
+
+- art/examples/remake.webp: a woman with a cup at a café window, and the same shot recast as an older man in a flat cap (Remake)
+- art/examples/fix.webp: the same café shot, and with her cup changed to a red mug (Fix one thing)
+- art/examples/restyle.webp: a man in a yellow raincoat holding a lantern on a shore, and the clip as a gouache painting (Restyle a clip)
+- art/examples/remove.webp: the man with the lantern, and the shore with him taken out (Remove a person)
+- art/examples/faces.webp: a man far down a station platform, his face before and after the fix (Fix far faces)
+- art/examples/notes.webp: the café shot before and after three notes: a navy sweater, orange juice in a glass (Notes for the agent)
+- art/examples/turnaround.webp: three of the five views of a figure in a white pressure suit (Turnaround sheet)
+- art/examples/style-transfer.webp: a cyclist on a seafront, without the look and with a linocut as its style (Style transfer)
+- art/examples/transformation.webp: a stone owl on a shore, at the start and transformed (Transformation)

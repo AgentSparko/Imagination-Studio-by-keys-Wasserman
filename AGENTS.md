@@ -186,6 +186,7 @@ Rules:
   The user's own sentences are not changed. A leading "For the target video" paragraph stays ahead of the heading.
   Leave the prompt as written when it has a reference (`REF_IMAGES`, `REF_VIDEOS`, `REF_AUDIOS`, or a `<Picture>`,
   `<Video>` or `<Audio>` tag), when `REF_PLAIN=1`, or when `REF_VIDEO_SOUND=1` (that sound may hold speech).
+- Review notes (`app/review.py`, `app/static/review.js`): a timeline placement is known by its `id`, never its path (one file may be on a timeline twice); `stamp_timeline` gives every project read or saved its ids, hashes and origins. A note is tied to the SHA-256 of the file it was written on: a stale note is not sent to an agent until a person keeps it on the new version. A finished render never resolves a note: `review_resolve` is one note at a time, with what changed. Snapshots are never written again. A Slate-origin note revises the prompt through `/api/slate/revise`, the one the page uses (`tests/test_slate_revise.py` holds its words to `slate.js`): keep one prompt revision, and keep all earlier takes.
 - Slate (`app/slate.py`, `app/static/slate.js`): a shot's `intent` never goes into the prompt. A sheet of the bible is
   changed in place (`SL_BIBLE` and the `update_*` actions): never add a second one with the same name, the id is what
   shots cast. A slot in bars (`tf.bars`, with `tf.song` on the project) sets the clip's frames through

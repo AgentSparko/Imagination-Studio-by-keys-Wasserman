@@ -11,7 +11,9 @@ they are installed. FLUX3-K takes the same pictures as references (ten at most) 
 edit's caption from the prompt and the pictures; the hub's image LoRAs, the camera angles and Qwen's 40-step base
 model are Qwen's, so a FLUX3-K edit refuses them. MiniMax-H3-Image (a DGX Spark, oneshot-setup-spark.sh --h3-image; a Mac, oneshot-setup.sh --h3-image)
 edits with the same model that makes its pictures: the first picture is the one changed, <Picture 1> in a prompt, the
-others its references; it takes the prompt as written and refuses Qwen's LoRAs, angles and base model the same way.
+others its references; it takes the prompt as written and refuses Qwen's angles and base model the same way. On a DGX
+Spark it takes the hub's LoRAs made for it (`image_model: h3-image` in lora-presets.json: Akatz Labs' Character Swap),
+and each model refuses the other's LoRAs.
 
 `images` is a list of further pictures the prompt can draw on (nine at most): the model takes several pictures at
 once and knows them as image 1 (the edited one), image 2, ... in the order given. The result has the edited picture's
@@ -128,6 +130,7 @@ def attach(home: Path, pack: Path, spark: bool, lora_resolve, inside, relative, 
             + [{**m, "note": STEPS[m["id"]] + ", " + OTHERS[m["id"]][2]} for m in flux3()]
         return {"ready": bool(offered), "why": "" if offered else why, "models": offered, "qwen": qwen,
                 "base": qwen and base_ready(), "limit": LIMIT, "pictures": PICTURES, "angle_lora": ANGLE_LORA,
+                "lora_models": ["qwen"] + (["h3-image"] if spark else []),  # the picture models that take the hub's LoRAs here
                 "directions": [{"id": key, "label": text.replace(" view", ""), "degrees": degrees} for key, text, degrees in DIRECTIONS],
                 "heights": [{"id": key, "label": text.replace(" shot", ""), "degrees": degrees} for key, text, degrees in HEIGHTS],
                 "sets": {key: {"label": name, "angles": [{"direction": d, "height": h, "close": c} for d, h, c in angles]} for key, (name, angles) in SETS.items()},
@@ -144,7 +147,7 @@ def attach(home: Path, pack: Path, spark: bool, lora_resolve, inside, relative, 
         ok, why = ready(model)
         if not ok:
             raise HTTPException(400, why)
-        if model != "qwen" and (params.get("loras") or params.get("angles") or params.get("base")):
+        if model != "qwen" and (params.get("angles") or params.get("base") or (params.get("loras") and model not in H3IMAGE)):
             raise HTTPException(400, "image LoRAs, camera angles and the 40-step base model are Qwen 2.1 Turbo's: pick it for those, or leave them out for " + OTHERS[model][0])
         source = inside(str(params.get("image") or ""))
         if not source.is_file() or source.suffix.lower() not in KINDS:
@@ -157,6 +160,12 @@ def attach(home: Path, pack: Path, spark: bool, lora_resolve, inside, relative, 
             if not path.is_file() or path.suffix.lower() not in KINDS:
                 raise HTTPException(400, f"no picture at {relative(path)}: a further picture is a png, jpg or webp in the studio's folder")
         picked = lora_resolve(params.get("loras"), "image")
+        for p in picked:  # a LoRA is trained on one picture model's transformer and does nothing, or harm, on another's
+            made_for = p.get("image_model", "qwen")
+            if made_for != ("h3-image" if model in H3IMAGE else "qwen"):
+                raise HTTPException(400, f"{p['name']} is a LoRA for " + ("MiniMax-H3-Image" if made_for == "h3-image" else "Qwen 2.1 Turbo") + ": pick that picture model for it")
+            if made_for == "h3-image" and not spark:
+                raise HTTPException(400, f"{p['name']} runs on a DGX Spark: MiniMax-H3-Image on a Mac takes no LoRAs yet")
         angles = params.get("angles") or []
         prompt = (params.get("prompt") or "").strip()
         folder = take_names.pictures(home, job_id, params)  # its own readable folder by month (issue #257)

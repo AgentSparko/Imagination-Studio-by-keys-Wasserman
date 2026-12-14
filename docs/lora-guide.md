@@ -7,7 +7,8 @@ Adapters, the LoRA Hub and training recipes. Model licences and supported backen
 #### Keys and Wasserman LoRA Hub
 
 A library of LoRAs for MiniMax H3 that a clip can be rendered with: Sam Wasserman's 80s Horror LoRA and, from 2.6.3,
-twenty-one community LoRAs in seven groups (six by kind, and Fun). It is in the video settings of Create (step 1), on the Production board and in
+twenty-one community LoRAs in seven groups (six by kind, and Fun), and since then Style Transfer and Character Swap
+(picture). It is in the video settings of Create (step 1, inside the folded **Advanced** section), on the Production board and in
 the Slate film settings. Each LoRA is its author's own work under its own licence; the page on its card is the
 author's, for credit.
 
@@ -31,9 +32,8 @@ author's, for credit.
 
 | LoRA | By | What it does | Works from | Licence as stated | Rendered with it on |
 |---|---|---|---|---|---|
-| Camera Motion | Jojocodex | Camera moves the base model tends to miss: push-in, pull-back, orbit, tracking, aerial, crane, pan, macro. | text or a first frame | Apache-2.0 | Mac (84 s), DGX Spark (150 s) |
+| Camera Motion | Jojocodex | Makes a camera move you name larger and faster: push-in, pull-back, orbit, tracking, crane, tilt. The model makes the move without it; this strengthens it. | text or a first frame | Apache-2.0 | Mac (84 s), DGX Spark (150 s) |
 | Head-mounted FPV | neph1 | A first-person view from a camera on the head, with the bob of walking or running. | text or a first frame | H3 Community | Mac (84 s), DGX Spark (150 s) |
-| Equirectangular 360° | shamanic | A full-sphere 360° panorama video with sound, for VR players. | text or a first frame | H3 Community | Mac (108 s), DGX Spark (180 s) |
 | 360° Orbit | pablodawson | One photo becomes a frozen-moment 360° orbit that ends on the frame it started from. | first and last frame | H3 Community | Mac (140 s), DGX Spark (230 s), 768x768 |
 
 **02 Transformation & Morphing**
@@ -51,6 +51,7 @@ author's, for credit.
 | Character Swap | Akatz Labs (akatz-ai) | Replaces a person in a source clip with the person in a reference picture, keeping the scene. | a source video | H3 Community | Mac (285 s), DGX Spark (215 s) |
 | Person Remover | Akatz Labs (akatz-ai) | Removes a chosen person from a video and rebuilds the background. | the Library's *Remove a person* action | H3 Community | DGX Spark (about 11 min for 5 s) |
 | Natural Face Speech | vpakarinen | More natural face muscles and clearer English speech for a person talking to the camera. | text or a first frame | Apache-2.0 | Mac (84 s), DGX Spark (150 s) |
+| Character Swap (picture) | Akatz Labs (akatz-ai) | Puts the character from a second picture into a picture in place of a person, costume and all. Used in Create, *Edit a picture*, on MiniMax-H3-Image. | a picture to edit and a picture of the character | H3 Image Community | DGX Spark (77 s for a 1408x768 picture, the model loaded included) |
 
 **04 Motion & Action**
 
@@ -67,6 +68,7 @@ author's, for credit.
 |---|---|---|---|---|---|
 | Anime Slider | adf99 | A slider between flat 2D anime (plus) and photorealism (minus). | text or a first frame | None stated | Mac (90 s), DGX Spark (150 s) |
 | Lineart Anime | DiffSynth-Studio | Colours a line-art video into finished anime. | a source video | Apache-2.0 | Mac (280 s), DGX Spark (205 s) |
+| Style Transfer | Ashmotv | A new clip in the look of one picture (a print, a painting, a film frame); the look is taken, not what the picture shows. | one style picture, as a reference | H3 Community | DGX Spark (167 s for 3 s at 672x384, 28 passes) |
 
 **06 Support & Finishing**
 
@@ -81,14 +83,30 @@ author's, for credit.
 | LoRA | By | What it does | Works from | Licence as stated | Rendered with it on |
 |---|---|---|---|---|---|
 | Person Remover | Akatz Labs (akatz-ai) | Removes a chosen person from a video and rebuilds the background. | the Library's *Remove a person* action | H3 Community | DGX Spark (about 11 min for 5 s) |
-| VH5 Tape (VHS) | KennethFal | A 1980s home-video look with a damage dial: light wear, visible tape damage, or heavy tracking errors. | text or a first frame | H3 Community | Mac (138 s), DGX Spark (150 s) |
-| Wushu Action | Jojocodex | Kung fu and wushu moves with weight behind them: punches, kicks, spins, staff work. | text or a first frame | Apache-2.0 | Mac (84 s), DGX Spark (150 s) |
+| VH5 Tape (VHS) | KennethFal | A 1980s home-video look with a damage dial: light wear, tracking lines and dropouts, or heavy tracking errors. | text or a first frame | H3 Community | Mac (138 s), DGX Spark (150 s) |
+| Wushu Action | Jojocodex | A wushu flavour for unarmed kung fu: lower stances and a little more movement. A small gain: the model fights well without it, and this mutes colour. | text or a first frame | Apache-2.0 | Mac (84 s), DGX Spark (150 s) |
 | Multiple Angles (image) | akhaliq | Shows the subject of a picture from another camera angle: 12 directions at 4 heights, each also as a close-up. Used in Create, *Edit a picture*. | a picture to edit | Apache-2.0 | Mac (10 s a picture), DGX Spark (15 s a picture) |
 
 "Not usable yet" means the hub lists the LoRA and the bundle holds its file, but the LoRA needs something a clip does
 not have in this version. Its card says which. Three LoRAs are not for a clip at all and have a job of their own,
 which the Library runs as an action (see *Library actions*): Turnaround, Person Remover and Video Upscaler LoRA.
-Multiple Angles is a LoRA for the image model: it is used in *Edit a picture*, not on a clip.
+Multiple Angles and Character Swap (picture) are LoRAs for picture models, used in *Edit a picture*, not on a clip:
+Multiple Angles on Qwen 2.1 Turbo, Character Swap on MiniMax-H3-Image (on a DGX Spark). Each picture model takes only
+the LoRAs made for it, and picking the card opens *Edit a picture* on the right one.
+
+**Style Transfer.** Give the clip one reference picture, the style, and no other reference. Describe only the new
+content in Scene, Action and Camera, and name the style in a few words under the picture ("linocut print, bold black
+linework"): the prompt is written in the caption form the LoRA was trained on, and the clip runs the author's 28 passes
+on the full reference model (fewer weakened the style in the author's tests). Measured here with three styles
+(linocut, watercolour, neon noir), against the same clip without it: without the LoRA the linocut came out as an
+ordinary photo, and the other two as weaker versions of the look. It can still copy shapes or patterns from the
+picture.
+
+**Character Swap (picture).** In *Edit a picture* on MiniMax-H3-Image, the picture to change is Picture 1 and the
+character (a sheet or a portrait) is the further picture, Picture 2. Say who is replaced by where they are or what
+they wear: "Replace the woman in the dark jacket in <Picture 1> with the character from <Picture 2>. Keep her position,
+pose and expression; preserve the background and everyone else." Measured here: on a stylised character it carries the
+whole costume over where plain MiniMax-H3-Image kept the original clothes; on a realistic person the two are close.
 
 **What a picked LoRA asks for.** A LoRA that needs more than a prompt says so in its own row and again in the Render
 step, each with a button to the step that takes it, and "Queue this clip" waits until nothing is missing: a last frame
@@ -99,8 +117,7 @@ steady each is sits beside it), and **Head-mounted FPV** a *View* choice in the 
 gives none. A **slider LoRA** has a track centred on 0 with its two ends named (for Anime Slider: photographic at -5,
 2D anime at +5), the number beside it, and *Off (0)*.
 
-What was tested (2026-10-12, one seed each, 5 seconds at 864x480, FastH3 8 passes, text to video; 1120x480 for the 360°
-LoRA): each usable LoRA was installed through the hub and rendered twice at the same seed, at 0.01 (the same engine
+What was tested (2026-10-12, one seed each, 5 seconds at 864x480, FastH3 8 passes, text to video): each usable LoRA was installed through the hub and rendered twice at the same seed, at 0.01 (the same engine
 path with no visible effect) and at the strength in its recipe. "Change" is the mean absolute difference of the two
 clips' frames on a 0 to 255 scale; the contact sheets were looked at.
 
@@ -108,7 +125,6 @@ clips' frames on a 0 to 255 scale; the contact sheets were looked at.
 |---|---|---|---|
 | Camera Motion | 0.9 | 84 s, 52.1 | 150 s, 50.9 |
 | Head-mounted FPV | 1 | 84 s, 62.6 | 150 s, 41.4 |
-| Equirectangular 360° | 1 | 108 s, 63.8 | 180 s, 26.8 |
 | Natural Face Speech | 0.7 | 84 s, 55.0 | 150 s, 29.9 |
 | Motion Continuity Repair | 0.9 | 84 s, 41.0 | 150 s, 22.4 |
 | Combat Base V2 | 1 | 84 s, 57.8 | 144 s, 46.6 |
@@ -118,8 +134,7 @@ clips' frames on a 0 to 255 scale; the contact sheets were looked at.
 | VH5 Tape (VHS) | 1 | 138 s, 56.8 | 150 s, 45.4 |
 | Wushu Action | 0.5 | 84 s, 34.9 | 150 s, 33.6 |
 
-Seen on the sheets: the Anime Slider turns a 3D-leaning picture into flat 2D anime; Equirectangular 360° gives a
-level panorama where the base model drew a "little planet"; Head-mounted FPV widens the view and puts it at head
+Seen on the sheets: the Anime Slider turns a 3D-leaning picture into flat 2D anime; Head-mounted FPV widens the view and puts it at head
 height; Camera Motion pulls back from a close-up to a wide shot where the base clip only followed the fox; Combat Base
 V2 gives larger, faster strikes; Natural Face Speech moves in on the speaker at the microphone; VH5 Tape turns a clean
 studio shot into a worn 4:3 tape recording. The numbers say the clip changed, not that it improved: judge the others by eye for your own prompt.
@@ -242,9 +257,9 @@ at 40 MB/s; measured 119 s on the DGX Spark and 86 s on the Mac, a second run 2 
 3 s. Set `HF_TOKEN` (or sign in with `hf auth login`) for the gated ones once their authors have approved the account.
 ## Train your own LoRA
 
-**Looks → Train a LoRA** turns your own clips or stills into a LoRA for the video model: a **look** (a colour, a grain,
+**Apps & Looks → Train a LoRA** turns your own clips or stills into a LoRA for the video model: a **look** (a colour, a grain,
 a kind of light) or a **character** (one person or creature, the same in every shot). It trains on a DGX Spark, and
-the result appears in Looks under **My LoRAs**, ready to use on a clip like any other look.
+the result appears in Apps & Looks under **My looks**, ready to use on a clip like any other look.
 
 1. Pick at least 8 clips or stills from the Library (each clip 5 seconds or longer; clips and stills can be mixed).
 2. Give it a name and a **trigger word**, one word your prompts will use (`wk_noir`). Choose a look or a character.
@@ -258,7 +273,7 @@ While it trains the Spark does nothing else: ComfyUI is stopped, the brain engin
 and the run holds the GPU lock and about 55 GB of memory, with the memory guard beside it. The run is a job of the
 queue with its step count; a checkpoint is saved every 100 steps, so a run you cancel (or one the memory guard stops)
 **resumes** from its last checkpoint. When it ends, the LoRA is written to `~/ImaginationStudio/loras/` in the layout
-ComfyUI reads, and its card in Looks has **Try it**, which queues a short clip with it on.
+ComfyUI reads, and its card in My looks has **Try it**, which queues a short clip with it on.
 
 **Needs a DGX Spark.** Training is not offered on a Mac. Install it with `bash oneshot-setup-spark.sh --train`; it also
 runs with `--all`.

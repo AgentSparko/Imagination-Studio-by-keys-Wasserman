@@ -21,6 +21,7 @@ globalThis.jobs = []; globalThis.poll = async () => {}; globalThis.window = { sc
 const text = node => node == null || node === false ? "" : typeof node !== "object" ? String(node) : Array.isArray(node) ? node.map(text).join(" ") : [node.attrs && node.attrs.placeholder, node.attrs && node.attrs.value, node.attrs && node.attrs.title, text(node.kids)].filter(Boolean).join(" ");
 globalThis.text = text;
 globalThis.el = (tag, attrs = {}, ...kids) => ({ tag, attrs, kids: kids.flat(), addEventListener() {} });
+globalThis.undoBar = () => null; globalThis.undoPanel = () => {}; globalThis.undoPick = o => o;
 globalThis.put = (node, ...kids) => node.kids.push(...kids); globalThis.field = (label, node) => el("div", {}, label, node);
 globalThis.bind = (obj, key, node) => { node.attrs.value = obj[key] ?? ""; return node; };
 globalThis.file = path => "/files/" + path; globalThis.jobCard = job => el("div", {}, "job " + job.id); globalThis.clearButton = () => [el("button", {}, "Clear")];
@@ -56,17 +57,21 @@ def test_the_tab_shows_the_credit_the_tags_and_the_helper():
       out.notes_odd = muLyricsNotes("[Verse]\\nla\\n[Kazoo Interlude]\\nla");
       out.notes_ok = muLyricsNotes("[Verse 2]\\nla\\n[chorus]\\nla");
       out.notes_empty = muLyricsNotes("");
+      out.notes_short = [muLyricsNotes("[Verse]\\nla", 10), muLyricsNotes("[Verse]\\nla", 30), muLyricsNotes("", 10)];
       S.music.available = false; S.music.why = "No MiniMax Music 3 weights"; out.off = text(viewMusic()); S.music.available = true;
     """)
     if got is None:
         return
-    assert got["title"] == "Music · MiniMax-Music3" and "MiniMax-Music3 Community License" in got["text"]
+    assert got["title"].strip() == "Music · MiniMax-Music3" and "MiniMax-Music3 Community License" in got["text"]
     assert got["tag_buttons"] and "Section tags go on lines of their own" in got["text"] and "backing vocals" in got["text"]
     assert "Style helper" in got["text"] and "Generate" in got["text"] and "Not played while it is made" in got["text"]
     assert got["caption"] == "Upbeat modern pop, 118 BPM, in A minor, bright. Bright synths, clean guitar. Warm female lead vocal."
     assert got["only_bpm"] == "92 bpm." and got["empty"] == ""
     assert "No section tags" in got["notes_none"][0] and "[Kazoo Interlude]" in got["notes_odd"][0]
     assert got["notes_ok"] == [] and "instrumental" in got["notes_empty"][0]
+    # a song too short for its words says so before it is made; 30 seconds and an instrumental say nothing
+    assert "under 30 seconds may end before its words are sung" in got["notes_short"][0][0] and got["notes_short"][1] == []
+    assert got["notes_short"][2] == ["No lyrics: the song is an instrumental."]
     assert "Not available here." in got["off"] and "No MiniMax Music 3 weights" in got["off"]
 
 

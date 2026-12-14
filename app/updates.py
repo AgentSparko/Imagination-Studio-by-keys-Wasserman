@@ -112,6 +112,20 @@ def resolve(pack: Path, attached: str, fetch: bool, known: dict) -> str:
     return branch
 
 
+def installs_here(name: str, windows: bool | None = None) -> bool:
+    """Whether a changed file is part of this machine's installation, so the update needs the installer's --upgrade
+    run by hand: requirements.lock and the setup scripts (and app/requirements-windows.txt on Windows). A PowerShell script runs only on Windows, so on Linux and
+    macOS a change to one (a Windows-only setup step) is an ordinary update; on Windows every setup file counts."""
+
+    if windows is None:
+        windows = sys.platform == "win32"
+    if windows and name == "app/requirements-windows.txt":
+        return True
+    if name != "requirements.lock" and not name.startswith(("scripts/setup-", "oneshot-setup")):
+        return False
+    return windows or not name.endswith(".ps1")
+
+
 def inspect(pack: Path, fetch: bool = False) -> dict:
     """Fetch into a private ref; never change the user's branch or working files while the app runs."""
     known = {}
@@ -162,8 +176,7 @@ def _inspect(pack: Path, fetch: bool, known: dict) -> dict:
     except UpdateError as error:
         raise UpdateError("This installation has its own commits. Updates will keep them; merge them manually first.") from error
     changed = git(pack, "diff", "--name-only", current, target).splitlines()
-    lock = ("requirements.lock", "app/requirements-windows.txt") if sys.platform == "win32" else ("requirements.lock",)
-    if any(name in lock or name.startswith(("scripts/setup-", "oneshot-setup")) for name in changed):
+    if any(installs_here(name) for name in changed):
         raise UpdateError("This update also changes installation dependencies: in the studio's folder run "
                           + ("`git pull`, rerun the PowerShell setup of each changed scripts\\setup-windows-*.ps1 (and "
                              "`scripts\\app.ps1 -Install` for a changed app\\requirements-windows.txt), then restart the studio."

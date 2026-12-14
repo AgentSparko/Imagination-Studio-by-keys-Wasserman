@@ -243,6 +243,11 @@ def copy(pack: Path, address: str, folder: str, timeout: float = 900, via: str |
     command = ["rsync", "-a", "--exclude", ".git", "--exclude", "samples", "--exclude", "outputs", "--exclude", "payload",
                "--exclude", "__pycache__", "--exclude", "*.pyc", "--exclude", ".DS_Store",
                "-e", " ".join([*SSH, via, *SSH] if via else SSH), f"{pack}/", f"{address}:{folder}/"]
+    above = folder.strip("/").rpartition("/")[0]
+    if above:
+        # rsync makes the last folder of the path, not the ones above it: a Studio kept in src/studio here went to a
+        # worker without a src and the copy failed. The folders above are made there first, by the same ssh.
+        command[1:1] = ["--rsync-path", f"mkdir -p {shlex.quote(above)} && rsync"]
     try:
         done = subprocess.run(command, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
@@ -384,12 +389,26 @@ def word_of(platform: str | None) -> str:
     return {"mac": "Mac", "windows": "Windows PC"}.get(platform, "Spark")
 
 
+def as_asked(params: dict) -> dict:
+    """A job's settings without a text encoder this machine chose by itself when the clip was queued (encoders.choose,
+    "text_encoder_chosen": "auto"): nobody asked for that file, so a worker is never refused for lacking it, and a worker
+    given the clip chooses again from its own files. A choice made from the prompt's meaning, or asked for by whoever
+    queued the clip, goes with it ("mature"), since the worker's own words-only reading would miss it. A text encoder
+    the person or the agent named is kept."""
+
+    if params.get("text_encoder_chosen") != "auto":
+        return params
+    kept = {key: value for key, value in params.items() if key not in ("text_encoder", "text_encoder_chosen", "text_encoder_why")}
+    return {**kept, "mature": True} if params.get("text_encoder_why") in ("meaning", "asked") else kept
+
+
 def capable(kind: str, params: dict, info: dict | None, spark: bool = True) -> str:
     """Why a worker cannot render this job ("" when it can), from what its app says it has (/api/spark/self).
     ``spark`` False: the job was queued on a Mac. A worker of the other kind (a Spark for a Mac, a Mac for a Spark) is
     handed only what it renders with its own settings: the two run different engines and read different files."""
 
     info = info or {}
+    params = as_asked(params)
     theirs, mine = family(platform_of(info)), "spark" if spark else "mac"
     if kind not in KINDS:
         return "only single clips are handed to another Spark"
@@ -1339,6 +1358,8 @@ class Hub:
         job["spark"] = self.name if address is None else next((w.get("name") or address for w in self.workers() if w["address"] == address), address)
         if address is not None:
             self.state(address).update(job=job["id"], state="busy")
+            # The head may be asleep after leaving the first clip to this worker.
+            self.wake.set()
         return job
 
     def glance(self, worker: dict) -> bool:
@@ -1494,6 +1515,7 @@ class Hub:
         # upload: do not create its job. A job already accepted is cancelled from the poll below.
         if job["status"] != "running":
             return False
+        params = as_asked(params)  # an encoder chosen here by itself is chosen again there, from the worker's own files
         address, name = worker["address"], worker.get("name") or worker["address"]
         say = lambda text: job.update(log=(job["log"] + f"[sparks] {self.said(text)}\n")[-20000:])
         try:

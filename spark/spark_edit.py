@@ -6,7 +6,8 @@
 
 Qwen-Image-2.1 makes and edits pictures with one set of weights: the picture goes to the text encoder's eyes and into
 the sequence as latents (ComfyUI's TextEncodeQwenImage21). The Turbo checkpoint runs its own 8 steps; --base is the
-40-step model, which is what image LoRAs are trained on. A LoRA is merged at run time on the bf16 file.
+40-step model, which is what image LoRAs are trained on. A LoRA is merged at run time on the bf16 file. MiniMax-H3-Image
+takes LoRAs made for its own transformer (Akatz Labs' Character Swap), loaded the same way.
 
 The first --image is the picture that is edited: the result has its size. Further ones (ten pictures in all) are seen
 beside it; the model knows them as image 1, image 2, ... in the order given. The noise is drawn for the seed and the
@@ -172,6 +173,18 @@ def workflow(args, pictures: list[str], prompt: str, seed: int, loras: list[tupl
     return w
 
 
+def with_loras(w: dict, loras: list[tuple[str, float]]) -> dict:
+    """A MiniMax-H3-Image workflow with LoRAs made for its transformer between the checkpoint and the sampler (node 12),
+    as LoraLoaderModelOnly nodes in the order given: Akatz Labs' Character Swap workflow loads its adapter that way."""
+
+    model = w["12"]["inputs"]["model"]
+    for index, (name, strength) in enumerate(loras):
+        w[str(80 + index)] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": model, "lora_name": name, "strength_model": strength}}
+        model = [str(80 + index), 0]
+    w["12"]["inputs"]["model"] = model
+    return w
+
+
 def main() -> None:
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # a cancelled job still runs the cleanup below
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
@@ -200,8 +213,10 @@ def main() -> None:
     args.steps_set = "--steps" in sys.argv[1:]
     flux3 = args.model in sg.FLUX3
     h3image = args.model in sg.H3IMAGE
-    if (flux3 or h3image) and (args.base or args.lora):
-        sys.exit("image LoRAs and the base model are Qwen-Image-2.1's: " + ("MiniMax-H3-Image" if h3image else "FLUX3-K") + " takes neither")
+    if flux3 and (args.base or args.lora):
+        sys.exit("image LoRAs and the base model are Qwen-Image-2.1's: FLUX3-K takes neither")
+    if h3image and args.base:
+        sys.exit("the base model is Qwen-Image-2.1's: MiniMax-H3-Image runs its own 6 steps")
     for path in args.image:
         if not Path(path).is_file():
             sys.exit(f"no picture at {path}")
@@ -256,7 +271,7 @@ def main() -> None:
             other = made if tuple(plan["source"]) != made else None
             if h3image:
                 canvas = argparse.Namespace(model=args.model, width=made[0], height=made[1], steps=args.steps if args.steps_set else None)
-                item, seconds = sg.render(sg.h3image_workflow(canvas, prompt, noise, tuple(pictures)), "12")
+                item, seconds = sg.render(with_loras(sg.h3image_workflow(canvas, prompt, noise, tuple(pictures)), loras), "12")
             elif flux3:
                 item, seconds = sg.render(flux3_workflow(args, pictures, shown, prompt, noise, other), "12")
             else:

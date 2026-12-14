@@ -793,6 +793,11 @@ MUSIC_YUE2_MEASURED: dict = {"music-yue2-bf16": ((30, 30.0, 12_193), (60, 60.0, 
                              "music-yue2-int8": ((30, 30.0, 13_495), (60, 60.0, 17_031), (120, 120.0, 19_149),
                                                  (65, 65.0, 16_752), (70, 70.0, 17_079)),
                              "music-yue2-blocks": ((30, 30.0, 17_048), (60, 60.0, 19_930), (120, 120.0, 21_035))}
+# YuE2-RS-FTW-4.6B (goldhub, app/music_yue2.py MODELS): YuE2-3B grown from 28 layers to 38, the same shapes. Its
+# weights are 2.0 GB more in bf16 (9.27 GB against 7.26) and every per-layer table grows by 38/28: the route of each
+# 3B line with "-ftw" after it, 2.6 GB more fixed and the per-second cost scaled by the layers.
+MUSIC_YUE2_FTW_ESTIMATE = {route + "-ftw": (fixed + 2_600, round(per_second * 38 / 28))
+                           for route, (fixed, per_second) in MUSIC_YUE2_ESTIMATE.items()}
 
 
 @_relaxable
@@ -808,8 +813,9 @@ def music_check(seconds: float, available_mb: int | None = None, total_mb: int |
         return {"fits": True, "reason": "", "route": None}
     measured_here = available_mb is None and not card
     available_mb, floor, on_card = _pool(available_mb, total_mb, card)
-    fixed, per_second = MUSIC_CUDA_ESTIMATE.get(route) or MUSIC_YUE2_ESTIMATE.get(route) or MUSIC_ESTIMATE
-    route = route if route in MUSIC_CUDA_ESTIMATE or route in MUSIC_YUE2_ESTIMATE else "music"
+    fixed, per_second = (MUSIC_CUDA_ESTIMATE.get(route) or MUSIC_YUE2_ESTIMATE.get(route) or MUSIC_YUE2_FTW_ESTIMATE.get(route)
+                         or MUSIC_ESTIMATE)
+    route = route if route in MUSIC_CUDA_ESTIMATE or route in MUSIC_YUE2_ESTIMATE or route in MUSIC_YUE2_FTW_ESTIMATE else "music"
     need = int(fixed + per_second * float(seconds))
     left = available_mb - need - ERROR_MB
     out = {"fits": left >= floor, "reason": "", "need_mb": need, "error_mb": ERROR_MB, "left_mb": left, "floor_mb": floor,
@@ -960,6 +966,103 @@ def swap_check(quality: int, available_mb: int | None = None, total_mb: int | No
                  "and streams them to the card")
     out["reason"] = said + "."
     if measured_here and not on_card:
+        out["reason"] += held_note()
+    return out
+
+
+
+# Remake (app/remake.py, spark/spark_remake.py): Viggle Remake on MiniMax H3 in one ComfyUI, the text encoder, the
+# transformer (Viggle's merged int8 file, or MiniMax H3's fl2va in bf16 with the mode's LoRA beside it) and the video
+# and audio decoders. Measured 2026-11-05 on a DGX Spark (GB10, 121.7 GB), a part of 124 frames with two painted
+# pictures pinned, MemAvailable sampled every 2 s; the need is what the machine had before the job less its lowest
+# point (one pool, the GPU's share in it). 480 int8: 56.7 GB from a stopped ComfyUI, through the app. 768 (1376x768):
+# int8 64.6 GB, bf16 94.5 GB (the bf16 run after an int8 one: an upper bound). bf16 at 480 is int8's plus the
+# difference measured at 768 less its share of the larger activations; 736 lies between, by its rows (not measured).
+# A longer part holds more rows through every pass: REMAKE_FRAMES_MB a frame over 124 (the activations grow with the
+# frames, the weights do not; 226 frames at 480 on bf16 held about 9 GB more than 124).
+REMAKE_ESTIMATE = {(480, "int8"): 57_000, (480, "bf16"): 85_000, (736, "int8"): 63_000, (736, "bf16"): 92_000,
+                   (768, "int8"): 65_000, (768, "bf16"): 95_000}
+REMAKE_FRAMES_MB = {480: 90, 736: 190, 768: 210}
+REMAKE_NAMES = {480: "480p", 736: "736p", 768: "Sharp (1376x768)"}
+
+
+@_relaxable
+def remake_check(size: int, frames: int, weights: str = "int8", available_mb: int | None = None,
+                 total_mb: int | None = None) -> dict:
+    """Whether a Remake at ``size`` (the short edge) over ``frames`` frames fits this machine at its measured peak. A
+    refusal says what fits instead: int8 where bf16 does not, then a smaller size, then fewer frames."""
+
+    if total_mb is None:
+        total_mb = meminfo().get("MemTotal", 0)
+    if not total_mb:
+        return {"fits": True, "reason": "", "route": None}
+    measured_here = available_mb is None
+    available_mb, floor, _ = _pool(available_mb, total_mb, False)
+
+    def need_of(s: int, w: str, n: int) -> int:
+        return REMAKE_ESTIMATE[(s, w)] + max(0, n - 124) * REMAKE_FRAMES_MB[s]
+
+    def fits(s: int, w: str, n: int) -> bool:
+        return available_mb - need_of(s, w, n) - ERROR_MB >= floor
+
+    need = need_of(size, weights, frames)
+    left = available_mb - need - ERROR_MB
+    out = {"fits": left >= floor, "reason": "", "need_mb": need, "error_mb": ERROR_MB, "left_mb": left, "floor_mb": floor,
+           "available_mb": available_mb, "route": f"remake-{size}-{weights}", "rows": None, "nearest": None}
+    if out["fits"]:
+        return out
+    said = (f"Remake at {REMAKE_NAMES.get(size, size)} on {weights} over {frames} frames needs about {need / 1000:.0f} GB at "
+            f"its peak (give or take {ERROR_MB / 1000:g}); this machine has {available_mb / 1000:.0f} GB for it and keeps "
+            f"{floor / 1000:.0f} GB free as its floor, so it is refused")
+    if weights == "bf16" and fits(size, "int8", frames):
+        out["nearest"] = {"weights": "int8"}
+        said += ". int8 fits (a job with a hub LoRA needs bf16: leave the LoRA out)"
+    else:
+        smaller = [s for s in sorted(REMAKE_NAMES) if s < size and fits(s, weights, frames)]
+        shorter = [n for n in range(frames - 17, 89, -17) if fits(size, weights, n)]
+        if smaller:
+            out["nearest"] = {"size": smaller[-1]}
+            said += f". {REMAKE_NAMES[smaller[-1]]} fits: choose it in the panel"
+        elif shorter:
+            out["nearest"] = {"frames": shorter[0]}
+            said += f". {shorter[0]} frames fit: make the part shorter"
+    out["reason"] = said + "."
+    if measured_here:
+        out["reason"] += held_note()
+    return out
+
+# ---------- Fix far faces (app/faces.py, spark/spark_faces.py) ----------
+# One person's face cropped large (a square canvas of up to 768), encoded, drawn again by MiniMax H3 in a few passes
+# and pasted back: ComfyUI holds the bf16 transformer with its few-pass adapter, the text encoder and the video and
+# audio decoders, and the clip's frames twice (as loaded, and with the face pasted in). The canvas is small beside a
+# clip's own frame, so the weights are most of the need; a longer clip holds more frames (FACES_FRAMES_MB a frame
+# over 124). FACES_ESTIMATE is the peak of a clip of 124 frames at 864x480 from a stopped ComfyUI, measured on a DGX
+# Spark on 2026-12-13 as the least memory available during the job against the idle machine's: Ref2VA bf16 with its
+# adapter 73 GB, FastH3 int8 76 GB (ComfyUI stages the int8 file at the size of the bf16 one, so it saves nothing here).
+FACES_ESTIMATE = {"bf16": 74_000, "int8": 76_000}
+FACES_FRAMES_MB = 60
+
+
+@_relaxable
+def faces_check(frames: int, weights: str = "bf16", available_mb: int | None = None, total_mb: int | None = None) -> dict:
+    """Whether Fix far faces over ``frames`` frames fits this machine at its measured peak."""
+
+    if total_mb is None:
+        total_mb = meminfo().get("MemTotal", 0)
+    if not total_mb:
+        return {"fits": True, "reason": "", "route": None}
+    measured_here = available_mb is None
+    available_mb, floor, _ = _pool(available_mb, total_mb, False)
+    need = FACES_ESTIMATE.get(weights, FACES_ESTIMATE["bf16"]) + max(0, frames - 124) * FACES_FRAMES_MB
+    left = available_mb - need - ERROR_MB
+    out = {"fits": left >= floor, "reason": "", "need_mb": need, "error_mb": ERROR_MB, "left_mb": left, "floor_mb": floor,
+           "available_mb": available_mb, "route": f"faces-{weights}", "rows": None, "nearest": None}
+    if out["fits"]:
+        return out
+    out["reason"] = (f"Fix far faces over {frames} frames needs about {need / 1000:.0f} GB at its peak (give or take "
+                     f"{ERROR_MB / 1000:g}); this machine has {available_mb / 1000:.0f} GB for it and keeps "
+                     f"{floor / 1000:.0f} GB free as its floor, so it is refused.")
+    if measured_here:
         out["reason"] += held_note()
     return out
 

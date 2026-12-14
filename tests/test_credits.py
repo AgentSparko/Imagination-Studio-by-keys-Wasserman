@@ -2,7 +2,7 @@
 
 The page's *Every credit* panel draws CREDITS.md and THIRD_PARTY_NOTICES.md from /api/credits, so the two cannot
 drift; its short Credits list names the makers of everything the studio runs (CORE below). A LoRA preset's author is
-named in CREDITS.md and on its card in Looks."""
+named in CREDITS.md and under its card in Apps & Looks."""
 import json
 import os
 import sys
@@ -26,7 +26,7 @@ CORE = ["Keys (drowzeys)", "Sam Wasserman", "Wasserman Productions", "Qwen", "Bl
         "bbaudio-2025", "Alissonerdx", "Akatz Labs", "SAM 3.1", "MediaPipe", "Depth Anything", "OpenCV", "ONNX Runtime",
         "llama.cpp", "Whisper", "faster-whisper", "yt-dlp", "FFmpeg", "PyTorch", "diffusers", "FastAPI", "Geist",
         "Instrument Serif", "blender-mcp", "LobeHub", "itxabdullaa", "Mobius Labs", "Xenova", "Descript", "SGLang-Omni",
-        "xgrammar", "Zig", "BusyBox", "YuE2", "Multimodal Art Projection", "Openjutsu", "tiktoken", "qwen.tiktoken", "Simple Icons", "DeepBeepMeep", "VisualInference", "Synchformer", "BigVGAN", "T5"]
+        "xgrammar", "Zig", "BusyBox", "YuE2", "Multimodal Art Projection", "Openjutsu", "Carasibana", "PixelAI Labs", "tiktoken", "qwen.tiktoken", "Simple Icons", "DeepBeepMeep", "VisualInference", "Synchformer", "BigVGAN", "T5"]
 
 
 def test_core_makers_are_credited_in_the_repo_and_on_the_page():

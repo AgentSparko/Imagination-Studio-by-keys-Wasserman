@@ -11,7 +11,7 @@ figures below were taken on a DGX Spark capped to 96 GB.
 | CPU and OS | x86_64, Ubuntu 22.04 or 24.04 | |
 | System RAM | 64 GB; 128 GB recommended | ComfyUI stages model weights in RAM when it offloads (up to about 35 GB seen). |
 | Driver and CUDA | NVIDIA driver 580 or newer, CUDA toolkit 13 (`nvcc` 12.9 or newer) | The Studio's engines are compiled on your machine for sm_120. |
-| Disk | 125 GB core, about 400 GB for everything | The same models as the DGX Spark build. |
+| Disk | 125 GB core, about 480 GB for everything | The same models as the DGX Spark build. |
 | Tools | `git`, `ffmpeg`, `curl`; Docker is optional | Docker's prebuilt engines are for the DGX Spark (aarch64) and are not used on x86_64. |
 
 ## Install

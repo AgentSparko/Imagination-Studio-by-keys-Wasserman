@@ -61,10 +61,10 @@
    "camera"
   ],
   "needs": "text",
-  "what": "Camera moves the base model tends to miss: push-in, pull-back, orbit, tracking, aerial, crane, pan, macro.",
+  "what": "Makes a camera move you name larger and faster: push-in, pull-back, orbit, tracking, crane, tilt. The model makes the move without it; this strengthens it.",
   "status": "ready",
   "why": "",
-  "notes": "Write the prompt as: subject, place, the camera move, light and style. Name the move in plain words, for example 'slow push-in with subtle lateral tracking' or 'slow pull-back combined with a gentle orbit'. 0.8 is gentle, 1.0 is definite, above 1.2 the picture can turn unstable. The author's page has a library of 55 prompts. The Camera move choices are the author's own phrases, with the author's note on how steady each is; the phrase is added to the prompt after the trigger.",
+  "notes": "Write the prompt as: subject, place, the camera move, light and style. Name the move in plain words, for example 'slow push-in with subtle lateral tracking' or 'slow pull-back combined with a gentle orbit'. 0.8 is gentle, 1.0 is definite, above 1.2 the picture can turn unstable. The author's page has a library of 55 prompts. The Camera move choices are the author's own phrases, with the author's note on how steady each is; the phrase is added to the prompt after the trigger. The model already makes a move the prompt names: this LoRA makes that move larger rather than adding one.",
   "comma": true,
   "tested": "Mac, DGX Spark",
   "choice": "Camera move"
@@ -104,36 +104,6 @@
   "choice": "View"
  },
  {
-  "id": "equi360",
-  "name": "Equirectangular 360°",
-  "author": "shamanic",
-  "url": "https://huggingface.co/shamanic/minimax-h3-equi360-lora/resolve/main/h3-equi360-reviewed-v2-step2500.safetensors",
-  "page": "huggingface.co/shamanic/minimax-h3-equi360-lora",
-  "sha256": "a1e3ebd2b79be92d5e970c6f516519f8bd7f8e4271a71e7a7d7c8e938e157cf7",
-  "size": 131229760,
-  "trigger": "equirect360",
-  "styles": {
-   "360° layout": "Equirectangular 360-degree panoramic video: the frame is a full spherical projection, a complete environment wrapping around the viewer on all sides, with the horizon at the vertical middle of the frame."
-  },
-  "strength": 1.0,
-  "range": [
-   0.5,
-   1.2
-  ],
-  "base": "MiniMax H3",
-  "licence": "The weights are a Model Derivative of MiniMax H3 under the MiniMax H3 Community License Agreement, with its territory limits, commercial terms and Acceptable Use Policy. Read the licence on the LoRA's page before downloading.",
-  "licence_tag": "H3 Community",
-  "category": [
-   "camera"
-  ],
-  "needs": "text",
-  "what": "A full-sphere 360° panorama video with sound, for VR players.",
-  "status": "ready",
-  "why": "",
-  "notes": "Made for a 21:9 frame: pick Custom size, 1120x480. The whole frame is the sphere: resize the clip to 2:1 and add 360 metadata for a VR player. Describe the place, the motion and the sound; a still camera works best. Seams at the wrap and stretching at the poles can still happen.",
-  "tested": "Mac, DGX Spark"
- },
- {
   "id": "orbit-360",
   "name": "360° Orbit",
   "author": "pablodawson",
@@ -158,7 +128,7 @@
   "what": "One photo becomes a frozen-moment 360° orbit that ends on the frame it started from.",
   "status": "ready",
   "why": "",
-  "notes": "Give the same picture as the first and the last frame (step 2, 'Same as the first frame') and use the author's prompt as it is. Author's settings: 768x768, 73 frames, 28 passes, strength 1.0, no sound. It also orbited here at the Studio's usual passes.",
+  "notes": "Give the same picture as the first and the last frame (step 2, 'Same as the first frame') and use the author's prompt as it is. Author's settings: 768x768, 73 frames, 28 passes, strength 1.0, no sound. It also orbited here at the Studio's usual passes. On the far side of the turn a small thing in a hand can change hands, and the picture is a little softer than without the LoRA.",
   "prompt": "One frozen instant. Only the camera moves. In a continuous 360 orbit. Preserve every person and object in exactly the same world position, orientation, shape and pose throughout the shot. Airborne objects remain suspended at the captured height and angle: no wobbling, shaking, spinning, drifting, falling or continued action. Keep faces, hands, clothing, liquids and the background motionless while retaining their natural appearance. Camera parallax is the only source of apparent movement. No cuts, zoom, morphing or added objects.",
   "same_first_last": true
  },
@@ -298,6 +268,35 @@
   "tested": "Mac, DGX Spark"
  },
  {
+  "id": "h3-image-character-swap",
+  "name": "Character Swap (picture)",
+  "author": "Akatz Labs (akatz-ai)",
+  "url": "https://huggingface.co/akatz-ai/MiniMax-H3-Image-Character-Swap-LoRA/resolve/main/h3_image_character_swap_v1.safetensors",
+  "page": "huggingface.co/akatz-ai/MiniMax-H3-Image-Character-Swap-LoRA",
+  "sha256": "68378574bede5ca9d7d69df8bb8f8d9f7860d07ea45b26d9c67a7babf50d330f",
+  "size": 155110448,
+  "trigger": "",
+  "styles": {},
+  "strength": 1.0,
+  "range": [
+   0.6,
+   1.2
+  ],
+  "base": "MiniMax-H3-Image",
+  "licence": "The weights are under the MiniMax-H3-Image Community License Agreement, with its territory limits and separate authorization requirements. Read the licence and NOTICE on the LoRA's page before downloading.",
+  "licence_tag": "H3 Image Community",
+  "category": [
+   "character"
+  ],
+  "needs": "image",
+  "what": "Puts the character from a second picture into a picture in place of a person, costume and all, keeping the scene.",
+  "status": "ready",
+  "notes": "Works in Create, Edit a picture, on MiniMax-H3-Image: the picture to change is Picture 1, the character (a sheet or a portrait) the picture beside it, Picture 2. Say who is replaced by where they are or what they wear: Replace the woman in the dark jacket in <Picture 1> with the character from <Picture 2>; keep her position, pose and expression; preserve the background and everyone else. Strength 1.0 at the model's 6 steps. Made for people and humanoid creatures; check hands near props and small figures. Measured here: it carries a stylised costume over that plain H3 Image leaves behind; on a realistic person the two are close.",
+  "target": "image",
+  "image_model": "h3-image",
+  "tested": "DGX Spark"
+ },
+ {
   "id": "person-remover",
   "name": "Person Remover",
   "author": "Akatz Labs (akatz-ai)",
@@ -323,7 +322,7 @@
   "what": "Removes a chosen person from a video and rebuilds the background.",
   "status": "action",
   "why": "Press Remove a person under a clip in the Library: the person is found from a few words (SAM 3.1), painted green, and removed in windows of 22 frames through Akatz Labs' H3 Relay.",
-  "notes": "Strength 1.0, 12 passes, windows of 22 frames, as its author set them.",
+  "notes": "Strength 1.0, 12 passes, windows of 22 frames, as its author set them. Name what the person holds (a lantern, a bag) under What they hold and it goes with them; left unnamed it stays in the air. A thin thing that moves fast, like a staff in a fight, is only partly found and can show on some frames. The removal starts from the clip's first frame with the person taken out by the picture editor, and a pale green cast left where the person stood is taken out afterwards.",
   "action": "remove",
   "platforms": [
    "mac",
@@ -433,7 +432,7 @@
   "size": 155110272,
   "trigger": "BUNNY",
   "styles": {},
-  "strength": 0.6,
+  "strength": 0.9,
   "range": [
    0.45,
    1.0
@@ -448,7 +447,7 @@
   "what": "Sword, staff and other weapon fights that hold together better.",
   "status": "ready",
   "why": "",
-  "notes": "Use it alone: stacked with Combat Base V2 or Motion Continuity Repair it can turn unstable. The author says its training includes finishing moves and dismemberment, so it can produce graphic violence if the prompt asks for a kill.",
+  "notes": "At 0.9 each fighter keeps one weapon and the moves the prompt names appear (measured: a low sweep the model alone left out); at 0.6 the clip is close to the model alone. Name each move in order: who strikes, who blocks, what follows. Use it alone: stacked with Combat Base V2 or Motion Continuity Repair it can turn unstable. The author says its training includes finishing moves and dismemberment, so it can produce graphic violence if the prompt asks for a kill.",
   "tested": "Mac, DGX Spark"
  },
  {
@@ -511,6 +510,36 @@
    "photographic",
    "2D anime"
   ]
+ },
+ {
+  "id": "style-transfer",
+  "name": "Style Transfer",
+  "author": "Ashmotv",
+  "url": "https://huggingface.co/Ashmotv/H3-Style-Transfer-LoRA/resolve/main/Style_transfer_DS_step1080.safetensors",
+  "page": "huggingface.co/Ashmotv/H3-Style-Transfer-LoRA",
+  "sha256": "2756c68141ebf396cd21613825df0aa8497e8ee292047caa5f71337f9871f66e",
+  "size": 155106568,
+  "trigger": "Styl3_transf3r",
+  "styles": {},
+  "strength": 1.0,
+  "range": [
+   0.6,
+   1.3
+  ],
+  "base": "MiniMax H3",
+  "licence": "The weights are a Model Derivative of MiniMax H3 under the MiniMax H3 Community License Agreement, with its territory limits and Acceptable Use Policy. Read the licence on the LoRA's page before downloading.",
+  "licence_tag": "H3 Community",
+  "category": [
+   "style"
+  ],
+  "needs": "reference",
+  "what": "A new clip in the look of one picture: a print, a painting, a frame from a film. The look is taken, not what the picture shows.",
+  "status": "ready",
+  "why": "",
+  "notes": "Works on a clip from references with the style picture as Picture 1 and no other reference. Describe the new content only, in Scene, Action and Camera; under Picture 1 name the style in a few words (linocut print, bold black linework), which the author says grounds it. Runs 28 passes on the full model, the author's setting (fewer weakened the style): about 2.7 minutes for 3 seconds at 672x384 on a DGX Spark. The author's DiffSynth file (DS-1080) at 1.0. It can still copy shapes or patterns from the picture.",
+  "flow": "style-transfer",
+  "comma": true,
+  "tested": "DGX Spark"
  },
  {
   "id": "lineart-anime",
@@ -584,9 +613,9 @@
   "trigger": "vh5tape",
   "comma": true,
   "styles": {
-   "Medium wear": "worn VHS tape recording with visible tape damage.",
-   "Light wear": "lightly worn VHS tape with slight analog noise.",
-   "Heavy damage": "badly damaged VHS tape with heavy tracking errors and distortion."
+   "Medium wear": "worn VHS home-video footage with visible tracking lines and dropouts.",
+   "Light wear": "lightly worn VHS home-video footage with slight analog noise.",
+   "Heavy damage": "badly damaged VHS home-video footage with heavy tracking errors and distortion."
   },
   "strength": 1.0,
   "range": [
@@ -600,10 +629,10 @@
    "fun"
   ],
   "needs": "text",
-  "what": "A 1980s home-video look with a damage dial: light wear, visible tape damage, or heavy tracking errors.",
+  "what": "A 1980s home-video look with a damage dial: light wear, tracking lines and dropouts, or heavy tracking errors.",
   "status": "ready",
   "why": "",
-  "notes": "Trigger first, damage level second, then the scene: the hub writes the first two for you. Period details help: wood panelling, studio lighting, 4:3, 1980s clothes. 0.7 to 0.9 softens the wear.",
+  "notes": "Trigger first, damage level second, then the scene: the hub writes the first two for you. Period details help: wood panelling, studio lighting, 4:3, 1980s clothes. 0.7 to 0.9 softens the wear. The damage levels say 'home-video footage', not 'tape': with the word 'tape' at the start of the prompt a clip opened on a second of a VHS cassette in close-up. If you write the look yourself, keep that word out.",
   "tested": "Mac, DGX Spark"
  },
  {
@@ -629,10 +658,10 @@
    "fun"
   ],
   "needs": "text",
-  "what": "Kung fu and wushu moves with weight behind them: punches, kicks, spins, staff work.",
+  "what": "A wushu flavour for unarmed kung fu: lower stances and a little more movement. A small gain: the model fights well without it, and this mutes colour.",
   "status": "ready",
   "why": "",
-  "notes": "Write: who, the moves and how the force travels ('powerful hip rotation and weight transfer'), the place, the shot ('full-body shot, stable camera'). The author pairs it at 0.5 with Spatial Physics at 0.3. The page's current file sits in its 'old' folder (v5, 3000 steps).",
+  "notes": "Write: who, the moves and how the force travels ('powerful hip rotation and weight transfer'), the place, the shot ('full-body shot, stable camera'). The author pairs it at 0.5 with Spatial Physics at 0.3. The page's current file sits in its 'old' folder (v5, 3000 steps). It mutes colour, more as the strength rises, and above 0.5 a staff starts to bend: it is at its best on unarmed moves. Measured on an unarmed spar at 0.5: the same punches, kick and sweep as the model alone, in a wider framing, with a third less colour.",
   "tested": "Mac, DGX Spark"
  },
  {

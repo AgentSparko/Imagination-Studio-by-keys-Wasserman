@@ -54,17 +54,22 @@ FastH3 video with sound (125 GB), motion graphics, Finish and phone notification
 
 | Flag | What it installs |
 |---|---|
-| `--all` | Every feature below, about 400 GB (on a Mac, every feature its memory runs, without `--train`) |
+| `--all` | Every feature below, about 480 GB on a DGX Spark (on a Mac, every feature its memory runs, without `--train`) |
 | `--image-only` | Qwen-Image-2.1 only (26 GB) |
 | `--ref2va` | Reference pictures to video (39 GB more) |
 | `--swap` | The Library's Character Swap: MiniMax H3 Ref2VA in int8, two LoRAs and SAM 3.1 (23 GB more; 2.1 GB where the int8 Ref2VA is already there). DGX Spark and CUDA only |
+| `--remake` | The Library's Remake (Viggle Remake): its node pack, the merged int8 swap and edit models and their bf16 LoRAs, and MiniMax H3's fp16 video decoder (about 55 GB more with the video decoder; 50 GB where `--train` already has it). bf16 also needs `--h3-base`. DGX Spark and CUDA only |
+| `--faces` | The Library's Fix far faces: the ComfyUI-H3-FaceRefine node pack and OpenCV's YuNet face detector (41 MB more; it draws with the video model already installed). DGX Spark and CUDA only |
+| `--layers` | Layer Lab: SAM 3.1 and Depth Anything 3 Mono-Large (3 GB more). DGX Spark and CUDA only |
 | `--h3-base` | MiniMax H3's own transformer, for keyframe LoRAs and the Library actions (40 GB more) |
 | `--image-edit` | Qwen-Image-2.1's 40-step model (14 GB more) |
 | `--flux3` | FLUX3-K pictures (41 GB more, gated) |
 | `--moss` | MOSS-Image (30 GB more) |
 | `--h3-image` | MiniMax-H3-Image pictures and edits, on a DGX Spark (23 GB more; its text encoder is FastH3's) or a Mac (50 GB, on the Mac's ComfyUI). Moves that install's ComfyUI to v0.45.1. Not part of `--all` |
+| `--second-encoder` | A second MiniMax H3 text encoder (15.7 GB more) that the Studio can choose for a FastH3 clip. A third party's file, sakamakismile's NVFP4 build of a Qwen3-VL-32B text encoder for MiniMax H3 (Apache-2.0 on its model card), from a pinned revision with its SHA-256 checked. NVFP4 needs an NVIDIA Blackwell GPU: a DGX Spark or an RTX Pro 6000, not a Mac. Not part of `--all`, and unticked in the checklist |
 | `--music` | MiniMax Music 3 (22 GB more) |
 | `--yue2` | YuE2 songs, the Music tab's default engine on Linux with an NVIDIA GPU (about 14 GB more; not on a Mac) |
+| `--yue2-ftw` | YuE2-RS-FTW-4.6B by goldhub beside YuE2, which it adds: a second, larger song model to choose in Music, an early preview (9.3 GB more; weights CC BY-NC-SA 4.0, non-commercial) |
 | `--bolt` | Nemotron 3.5 Bolt, the studio's brain (about 25 GB more) |
 | `--sound` | Sound effects and foley: Mac uses Open (11 GB, gated); Spark installs Small SFX and MMAudio (about 12 GB). Small SFX still needs a real Spark memory measurement before rendering |
 | `--sound-legacy` | CUDA build only: additionally install optional Stable Audio Open (about 6 GB, gated); Small SFX and Foley remain installed |
@@ -100,7 +105,7 @@ git clone https://github.com/Keys-Wasserman/Imagination-Studio-by-keys-Wasserman
 sudo apt install -y git ffmpeg
 bash oneshot-setup.sh            # the same command as on a Mac: on Linux it runs oneshot-setup-spark.sh
                                  # the core install (125 GB free disk): models, engines, motion graphics, Finish,
-                                 # a test image and a 5 second test clip; --all for everything (about 400 GB)
+                                 # a test image and a 5 second test clip; --all for everything (about 480 GB)
 bash scripts/app.sh              # http://127.0.0.1:7870
 ```
 

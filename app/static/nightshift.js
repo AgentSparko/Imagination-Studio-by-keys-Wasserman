@@ -55,7 +55,6 @@ function nightPanel() { if (NS.list === null) nsLoad(); else if (nsLive()) nsWat
   const list = NS.list || [], shown = list.filter(p => p.state !== "cancelled").slice(0, 4), films = NS.films || [];
   if (!NS.film && films.length) NS.film = films[0].id;
   return el("section", { class: "panel ns-panel", "data-panel": "nightshift" },
-    el("div", { class: "sectionhead" }, el("h2", {}, "Night shift"), el("span", { class: "note m-flat" }, "Render a batch overnight; wake up to a reel, the dailies and notes on your phone.")),
     films.length ? el("div", { class: "stack" },
       el("div", { class: "row", style: "align-items:flex-end;gap:10px;flex-wrap:wrap" },
         field("Film", el("select", { "aria-label": "Film", onchange: e => { NS.film = e.target.value; } }, films.map(f => el("option", { value: f.id, selected: f.id === NS.film }, f.name + " · " + nsCount(f.shotCount || 0, "shot"))))),

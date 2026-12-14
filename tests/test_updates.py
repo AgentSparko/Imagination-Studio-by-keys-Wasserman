@@ -122,6 +122,36 @@ def test_dependencies_require_setup_instead_of_changing_runtime(history):
     assert not (clone / "requirements.lock").exists()
 
 
+@pytest.mark.parametrize("name", ["oneshot-setup-rtx-spark-n1x.ps1", "scripts/setup-windows-cuda.ps1"])
+def test_a_windows_only_setup_step_is_an_ordinary_update_off_windows(history, monkeypatch, name):
+    upstream, clone = history
+    monkeypatch.setattr(updates.sys, "platform", "linux")
+    (upstream / name).parent.mkdir(parents=True, exist_ok=True)
+    (upstream / name).write_text("Write-Host 'a Windows step'\n")
+    target = publish(upstream)
+    found = updates.inspect(clone, fetch=True)
+    assert found["available"] and found["target"] == target  # a Spark or a Mac never runs a PowerShell setup script
+
+
+def test_a_setup_script_this_machine_runs_still_needs_the_installer(history, monkeypatch):
+    upstream, clone = history
+    monkeypatch.setattr(updates.sys, "platform", "linux")
+    (upstream / "scripts").mkdir()
+    (upstream / "scripts/setup-windows-cuda.ps1").write_text("Write-Host 'Windows'\n")
+    (upstream / "oneshot-setup-cuda.sh").write_text("echo a Spark step\n")
+    publish(upstream)
+    with pytest.raises(updates.UpdateError, match="dependencies"):
+        updates.inspect(clone, fetch=True)
+
+
+def test_on_windows_every_setup_file_counts():
+    assert updates.installs_here("scripts/setup-windows-cuda.ps1", windows=True)
+    assert updates.installs_here("oneshot-setup-rtx-spark-n1x.ps1", windows=True)
+    assert not updates.installs_here("scripts/setup-windows-cuda.ps1", windows=False)
+    assert updates.installs_here("requirements.lock", windows=False) and updates.installs_here("scripts/setup-swap.sh", windows=False)
+    assert not updates.installs_here("app/server.py", windows=False) and not updates.installs_here("docs/setup-notes.ps1", windows=False)
+
+
 def test_a_new_upstream_commit_requires_a_fresh_check(history):
     upstream, clone = history
     publish(upstream)

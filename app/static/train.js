@@ -1,7 +1,7 @@
 "use strict";
-// Looks → Train a LoRA (app/train.py): clips and stills from the Library become a look or a character LoRA, trained on
-// this DGX Spark as a job of the queue (spark/train_lora.py). trainPanel() is the panel the Looks page shows; a trained
-// LoRA lands in Looks under My LoRAs, and trainTryButton(r) queues a clip with it.
+// Apps & Looks → Train a LoRA (app/train.py): clips and stills from the Library become a look or a character LoRA,
+// trained on this DGX Spark as a job of the queue (spark/train_lora.py). viewTrain() is the app's own page, around
+// trainPanel(); a trained LoRA lands in Apps & Looks under My looks, and trainTryButton(r) queues a clip with it.
 const TR = { asked: false, info: null, lib: null, pick: new Set(), picking: false, busy: false, done: new Set(),
   form: { name: "", trigger: "", kind: "look", captions: "auto", steps: 1000, size: "standard" } };
 const TRAIN_SETUP = "bash oneshot-setup-spark.sh --train";
@@ -38,6 +38,7 @@ function trainPicker() { if (!TR.lib) { TR.lib = []; api("/api/library").then(l 
   const fromLibrary = typeof LIBPICK !== "undefined" ? [...LIBPICK].filter(p => TR.lib.some(m => m.path === p)) : [];
   return el("div", { class: "panel ag-pick" }, el("div", { class: "kv" }, el("b", { class: "ag-h" }, "Pick clips and stills from the Library (" + TR.pick.size + ")"),
       el("div", { class: "chips" }, fromLibrary.length ? el("button", { class: "small", title: "The ones ticked on the Library page", onclick: () => { for (const p of fromLibrary) TR.pick.add(p); render(); } }, "Add the " + fromLibrary.length + " selected in the Library") : null,
+        pickButton("Choose from everything", { need: ["video", "image"], many: true, chosen: [...TR.pick], title: "Pick clips and stills", then: p => { TR.pick.add(p); render(); } }, { class: "small" }),
         TR.pick.size ? el("button", { class: "small ghost", onclick: () => { TR.pick.clear(); render(); } }, "Clear") : null,
         el("button", { class: "small", onclick: () => { TR.picking = false; render(); } }, "Done"))),
     TR.lib.length ? el("div", { class: "grid ag-grid" }, TR.lib.slice(0, 120).map(m => el("div", { class: "tile ag-tile" + (TR.pick.has(m.path) ? " on" : ""), "data-path": m.path, onclick: () => { if (TR.pick.has(m.path)) TR.pick.delete(m.path); else TR.pick.add(m.path); render(); } },
@@ -47,7 +48,7 @@ function trainPicker() { if (!TR.lib) { TR.lib = []; api("/api/library").then(l 
 function trainRuns() { const runs = ((TR.info || {}).runs || []).filter(r => r.done || r.can_resume), active = trainActive().map(j => (j.params || {}).lora);
   if (!runs.length) return null;
   return el("div", { class: "stack" }, runs.map(r => { const hub = (typeof LORAS !== "undefined" ? LORAS : []).find(x => x.id === r.lora);
-    return el("div", { class: "kv", "data-run": r.lora }, el("b", {}, r.name), el("span", {}, r.done ? "ready in Looks · trigger " + r.trigger : "stopped at step " + r.saved + " of " + r.steps),
+    return el("div", { class: "kv", "data-run": r.lora }, el("b", {}, r.name), el("span", {}, r.done ? "ready in My looks · trigger " + r.trigger : "stopped at step " + r.saved + " of " + r.steps),
       r.done ? (hub && hub.installed ? trainTryButton(hub) : null)
         : active.includes(r.lora) ? el("span", { class: "tag2 t" }, "in the queue")
         : el("button", { class: "small", title: "Goes on from the last checkpoint", onclick: () => trainResume(r) }, "Resume")); })); }
@@ -58,7 +59,7 @@ function trainPanel() { const info = TR.info, f = TR.form;
   for (const j of trainJobs()) if (j.status === "done" && !TR.done.has(j.id)) { TR.done.add(j.id); if (typeof loadLoras === "function") loadLoras().then(() => render()); trainLoad(); }
   const card = typeof cardFace === "function" && cardFace();
   const head = el("div", { class: "kv" }, el("b", {}, "Train a LoRA"), info && info.ready ? el("span", { class: "tag2 ok" }, card ? "Ready on this GPU." : "Ready on this Spark") : null);
-  const line = el("p", { class: "note" }, "Your own clips or stills become a look or a character the video model can use: at least " + trainLeast() + ", each clip 5 seconds or longer. It trains on this " + (card ? "GPU" : "DGX Spark") + " and lands here in Looks.");
+  const line = el("p", { class: "note" }, "Your own clips or stills become a look or a character the video model can use: at least " + trainLeast() + ", each clip 5 seconds or longer. It trains on this " + (card ? "GPU" : "DGX Spark") + " and lands in Apps & Looks, under My looks.");
   if (!info) return el("div", { class: "panel train" }, head, line, el("div", { class: "note" }, "Loading…"));
   if (!info.spark) return el("div", { class: "panel train" }, head, line, el("div", { class: "note" }, "Training a LoRA runs on a DGX Spark. On the Spark: " + (info.setup || TRAIN_SETUP)));
   if (!info.ready) return el("div", { class: "panel train" }, head, line,
@@ -82,3 +83,8 @@ function trainPanel() { const info = TR.info, f = TR.form;
       el("span", { class: "note m-flat" }, TR.pick.size < trainLeast() ? "at least " + trainLeast() + " needed" : "ready to train")),
     TR.picking ? trainPicker() : null,
     el("div", { class: "lookacts" }, el("button", { type: "button", class: "primary", disabled: TR.busy || running.length > 0 || TR.pick.size < trainLeast(), title: running.length ? "One run at a time" : "", onclick: trainStart }, TR.busy ? "Starting…" : "Start training"))); }
+// Apps & Looks → Train a LoRA: the app's own page
+function viewTrain() { return el("div", { class: "looks", "data-room-view": "train" },
+  pageHead("Apps & Looks", "Train a LoRA", "A look or a character of your own, from clips and stills in your Library.",
+    el("button", { type: "button", class: "small", onclick: () => { if (typeof AP !== "undefined") { AP.cat = "mine"; AP.looks = AP.mine = false; AP.q = ""; } go("Apps"); } }, "My looks")),
+  trainPanel()); }

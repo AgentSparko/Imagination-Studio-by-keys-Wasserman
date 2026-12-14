@@ -50,6 +50,34 @@ MAC_OPTION = {"upscale": "--upscale", "remove": "--remove", "mask": "--remove"}
 MAC_H3 = ("Ref2VA/transformer", "FL2VA/text_encoder", "FL2VA/video_vae")
 
 
+def held(also) -> list[str]:
+    """What the person holds, as the remover's option: one or two plain names (a list, or words with commas or "and"
+    between them); nothing for none."""
+
+    import re
+
+    words = also if isinstance(also, list) else re.split(r",|\band\b|;", str(also or ""))
+    names = []
+    for word in words:
+        name = re.sub(r"^(a|an|the|his|her|their)\s+", "", " ".join(str(word).split()).strip(" ."), flags=re.I)
+        if name and name.lower() not in ("nothing", "none", "no") and name.lower() not in [n.lower() for n in names]:
+            names.append(name[:40])
+    return ["--also", ", ".join(names[:2])] if names else []
+
+
+def clean_words(person: str, also=None) -> str:
+    """What the picture editor is asked, to take the person (and what they hold) out of the clip's first frame."""
+
+    import re
+
+    who = re.sub(r"^(the|a|an)\s+", "", " ".join(str(person or "").split()).strip(" ."), flags=re.I)
+    things = (held(also) or ["", ""])[1]
+    both = f"the {who}" + (" and the " + " and the ".join(things.split(", ")) + " they hold" if things else "")
+    return (f"Remove {both} from the picture. Where {'they were' if things else 'the person was'}, show what is behind: the same "
+            "surfaces, in the same light. Keep everything else exactly as it is: the framing, the colours and every other "
+            "person and thing in the picture.")
+
+
 def attach(home: Path, pack: Path, spark: bool, inside, relative, windows: bool | Callable[[], bool] = False):
     def bounded_windows() -> bool:
         return bool(windows() if callable(windows) else windows)
@@ -242,8 +270,9 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, windows: bool 
         if len(person) > 200:
             raise HTTPException(400, "describe the person in a few words")
         folder = home / "masks" / job_id
+        also = held(params.get("also"))
         if kind == "mask":
-            return script + ["--video", str(clip), "--person", person, "-o", str(folder / "person")], env, \
+            return script + ["--video", str(clip), "--person", person, *also, "-o", str(folder / "person")], env, \
                 [str(folder / "person_mask.mp4"), str(folder / "person_matte.mp4"), str(folder / "person_plate.png")]
         window, steps = number(params, "window", 22, int), number(params, "steps", 12, int)
         if window not in WINDOWS or not 4 <= steps <= 30:
@@ -251,7 +280,7 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, windows: bool 
         target = take_names.derived(home, job_id, "remove", clip)
         command = script + ["--video", str(clip), "--person", person, "--lora", str(lora), "--window", str(window),
                             "--steps", str(steps), "--seed", str(number(params, "seed", 904234, int)),
-                            "--keep", str(folder / "person"), "-o", str(target)]
+                            "--keep", str(folder / "person"), *also, "-o", str(target)]
         if params.get("clean_frame"):
             command += ["--clean-frame", str(media(params, "clean_frame", (".png", ".jpg", ".jpeg", ".webp")))]
         if params.get("silent"):

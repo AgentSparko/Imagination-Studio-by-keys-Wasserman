@@ -11,6 +11,125 @@ const AG_SUGGEST = [
   ["Stills to clips", "Look at the attached stills, write a one-line action for each, and queue an 8-second clip from each one in Studio."],
   ["A teaser", "Make a 10-second teaser for a quiet horror film: one still to set the place, a clip from it with sound, and a short sung sting under it. Ask me anything you need first."],
 ];
+// "Not sure what to make?": a kind of piece, a feel and a length, then three ideas at once from this list (no agent
+// needed to read them), or the agent asks the questions or pitches its own. An idea is a title and one line, invented
+// here: no real person, place or brand. A chosen idea becomes the message in the box, for the person to send or change.
+const AG_KINDS = [["trailer", "Trailer", "a trailer for a film that does not exist yet", ""], ["short", "Short film", "a short film", ""],
+  ["music", "Music video", "a music video", " Write and make the song first, with words that tell the idea, then cut the pictures to it."],
+  ["ad", "Commercial", "a commercial for an invented product that fits the idea", ""], ["titles", "Title sequence", "an opening title sequence", " Use title cards."],
+  ["vertical", "Vertical clip", "a vertical clip for a phone (9:16)", ""], ["mood", "Mood piece", "a mood piece with no dialogue", " Pictures, sound and music only."]];
+const AG_FEELS = ["Any", "Thriller", "Horror", "Comedy", "Drama", "Romance", "Sci-fi", "Fantasy", "Documentary"];
+const AG_LENGTHS = ["10 seconds", "30 seconds", "1 minute", "2 minutes"];
+const AG_IDEAS = {
+  Thriller: [["The Last Ferry", "A night ferry leaves with one passenger too many, and nobody will say who boarded last."],
+    ["Room 9", "A hotel clerk notices the same guest checking in every night under a different name."],
+    ["Dead Air", "A late-night radio host takes a call from someone who describes the studio she is sitting in."],
+    ["The Count", "A bank teller counts the vault twice and comes up one gold bar over."],
+    ["Blue Hour", "A photographer develops a roll of film and finds pictures of her own street, taken tomorrow."],
+    ["Signal", "A lighthouse keeper answers a distress call from a ship that sank forty years ago."]],
+  Horror: [["The Orchard", "A family moves in beside an apple orchard whose trees stand a little closer to the house each morning."],
+    ["Night Nurse", "On a quiet ward the call bell keeps ringing from a room that has been empty for a year."],
+    ["Tide Pool", "Two children find something in a tide pool that hums their names."],
+    ["Ghost Light", "The lamp left burning on an empty stage goes out, and someone begins the play alone."],
+    ["Cellar Door", "A man renovating his house finds a second cellar under the first."],
+    ["Static", "An old television shows the room it stands in, a few seconds ahead."]],
+  Comedy: [["Employee of the Month", "A robot vacuum is promoted to office manager and takes the job very seriously."],
+    ["The Bingo Job", "Three grandmothers plan the perfect robbery of their own bingo hall."],
+    ["Best Man", "A best man loses the rings in a petting zoo an hour before the wedding."],
+    ["Small Kingdom", "A cat runs for mayor of a fishing village and is ahead in the polls."],
+    ["Wrong Door", "A pizza courier keeps delivering to a spy safe house by mistake."],
+    ["Open Mic", "A ventriloquist's dummy starts getting bigger laughs without him."]],
+  Drama: [["The Long Table", "A daughter reopens her late father's diner for one last night."],
+    ["Second Wind", "A retired sprinter coaches the girl who is about to break her record."],
+    ["Paper Boats", "Two brothers who have not spoken in ten years inherit one small boat."],
+    ["Last Route", "A bus driver's final night before retirement, and the regulars who ride with her."],
+    ["The Tuner", "A piano tuner returns to the concert hall where she once froze on stage."],
+    ["Harvest", "A family brings in the last harvest on a farm that has already been sold."]],
+  Romance: [["Platform 4", "Two strangers miss the same train every evening for a week."],
+    ["The Translator", "An interpreter falls for the person whose love letters she is hired to translate."],
+    ["Loose Brick", "A florist and a baker share a wall and trade notes through a loose brick."],
+    ["Slow Dance", "An elderly couple practises for the dance contest they entered fifty years late."],
+    ["Signal Lamp", "A lighthouse keeper and a sailor write to each other in flashes of light."],
+    ["Sunday Wash", "Two people meet at the same laundromat machines every Sunday and never learn each other's names."]],
+  "Sci-fi": [["Low Orbit", "A window cleaner on a space station finds a handprint on the outside of the glass."],
+    ["The Gardener", "The last robot on a quiet planet tends a garden for people who are not coming back."],
+    ["Tuesday", "A courier discovers her city repeats the same Tuesday, and only her bicycle bell remembers."],
+    ["Deep Field", "An ice-drilling crew hears music coming from under two miles of ice."],
+    ["Borrowed Time", "A pawn shop buys and sells hours, and one customer wants a whole day back."],
+    ["First Rain", "The children of a Mars colony see rain for the first time."]],
+  Fantasy: [["The Cartographer", "A mapmaker finds that whatever she draws at night is there in the morning."],
+    ["Ember", "A small dragon takes a job as the village baker's oven."],
+    ["The Clockmaker's Daughter", "A girl repairs the town clock, and time in the square starts again after a hundred years."],
+    ["Moth Market", "A market opens only on moonless nights, where memories are traded for lanterns."],
+    ["Sleeping Hill", "A shepherd boy learns that the hill his flock grazes on is a giant, asleep."],
+    ["The Wishing Net", "An old fisherman pulls up a net full of stars."]],
+  Documentary: [["Before Dawn", "A portrait of a fish market in the hour before the city wakes."],
+    ["Hands", "Four workshops in one day: a luthier, a glassblower, a cobbler and a baker."],
+    ["The Last Reel", "The final night of a small-town cinema that still runs film."],
+    ["Tide Clock", "A day on an island that the sea cuts off twice a day."],
+    ["Rooftop Bees", "A beekeeper keeps forty hives on the roofs of a city."],
+    ["Night Kitchen", "The cooks who feed a hospital between midnight and morning."]],
+};
+// three ideas for a feel, starting at `turn` so "Three more" shows the next three; "Any" takes one feel after another
+function agIdeas(feel, turn) {
+  const pool = feel && feel !== "Any" && AG_IDEAS[feel] ? AG_IDEAS[feel].map(i => [feel, ...i])
+    : AG_IDEAS.Thriller.flatMap((_, n) => Object.keys(AG_IDEAS).map(f => [f, ...AG_IDEAS[f][n]]));
+  // "Any" steps by 5: three ideas in a row are of three different feels, and 5 shares no factor with the list's length,
+  // so "Three more" comes round the whole list before it repeats
+  const step = pool.length > 6 ? 5 : 1;
+  return [0, 1, 2].map(n => pool[((turn * 3 + n) * step) % pool.length]);
+}
+const agIdeaKind = I => AG_KINDS.find(k => k[0] === I.kind) || AG_KINDS[0];
+const agIdeaWhat = I => agIdeaKind(I)[2] + ", about " + I.length + " long" + (I.feel !== "Any" ? ", " + I.feel.toLowerCase() + " in feel" : "");
+const agIdeaHas = I => String(I.has || "").trim() ? " It should have: " + String(I.has).trim().slice(0, 300) + "." : "";
+// the message a chosen idea becomes
+function agIdeaBrief(I, idea) {
+  return "Make " + agIdeaWhat(I) + ". The idea: “" + idea[1] + "”. " + idea[2] + agIdeaKind(I)[3] + agIdeaHas(I)
+    + " First show me a short plan (the shots, the voice or the song, the length) and ask me what you need to know. Then make it with the Studio's tools and put it on the timeline.";
+}
+function agIdeaAsk(I) {
+  return "I do not know what to make yet. Help me find an idea for " + agIdeaWhat(I) + "." + agIdeaKind(I)[3] + agIdeaHas(I)
+    + " Ask me one question now and stop there: wait for my answer before you ask the next. Five questions at most, each with three or four answers to choose from, "
+    + "about what I like to watch, a place, a person and a feeling I keep coming back to. "
+    + "After my last answer pitch three ideas, each a title and one line, and let me pick. Make nothing until I have picked.";
+}
+function agIdeaPitch(I) {
+  return "Pitch me three ideas for " + agIdeaWhat(I) + "." + agIdeaKind(I)[3] + agIdeaHas(I)
+    + " Give each a title, one line on what happens and one line on how it would look and sound. Make them unlike each other. Ask which one I want, and make nothing until I have picked.";
+}
+// an idea goes into the box for the person to read, change and send; the agent's own questions or pitch are sent at
+// once when the chosen agent is ready, and wait in the box when it is not (the page already says why above)
+function agIdeaUse(text, send) {
+  AG.prompt = text; AG.tools.add("studio"); AG.idea = null;
+  if (send && agReady(agBrain(AG.backend))) return agSend(text, "start");
+  render(); toast(send ? "Written in the box: send it once an agent is ready" : "Written in the box: change it or press Send");
+}
+function agIdeaPanel() {
+  const I = AG.idea, pick = (key, value, label, on) => el("button", { type: "button", role: "radio", "aria-checked": String(on), class: "agr-pill" + (on ? " on" : ""),
+    onclick: () => { I[key] = value; if (key === "feel") I.turn = 0; render(); } }, label);
+  const ideas = agIdeas(I.feel, I.turn);
+  return el("section", { class: "panel agr-idea", "aria-label": "Get an idea" },
+    el("div", { class: "agr-idea-head" }, el("b", { class: "ag-h" }, "Get an idea"), el("span", { class: "su-grow" }),
+      el("button", { class: "small", onclick: () => { AG.idea = null; render(); } }, "Close")),
+    el("div", { class: "agr-idea-row" }, el("span", { class: "agr-idea-q" }, "What kind of piece?"),
+      el("div", { class: "agr-pills", role: "radiogroup", "aria-label": "What kind of piece" }, AG_KINDS.map(k => pick("kind", k[0], k[1], I.kind === k[0])))),
+    el("div", { class: "agr-idea-row" }, el("span", { class: "agr-idea-q" }, "Its feel?"),
+      el("div", { class: "agr-pills", role: "radiogroup", "aria-label": "Its feel" }, AG_FEELS.map(f => pick("feel", f, f, I.feel === f)))),
+    el("div", { class: "agr-idea-row" }, el("span", { class: "agr-idea-q" }, "How long?"),
+      el("div", { class: "agr-pills", role: "radiogroup", "aria-label": "How long" }, AG_LENGTHS.map(l => pick("length", l, l, I.length === l)))),
+    el("div", { class: "agr-idea-row" }, el("span", { class: "agr-idea-q" }, "Something it should have?"),
+      (() => { const box = el("input", { type: "text", maxlength: "300", "aria-label": "Something it should have", placeholder: "Optional: a place, a character, a colour, a line" });
+        box.value = I.has || ""; box.addEventListener("input", () => { I.has = box.value; }); return box; })()),
+    el("div", { class: "agr-idea-cards" }, ideas.map(idea => el("div", { class: "agr-idea-card" },
+      el("small", {}, idea[0]), el("b", {}, idea[1]), el("p", {}, idea[2]),
+      el("button", { class: "small primary", onclick: () => agIdeaUse(agIdeaBrief(I, idea), false) }, "Use this idea")))),
+    el("div", { class: "agr-idea-foot" },
+      el("button", { class: "small", onclick: () => { I.turn += 1; render(); } }, "Three more"),
+      el("span", { class: "su-grow" }),
+      el("button", { class: "small", title: "The agent asks what you like, one question at a time, then pitches three ideas", onclick: () => agIdeaUse(agIdeaAsk(I), true) }, "Ask me questions instead"),
+      el("button", { class: "small", title: "The agent writes three ideas of its own for you to pick from", onclick: () => agIdeaUse(agIdeaPitch(I), true) }, "Have the agent pitch three")),
+    el("div", { class: "note m-flat" }, "An idea is only a start: it goes into the box above, where you can change any word before you send it. The agent shows a plan and asks before it makes anything."));
+}
 // the agents the room offers, in this order; what each is comes from /api/brains (agents.detect)
 const AG_AGENTS = [["claude", "Claude Code"], ["codex", "Codex"], ["hermes", "Hermes"], ["gemini", "Gemini CLI"], ["grok", "Grok CLI"], ["local", "Local model"], ["copilot", "GitHub Copilot CLI"]];
 const AG_HARNESS = ["claude", "codex", "copilot"];
@@ -96,6 +215,21 @@ function taskCard(t) {
 
 // ---------- the room's own look (scoped to .agr-*, from the studio's tokens) ----------
 const AG_CSS = `
+.agr-idea-open { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; width:100%; text-align:left; margin-top:12px; padding:12px 14px; border-radius:var(--r2); border:1px dashed var(--line3); background:transparent; box-shadow:none; color:var(--text); font:inherit; cursor:pointer; }
+.agr-idea-open:hover { border-color:var(--blue); background:var(--raise); }
+.agr-idea-open b { font-size:15px; } .agr-idea-open span { color:var(--dim); font-size:14px; }
+.agr-idea { margin-top:12px; display:flex; flex-direction:column; gap:12px; }
+.agr-idea-head, .agr-idea-foot { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.agr-idea-row { display:grid; grid-template-columns:190px minmax(0,1fr); gap:6px 12px; align-items:center; }
+.agr-idea-q { color:var(--dim); font-size:14px; }
+.agr-pills { display:flex; flex-wrap:wrap; gap:6px; }
+.agr-pill { border-radius:999px; font-size:14px; padding:6px 13px; color:var(--dim); background:transparent; box-shadow:none; border:1px solid var(--line); }
+.agr-pill.on { color:var(--text); border-color:var(--blue); box-shadow:inset 0 0 0 1px var(--blue); }
+.agr-idea-cards { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+.agr-idea-card { display:flex; flex-direction:column; align-items:flex-start; gap:6px; padding:12px; border-radius:var(--r2); border:1px solid var(--line); background:var(--raise); }
+.agr-idea-card small { color:var(--dim); font-size:12px; letter-spacing:.08em; text-transform:uppercase; }
+.agr-idea-card b { font-size:16px; } .agr-idea-card p { margin:0 0 4px; color:var(--dim); font-size:14px; line-height:1.45; flex:1; }
+@media (max-width: 760px) { .agr-idea-row { grid-template-columns:1fr; } .agr-idea-cards { grid-template-columns:1fr; } }
 .agr-cards { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:10px; }
 .agr-card { display:flex; flex-direction:column; align-items:flex-start; gap:6px; text-align:left; padding:12px 12px 11px; border-radius:var(--r2); border:1px solid var(--line); background:var(--raise); box-shadow:var(--sh-card); color:var(--text); min-height:96px; cursor:pointer; font:inherit; }
 .agr-card:hover { border-color:var(--line3); background:var(--raise2); }
@@ -313,7 +447,7 @@ function agChooser(found) {
 }
 function agPicker() {
   if (!AG.picking) return null; if (!AG.lib) api("/api/library").then(l => { AG.lib = l; render(); }).catch(() => {});
-  return el("div", { class: "panel ag-pick" }, el("div", { class: "kv" }, el("b", { class: "ag-h" }, "Attach from the Library"), el("button", { class: "small", onclick: () => { AG.picking = false; render(); } }, "Done")),
+  return el("div", { class: "panel ag-pick" }, el("div", { class: "kv" }, el("b", { class: "ag-h" }, "Attach from the Library"), el("div", { class: "chips" }, pickButton("Choose from everything", { need: "any", many: true, chosen: AG.attach, title: "Attach files", then: p => { if (!AG.attach.includes(p)) AG.attach.push(p); render(); } }, { class: "small" }), el("button", { class: "small", onclick: () => { AG.picking = false; render(); } }, "Done"))),
     el("div", { class: "grid ag-grid" }, (AG.lib || []).slice(0, 36).map(m => el("div", { class: "tile ag-tile" + (AG.attach.includes(m.path) ? " on" : ""), onclick: () => { const i = AG.attach.indexOf(m.path); i < 0 ? AG.attach.push(m.path) : AG.attach.splice(i, 1); render(); } },
       m.kind === "audio" ? el("div", { class: "ag-audio" }, icon("sound")) : media(m.path, { controls: false, muted: true }), el("div", { class: "cap" }, m.path.split("/").pop())))));
 }
@@ -355,6 +489,8 @@ function agStart(missing) {
     agComposer("start", AG.prompt, v => { AG.prompt = v; }, "Describe the shot, the scene or the film. “Make a 10-second clip of a diner at night with rain on the window, then a sung sting under it.”", "start"),
     missing.length ? el("div", { class: "note ag-hint" }, agWhyNot(missing), " ", agSetup()) : null,
     agPicker(),
+    AG.idea ? agIdeaPanel() : el("button", { class: "agr-idea-open", "aria-haspopup": "true", onclick: () => { AG.idea = { kind: "trailer", feel: "Any", length: "30 seconds", has: "", turn: 0 }; render(); } },
+      el("b", {}, "Not sure what to make?"), el("span", {}, "Get an idea: pick a kind of piece and a feel, take one of three ideas, or have the agent ask you questions.")),
     el("div", { class: "suggest" }, AG_SUGGEST.map(([k, text]) => el("button", { onclick: () => { AG.prompt = text; if (/Blockout/.test(text)) AG.tools.add("blockout"); if (/Blender/.test(text)) AG.tools.add("blender"); if (/Studio|clip|still|sting/.test(text)) AG.tools.add("studio"); render(); } }, k))),
     el("div", { class: "agr-empty" }, "Your agent works through the Studio's own tools: stills, clips with sound, voice lines, songs and the timeline. When something matters (the length, the look, a voice, which take) it asks you here first."));
 }

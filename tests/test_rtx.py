@@ -502,6 +502,7 @@ def test_a_swap_with_bolt_resident_is_held_to_the_swap_s_own_peak(monkeypatch, w
     import server
 
     machine(monkeypatch, which)
+    monkeypatch.delenv("SPARK_GOVERNOR", raising=False)  # a machine's own governor makes Bolt give way (test_remake)
     monkeypatch.setattr(server.bolt.engine(), "loaded", lambda: False)
     said = server.bolt_need({"kind": "swap", "params": {"quality": 480}}, 28.0)
     assert said is not None and "the job's estimated peak" in said[1]

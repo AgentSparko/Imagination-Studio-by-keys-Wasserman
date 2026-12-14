@@ -16,6 +16,18 @@ const muOn = () => !!(S && S.music && S.music.available);
 const muEngine = () => (S && S.music && S.music.engines && MU.engine && S.music.engines[MU.engine] ? MU.engine : (S && S.music && S.music.engine) || "music3");
 const muState = () => (S && S.music && S.music.engines && S.music.engines[muEngine()]) || (S && S.music);
 const muCredit = name => name === "yue2" ? "YuE2" : "MiniMax-Music3";
+// YuE2's song model for the next song where two are installed (music_yue2.MODELS): the one picked here, else the default
+const muYueModels = () => (S && S.music && S.music.engines && S.music.engines.yue2 && S.music.engines.yue2.models) || [];
+const muYueModel = () => (muYueModels().some(m => m.id === MU.yue2Model) ? MU.yue2Model : (S.music.engines.yue2 || {}).model || "3b");
+function muModelPicker() {
+  const list = muYueModels(); if (muEngine() !== "yue2" || list.length < 2) return null;
+  const now = muYueModel(), one = list.find(m => m.id === now) || {};
+  return el("div", { style: "margin:2px 0 6px" }, el("div", { class: "row", style: "align-items:center" },
+    el("div", { class: "seg-ctl fit", role: "radiogroup", "aria-label": "YuE2 model" }, list.map(m =>
+      el("button", { type: "button", role: "radio", "aria-checked": now === m.id ? "true" : "false", class: now === m.id ? "on" : "", title: m.note,
+        onclick: () => { MU.yue2Model = m.id; render(); } }, m.label))),
+    el("span", { class: "note", style: "margin:0" }, one.note + ".")),
+    now === "ftw-4.6b" ? el("div", { class: "note", style: "margin:4px 0 0" }, S.music.engines.yue2.ftw_licence) : null); }
 // the picker: shown where YuE2 is installed (a Linux machine with an NVIDIA GPU), else MiniMax Music 3 alone, with a
 // short note in its place that says why YuE2 is not offered here (a Mac: no Mac build; Linux: what to install)
 function muPicker() {
@@ -34,14 +46,17 @@ function muCaption(style) {
   const v = k => String(style[k] || "").trim().replace(/[.\s]+$/, "");
   const head = [v("genre"), v("bpm") ? (/bpm/i.test(v("bpm")) ? v("bpm") : v("bpm") + " BPM") : "", v("key") ? (/^in /i.test(v("key")) ? v("key") : "in " + v("key")) : "", v("mood")].filter(Boolean).join(", ");
   return [head, v("instruments"), v("vocals")].filter(Boolean).map(s => s.charAt(0).toUpperCase() + s.slice(1) + ".").join(" "); }
-// what the lyrics' tags say before the song is queued: no tags at all, a tag the model may not know, a tag with no lines
-function muLyricsNotes(lyrics) {
+// what the lyrics' tags say before the song is queued: no tags at all, a tag the model may not know, a tag with no lines;
+// and a song too short for its words (YuE2 on a DGX Spark, one sung line: no word of it at 10 s, half at 20 s, all at 30 s)
+const MU_SUNG_S = 30;
+function muLyricsNotes(lyrics, seconds) {
   const text = String(lyrics || ""), found = [...text.matchAll(/\[([^\]\n]{1,40})\]/g)].map(m => m[1].trim());
   const notes = [];
   if (!text.trim()) return ["No lyrics: the song is an instrumental."];
   if (!found.length) notes.push("No section tags: put [Verse], [Chorus] … on lines of their own above the lines they hold, or the model chooses the shape itself.");
   const odd = found.filter(t => !(muState() || S.music).sections.some(s => s.toLowerCase() === t.toLowerCase().replace(/\s+\d+$/, "")));
   if (odd.length) notes.push("Tags the model may read as words: " + [...new Set(odd)].slice(0, 5).map(t => "[" + t + "]").join(", ") + ".");
+  if (Number(seconds) > 0 && Number(seconds) < MU_SUNG_S) notes.push("A song under " + MU_SUNG_S + " seconds may end before its words are sung: the singing starts after an intro. Give lyrics " + MU_SUNG_S + " seconds or more.");
   return notes; }
 // played while it is made (the Mac engine's stream; ComfyUI's route on a Spark cannot): on unless unticked
 const muStreams = st => !!(st && st.available && st.stream);
@@ -59,13 +74,13 @@ async function muLoad() { try { MU.takes = await api("/api/music/takes"); } catc
 const muLine = t => [t.duration != null ? Number(t.duration).toFixed(1) + " s" + (t.ended ? " (the model ended it)" : "") : null,
   t.total_s ? "made in " + mmss(t.total_s) : null, t.rtf ? t.rtf + "× its length" : null, t.load_s ? "models loaded in " + Math.round(t.load_s) + " s" : null,
   t.peak_memory_gb ? t.peak_memory_gb + " GB at the peak" : null,
-  t.engine === "yue2" ? "YuE2" + (t.instrumental ? ", an instrumental" : "") + (t.plan_s != null ? ": the score in " + mmss(t.plan_s) : "") : null,
+  t.engine === "yue2" ? (t.yue2_model === "ftw-4.6b" ? "YuE2 FTW 4.6B" : "YuE2") + (t.instrumental ? ", an instrumental" : "") + (t.plan_s != null ? ": the score in " + mmss(t.plan_s) : "") : null,
   t.streamed ? "played while made" + (t.first_audio_s != null ? ": first sound after " + t.first_audio_s + " s" : "") + (t.play_s != null ? ", playing from " + t.play_s + " s" : "") : null,
   t.asr && t.asr.score != null ? "Whisper heard " + t.asr.score + " % of the words sung (" + t.asr.found + " of " + t.asr.words + ")" + (t.asr.reached != null && t.asr.reached < 100 ? ", the song got " + t.asr.reached + " % into the lyrics" : "") : t.asr && t.asr.skipped ? "no lyrics check: " + t.asr.skipped : null,
   "seed " + t.seed].filter(Boolean).join(" · ");
 async function muRender() {
   if (!MU.caption.trim()) return toast("Describe the style first (the helper below writes one)");
-  const chosen = S.music && S.music.engines ? { engine: muEngine() } : {};
+  const chosen = S.music && S.music.engines ? { engine: muEngine(), ...(muEngine() === "yue2" && muYueModels().length > 1 ? { yue2_model: muYueModel() } : {}) } : {};
   // the queue takes a moment to answer: a second click before it does must not make a second song
   if (MU.busy) return; MU.busy = true; render();
   try { MU.job = await api("/api/music/takes", { caption: MU.caption, lyrics: MU.lyrics, seconds: Number(MU.seconds), seed: Number(MU.seed), asr: MU.asr, ...chosen,
@@ -81,6 +96,7 @@ async function muLay(t) {
 function muUnder(t) {
   if (MU.videos === null) { MU.videos = []; api("/api/library").then(list => { MU.videos = list.filter(m => m.kind === "video"); if (tab === "Music") render(); }, () => {}); }
   const pick = el("select", { onchange: e => { MU.under = e.target.value || null; } }, el("option", { value: "" }, "Choose a video…"),
+    MU.under && !MU.videos.some(m => m.path === MU.under) ? el("option", { value: MU.under, selected: true }, MU.under.split("/").pop()) : null,
     MU.videos.map(m => el("option", { value: m.path, selected: MU.under === m.path }, (m.folder === "exports" ? "Export · " : "") + m.path.split("/").pop())));
   const lay = MU.lay && jobs.find(j => j.id === MU.lay.id);
   return el("div", { class: "group", style: "margin-top:8px" },
@@ -99,7 +115,7 @@ function muTake(t) {
       el("a", { class: "fit", href: "/api/music/takes/" + encodeURIComponent(t.id) + "/audio", download: (t.engine === "yue2" ? "yue2-" : "minimax-music3-") + t.id + ".wav" }, el("button", { class: "small", type: "button" }, "Download WAV")),
       t.score ? el("a", { class: "fit", href: file(t.score), download: "yue2-" + t.id + ".abc", title: "The score YuE2 wrote before the song: melody and chords in ABC" }, el("button", { class: "small", type: "button" }, "Download score")) : null,
       el("button", { class: "small fit" + (MU.open === t.id ? " on" : ""), onclick: () => { MU.open = MU.open === t.id ? false : t.id; render(); } }, "Use as soundtrack"),
-      el("button", { class: "small fit", title: "Put this song's lyrics, style and length back in the form, at the next seed", onclick: () => { Object.assign(MU, { caption: t.caption, lyrics: t.lyrics === "[Instrumental]" ? "" : t.lyrics, seconds: t.seconds, seed: t.seed + 1 }, t.engine ? { engine: t.engine } : {}); window.scrollTo(0, 0); render(); } }, "Again, next seed")),
+      el("button", { class: "small fit", title: "Put this song's lyrics, style and length back in the form, at the next seed", onclick: () => { Object.assign(MU, { caption: t.caption, lyrics: t.lyrics === "[Instrumental]" ? "" : t.lyrics, seconds: t.seconds, seed: t.seed + 1 }, t.engine ? { engine: t.engine } : {}, t.yue2_model ? { yue2Model: t.yue2_model } : {}); window.scrollTo(0, 0); render(); } }, "Again, next seed")),
     MU.open === t.id ? muUnder(t) : null); }
 function muHelper() {
   const box = (key, label, placeholder) => el("div", {}, el("label", {}, label), bind(MU.style, key, el("input", { placeholder })));
@@ -110,18 +126,19 @@ function muHelper() {
     el("div", { class: "row" }, box("instruments", "Instruments", "bright synths, four-on-the-floor kick, clean guitar plucks"),
       el("div", { class: "fit", style: "align-self:end" }, el("button", { onclick: () => { const c = muCaption(MU.style); if (!c) return toast("Fill at least one box"); MU.caption = c; render(); } }, "Write the style")))); }
 function viewMusic() {
-  const box = el("section", { class: "card" }, el("h2", {}, "Music · " + muCredit(muEngine())));
+  const box = el("section", { class: "card" }, el("div", { class: "row", style: "align-items:center" }, el("h2", { style: "margin:0" }, "Music · " + muCredit(muEngine())),
+    undoBar("music", () => undoPick(MU, ["engine", "takes", "job", "busy", "open", "player", "lay", "videos"]), v => { Object.assign(MU, v); render(); })));
   if (MU.takes === null) { MU.takes = []; muLoad(); }
   const yue = muEngine() === "yue2";
   const st = muState() || { available: false, why: "This app does not know MiniMax Music 3.", seconds: [10, 300], sections: MU_TAGS, rtf: 1 };
   if (MU.job) { const fresh = jobs.find(j => j.id === MU.job.id); if (fresh) { if (fresh.status === "done" && MU.job.status !== "done") muLoad(); MU.job = fresh; } }
   put(box, el("div", { class: "note", style: "margin-top:-4px" }, "A whole song from your lyrics and a style, on this machine: sung vocals, up to five minutes, " + (yue ? "48 kHz stereo; YuE2 writes the song's score (melody and chords) first, then the song" : "44.1 kHz stereo") + ". A song can go under a long video or the Editor's export (", el("b", {}, "Use as soundtrack"), ")."),
-    muPicker(),
-    el("div", { class: "note vt-credit" }, typeof mark === "function" ? mark(yue ? "yue" : "music3", "") : null, el("b", {}, muCredit(muEngine()) + "."), " " + (st.licence || "") + " " + (st.label ? "Runs on " + (typeof measuredLabel === "function" ? measuredLabel(st.label) : st.label) + "." : "")));
+    muPicker(), muModelPicker(),
+    el("div", { class: "note vt-credit" }, typeof mark === "function" ? mark(yue ? "yue" : "music3", "") : null, el("b", {}, muCredit(muEngine()) + "."), " " + (st.licence || "") + " " + (st.label ? "Runs on " + ((lbl => typeof measuredLabel === "function" ? measuredLabel(lbl) : lbl)((yue && (muYueModels().find(m => m.id === muYueModel()) || {}).runs_on) || st.label)) + "." : "")));
   if (!st.available) put(box, el("div", { class: "tip" }, el("b", {}, "Not available here. "), st.why || ""));
   const lyrics = bind(MU, "lyrics", el("textarea", { style: "min-height:170px", disabled: !st.available, placeholder: "[Verse]\nThe lines that are sung…\n\n[Chorus]\nThe hook…" }));
   const tagButton = name => el("button", { class: "small fit", type: "button", disabled: !st.available, title: "Add [" + name + "] on a line of its own", onclick: () => { MU.lyrics = (MU.lyrics.replace(/\s+$/, "") + (MU.lyrics.trim() ? "\n\n" : "") + "[" + name + "]\n"); render(); } }, "[" + name + "]");
-  const notes = st.sections ? muLyricsNotes(MU.lyrics) : [];
+  const notes = st.sections ? muLyricsNotes(MU.lyrics, MU.seconds) : [];
   put(box, el("div", { class: "group", "data-clear": "music" }, el("h3", {}, "Lyrics"), lyrics,
     el("div", { class: "row", style: "margin-top:6px;flex-wrap:wrap;gap:6px" }, MU_TAGS.map(tagButton), el("span")),
     el("div", { class: "note" }, "Section tags go on lines of their own, above the lines they hold: ", el("code", {}, "[Intro]"), ", ", el("code", {}, "[Verse]"), ", ", el("code", {}, "[Pre-Chorus]"), ", ", el("code", {}, "[Chorus]"), ", ", el("code", {}, "[Bridge]"), ", ", yue ? [el("code", {}, "[Interlude]"), ", "] : null, el("code", {}, "[Outro]"),
@@ -130,12 +147,12 @@ function viewMusic() {
     notes.length ? el("div", { class: "note", style: "color:var(--warn)" }, notes.join(" ")) : null,
     el("h3", {}, "Style"), bind(MU, "caption", el("textarea", { style: "min-height:70px", disabled: !st.available, placeholder: "Genre, tempo, key, mood, the voice that sings and the instruments: “Hip-hop anthem, 92 BPM, boom-bap drums and deep 808 bass. Confident male rap vocal.”" })),
     el("div", { class: "row", style: "margin-top:8px" },
-      el("div", { class: "fit", style: "width:140px" }, el("label", { title: "The longest the song may be: the model may end it sooner" }, "Length (s)"), bind(MU, "seconds", el("input", { type: "number", min: st.seconds[0], max: st.seconds[1], step: 5, disabled: !st.available }))),
+      el("div", { class: "fit", style: "width:140px" }, el("label", { title: "The longest the song may be: the model may end it sooner" }, "Length (s)"), bind(MU, "seconds", el("input", { type: "number", min: st.seconds[0], max: st.seconds[1], step: 5, disabled: !st.available, onchange: () => render() }))),
       el("div", { class: "fit", style: "width:120px" }, el("label", {}, "Seed"), bind(MU, "seed", el("input", { type: "number", min: 0, step: 1, disabled: !st.available }))), ...clearButton("music")),
     muHelper()));
   const secs = Math.min(Math.max(Number(MU.seconds) || 60, st.seconds[0]), st.seconds[1]);
   put(box, el("div", { class: "row", style: "margin-top:16px;align-items:center" }, el("div", { class: "fit" }, el("button", { class: "hot", disabled: !st.available || muActive() || MU.busy, onclick: muRender }, MU.busy || muActive() ? "Making the song…" : "Generate")),
-    el("div", { class: "note", style: "margin:0" }, st.available ? "One song at a time in the queue, never beside a video render or a voice take. About " + mmss(secs * (st.rtf || 1)) + " for " + secs + " s once the models are loaded (" + (st.route === "comfy" ? "they stay loaded in ComfyUI" : "the engine stays loaded") + " for " + Math.round(((st.server || {}).idle_unload_s || 300) / 60) + " minutes after a song, and is unloaded at once when another job starts). "
+    el("div", { class: "note", style: "margin:0" }, st.available ? "One song at a time in the queue, never beside a video render or a voice take. About " + mmss(secs * (st.rtf || 1) * (muEngine() === "yue2" ? ((muYueModels().find(m => m.id === muYueModel()) || {}).slower || 1) : 1)) + " for " + secs + " s once the models are loaded (" + (st.route === "comfy" ? "they stay loaded in ComfyUI" : "the engine stays loaded") + " for " + Math.round(((st.server || {}).idle_unload_s || 300) / 60) + " minutes after a song, and is unloaded at once when another job starts). "
       + (muStreams(st) ? (MU.stream ? "Played while it is made: the engine's first sound comes after about 8 s, and it plays from about " + Math.round(muStart(secs, st)) + " s, once enough of the song is made that it never stops." : "Played when it is done.") : "Not played while it is made" + (st.route === "comfy" ? (typeof cardFace === "function" && cardFace() ? " (ComfyUI's route on this GPU does not stream)." : " (ComfyUI's route on a DGX Spark does not stream).") : st.route === "metal" ? " (TensorFold's Metal engine does not stream yet; MUSIC3_BACKEND=mlx runs the MLX engine, which does)." : ".")) : "")),
     muStreams(st) ? el("label", { class: "check", title: "The song plays from the app as the engine makes it; the kept song is the engine's finished WAV either way" },
       el("input", { type: "checkbox", checked: MU.stream, onchange: e => { MU.stream = e.target.checked; render(); } }), el("span", {}, "Play while it's made")) : null,

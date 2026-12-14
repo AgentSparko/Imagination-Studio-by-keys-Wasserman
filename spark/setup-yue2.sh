@@ -2,6 +2,7 @@
 # YuE2 (m-a-p's song model) for the Music tab, in its own environment under $PREFIX/yue2 (Linux, NVIDIA, BF16):
 #   bash spark/setup-yue2.sh            # skips what is already there at the pinned versions; safe to run twice
 #   bash spark/setup-yue2.sh --verify   # checks the install, downloads nothing
+#   bash spark/setup-yue2.sh --ftw      # also goldhub's YuE2-RS-FTW-4.6B (9.3 GB), a second song model to choose in Music
 # oneshot-setup-spark.sh --yue2 (and --all) runs this; the Music tab then runs spark/yue2_server.py as a persistent
 # server (app/music_yue2.py). About 13 GB: the YuE2-3B checkpoint (7.3 GB, bf16), the YuE2-Vae decoder (0.5 GB) and a
 # Python 3.12 environment with PyTorch for CUDA 13 (the studio's own pin, from uv's cache when it is there).
@@ -11,6 +12,8 @@
 # authors; no illegal, harmful or deceptive use. Read it: https://github.com/multimodal-art-projection/YuE/blob/main/MODEL_LICENSE
 # Environment: PREFIX, YUE2_HOME (default $PREFIX/yue2), YUE2_WEIGHTS (default $YUE2_HOME/weights), YUE2_COMMIT,
 # YUE2_TORCH (default the studio's torch pin).
+# --ftw: YuE2-RS-FTW-4.6B by goldhub, m-a-p's YuE2-3B grown to 38 layers and trained further, an early preview. Its
+# weights are CC BY-NC-SA 4.0 (non-commercial, with credit, share-alike): https://huggingface.co/goldhub/YuE2-RS-FTW-4.6B
 set -euo pipefail
 PREFIX="${PREFIX:-$HOME/.local/opt/tensorfold-studio}"
 OUT="${YUE2_HOME:-$PREFIX/yue2}"
@@ -22,11 +25,13 @@ MODEL_REPO=m-a-p/YuE2-3B MODEL_REV=8f24312f187763b9854adeec87e437e2b03bbff1
 MODEL_SHA=1d55c42c1a9875c34f5d736e15078449992b044e807ce2a138e6cf289a1e59e9 MODEL_BYTES=7261441640
 VAE_REPO=m-a-p/YuE2-Vae VAE_REV=152733a19ad43aa67e367f9b5503ef8075bb5126
 VAE_SHA=807ce9d5149fa27c5ad3e6582058469852e908f6c5acc8c8aa338e7ab7751346 VAE_BYTES=530512720
+FTW_REPO=goldhub/YuE2-RS-FTW-4.6B FTW_REV=532edc584eb7d3f127980003462b28f07efb4791
+FTW_SHA=c996d2905b2e7971e362a615dcdd152cf5cd51e19588f6658bca6068bd2079ae FTW_BYTES=9274907648
 # the studio's PyTorch (oneshot-setup-cuda.sh TORCH_PIN); YuE2's own other pins, from its pyproject.toml
 YUE2_TORCH="${YUE2_TORCH:-torch==2.14.1}"
 DEPS=(transformers==4.57.6 huggingface-hub==0.36.2 safetensors==0.7.0 tiktoken==0.12.0 numpy==2.2.6 soundfile==0.13.1 accelerate==1.13.0)
-VERIFY=0
-for arg in "$@"; do case "$arg" in --verify) VERIFY=1;; *) echo "unknown option $arg" >&2; exit 2;; esac; done
+VERIFY=0 FTW=0
+for arg in "$@"; do case "$arg" in --verify) VERIFY=1;; --ftw) FTW=1;; *) echo "unknown option $arg" >&2; exit 2;; esac; done
 say() { printf '==> %s\n' "$*"; }
 ok() { printf '  \342\234\223 %s\n' "$*"; }
 die() { printf '  \342\234\227 %s\n' "$*" >&2; exit 1; }
@@ -39,7 +44,8 @@ command -v git >/dev/null || die "install git first"
 STAMP="$MODEL_REV $VAE_REV $YUE2_COMMIT $YUE2_TORCH"
 if [ "$VERIFY" = 0 ] && [ "$(cat "$OUT/installed" 2>/dev/null)" = "$STAMP" ] && [ -x "$OUT/venv/bin/python" ] \
    && [ "$(stat -c %s "$WEIGHTS/YuE2-3B/model.safetensors" 2>/dev/null)" = "$MODEL_BYTES" ] \
-   && [ "$(stat -c %s "$WEIGHTS/YuE2-Vae/model.safetensors" 2>/dev/null)" = "$VAE_BYTES" ]; then
+   && [ "$(stat -c %s "$WEIGHTS/YuE2-Vae/model.safetensors" 2>/dev/null)" = "$VAE_BYTES" ] \
+   && { [ "$FTW" = 0 ] || [ "$(cut -d' ' -f1-2 "$WEIGHTS/YuE2-RS-FTW-4.6B/.checked" 2>/dev/null)" = "$FTW_REV $FTW_SHA" ]; }; then
   ok "already installed (YuE2 ${YUE2_COMMIT:0:8}, YuE2-3B ${MODEL_REV:0:8}, YuE2-Vae ${VAE_REV:0:8})"; exit 0
 fi
 
@@ -104,5 +110,11 @@ fetch "$MODEL_REPO" "$MODEL_REV" YuE2-3B "$MODEL_SHA" "$MODEL_BYTES"
 fetch "$VAE_REPO" "$VAE_REV" YuE2-Vae "$VAE_SHA" "$VAE_BYTES"
 [ -s "$WEIGHTS/YuE2-3B/qwen.tiktoken" ] || die "no tokenizer (qwen.tiktoken) in $WEIGHTS/YuE2-3B"
 cp "$SRC/MODEL_LICENSE" "$WEIGHTS/MODEL_LICENSE" 2>/dev/null || true
+if [ "$FTW" = 1 ]; then
+  echo "  YuE2-RS-FTW-4.6B (goldhub) is an early preview; its weights are CC BY-NC-SA 4.0: non-commercial, with credit,"
+  echo "  share-alike. Read it: https://huggingface.co/goldhub/YuE2-RS-FTW-4.6B"
+  fetch "$FTW_REPO" "$FTW_REV" YuE2-RS-FTW-4.6B "$FTW_SHA" "$FTW_BYTES"
+  [ -s "$WEIGHTS/YuE2-RS-FTW-4.6B/qwen.tiktoken" ] || die "no tokenizer (qwen.tiktoken) in $WEIGHTS/YuE2-RS-FTW-4.6B"
+fi
 [ "$VERIFY" = 1 ] || echo "$STAMP" > "$OUT/installed"
 ok "YuE2 for the Music tab (default engine on this machine; MiniMax Music 3 stays a choice)"

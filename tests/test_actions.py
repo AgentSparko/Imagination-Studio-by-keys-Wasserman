@@ -92,6 +92,12 @@ def test_remove_and_mask():
     assert "--silent" in command and command[command.index("--clean-frame") + 1].endswith("uploads/a.png")
     assert command[command.index("--window") + 1] == "22" and command[command.index("--steps") + 1] == "12"
     assert Path(outputs[0]).parent.name.endswith("_remove-c_j4") and Path(outputs[0]).name == Path(outputs[0]).parent.name + ".mp4"
+    assert "--also" not in command
+    for kind in ("mask", "remove"):   # what the person holds goes with them: one or two plain names
+        command, _, _ = build(kind, {"video": "renders/c.mp4", "person": "woman", "also": " a lantern and  the Bag, lantern; hat"}, "j6")
+        assert command[command.index("--also") + 1] == "lantern, Bag"
+    for nothing in ("", "  ", "nothing", "none", None, []):
+        assert "--also" not in build("remove", {"video": "renders/c.mp4", "person": "woman", "also": nothing}, "j7")[0]
     assert "who to remove" in refused(build, "remove", {"video": "renders/c.mp4"}, "j")
     assert "window" in refused(build, "remove", {"video": "renders/c.mp4", "person": "x", "window": 30}, "j")
     assert "not a picture" in refused(build, "remove", {"video": "renders/c.mp4", "person": "x", "clean_frame": "renders/c.mp4"}, "j")
@@ -280,3 +286,143 @@ def test_an_action_starts_from_an_empty_server_after_another_kind_of_job(monkeyp
         W.server("turnaround")
         assert bool(stops) == restarted, last
     assert len(released) == 5  # on a Spark the model files' page cache is given back before every action loads
+
+
+def test_what_a_person_holds_goes_with_them_and_another_s_stays():
+    import numpy as np
+
+    sys.path.insert(0, str(PACK / "spark"))
+    import spark_workflows as W
+
+    frames, person = 20, np.zeros((20, 40, 60), bool)
+    person[:, 10:30, 10:20] = True
+    own, other, far, glimpse = (np.zeros_like(person) for _ in range(4))
+    own[:, 18:20, 18:40] = True                    # in the person's hand on every frame
+    own[12:] = False                               # then lost by the tracker: it still goes while it was seen
+    other[:, 5:7, 30:55] = True                    # someone else's: it crosses the person on three frames only
+    other[4:7, 5:7, 15:55] = True
+    far[:, 34:38, 45:55] = True                    # on a table, never near
+    glimpse[:3, 18:20, 18:40] = True               # seen for three frames: too little to tell
+    held = W.held_by([own, other, far, glimpse], person, reach=4)
+    assert (held == own).all()
+    assert not W.held_by([other, far], person, reach=4).any() and not W.held_by([], person, reach=4).any()
+    wide = W.spread(own, 2)
+    assert wide[0, 16:22, 16:42].all() and not wide[0, 15].any() and not wide[15].any()
+    jumped = own.copy()                            # the tracker follows the person's own, then jumps to the other's
+    jumped[8:11] = False; jumped[8:11, 5:7, 40:55] = True
+    kept = W.held_by([jumped], person, reach=4)
+    assert (kept[:8] == own[:8]).all() and not kept[8:11].any() and (kept[11:] == own[11:]).all()
+
+
+def test_a_held_thing_is_followed_as_several_and_a_person_as_one(monkeypatch):
+    sys.path.insert(0, str(PACK / "spark"))
+    import spark_workflows as W
+
+    spec = {"SAM3_Detect": {"input": {"required": {"model": ["MODEL"], "image": ["IMAGE"], "threshold": ["FLOAT"],
+                                                   "refine_iterations": ["INT"], "individual_masks": ["BOOLEAN"]},
+                                      "optional": {"conditioning": ["CONDITIONING"]}}},
+            "SAM3_VideoTrack": {"input": {"required": {"images": ["IMAGE"], "model": ["MODEL"], "detection_threshold": ["FLOAT"],
+                                                       "max_objects": ["INT"], "detect_interval": ["INT"]},
+                                          "optional": {"initial_mask": ["MASK"], "conditioning": ["CONDITIONING"]}}},
+            "SAM3_TrackToMask": {"input": {"required": {"track_data": ["SAM3_TRACK_DATA"], "object_indices": ["STRING"]}}}}
+    monkeypatch.setattr(W.sg, "call", lambda path, *a, **k: spec)
+    one, several = {}, {}
+    W.mask_nodes(one, "c.mp4", "man in a gray shirt", 5)
+    W.mask_nodes(several, "c.mp4", "lantern", 5, things=W.THINGS)
+    assert (one["25"]["inputs"]["individual_masks"], one["26"]["inputs"]["max_objects"], one["26"]["inputs"]["detect_interval"]) == (False, 1, 12)
+    assert (several["25"]["inputs"]["individual_masks"], several["26"]["inputs"]["max_objects"], several["26"]["inputs"]["detect_interval"]) == (True, 4, 2)
+    assert several["23"]["inputs"]["text"] == "lantern"
+
+
+def test_the_green_cast_where_a_person_stood_is_taken_out_and_grass_stays_grass():
+    import numpy as np
+
+    sys.path.insert(0, str(PACK / "spark"))
+    import spark_workflows as W
+
+    frames = np.zeros((3, 60, 120, 3), np.uint8)
+    frames[:, :30] = (150, 152, 158)                 # a grey sky
+    frames[:, 30:] = (60, 130, 50)                   # over grass
+    masks = np.zeros((3, 60, 120), bool)
+    masks[:2, 10:50, 40:70] = True                   # where the person was, on two of the three frames
+    cast = frames.copy()
+    cast[0, 10:30, 40:70] = (140, 175, 150)          # the remover left the first frame's sky greenish there
+    clear, changed = W.untinted(cast, masks)
+    assert changed == 1 and (clear[1:] == cast[1:]).all()
+    patch = clear[0, 10:25, 40:70].astype(int)       # up to the rows beside the grass, which may be as green as it is
+    assert abs(patch[..., 1] - (patch[..., 0] + patch[..., 2]) / 2).max() <= 4          # grey again
+    assert abs(int(patch.mean()) - int(cast[0, 10:25, 40:70].mean())) <= 2                # and as bright as it was
+    assert (clear[0, 30:] == cast[0, 30:]).all() and (clear[0, :, :20] == cast[0, :, :20]).all()   # the grass and the rest untouched
+    same, none = W.untinted(frames, masks)
+    assert none == 0 and same is frames
+
+
+def test_the_picture_editor_is_asked_for_the_person_and_what_they_hold():
+    words = actions.clean_words("  the man in a   yellow raincoat. ", "a lantern and the bag")
+    assert words.startswith("Remove the man in a yellow raincoat and the lantern and the Bag they hold from the picture.".replace("Bag", "bag"))
+    assert "every other person and thing" in words
+    alone = actions.clean_words("woman in a red coat")
+    assert alone.startswith("Remove the woman in a red coat from the picture. Where the person was,") and "hold" not in alone
+
+
+def test_a_removal_starts_from_a_first_frame_the_picture_editor_cleaned(monkeypatch, tmp_path):
+    import shutil
+    import subprocess
+
+    if not shutil.which("ffmpeg"):
+        return
+    import server
+
+    home = tmp_path / "home"
+    monkeypatch.setattr(server, "HOME", home)
+    (home / "renders").mkdir(parents=True)
+    clip = home / "renders" / "c.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=gray:s=128x96:r=24:d=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(clip)], check=True)
+    monkeypatch.setattr(server, "inside", lambda path: (home / path).resolve())
+    monkeypatch.setattr(server, "relative", lambda path: str(Path(path).resolve().relative_to(home.resolve())))
+    asked, ran = [], []
+
+    def edit_build(params, job_id):
+        asked.append(params)
+        return ["true"], {}, [str(home / "scouts" / ("edit-" + job_id.rsplit("-", 1)[-1]) / "edit.png")]
+
+    def run(job, command, env, label=""):
+        ran.append(label)
+        target = home / "scouts" / "edit-aaaaaa" / "edit.png"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"png")
+        return True
+    monkeypatch.setattr(server, "edit_build", edit_build)
+    monkeypatch.setattr(server, "run", run)
+    job = {"id": "1211-000000-aaaaaa", "kind": "remove", "log": "", "status": "running"}
+    params = {"video": "renders/c.mp4", "person": "man in a gray shirt", "also": "lantern"}
+    made = server.remove_clean(job, params)
+    assert made["clean_frame"] == "masks/1211-000000-aaaaaa/person_given.png" and (home / made["clean_frame"]).read_bytes() == b"png"
+    assert asked[0]["image"] == "masks/1211-000000-aaaaaa/person_first.png" and (home / asked[0]["image"]).is_file()
+    assert asked[0]["prompt"].startswith("Remove the man in a gray shirt and the lantern they hold") and ran == ["the clean first frame · "]
+    assert not (home / "scouts" / "edit-aaaaaa").exists() and "by the picture editor" in job["log"] and "clean_frame" not in params
+
+    def none(params, job_id):
+        raise HTTPException(400, "Qwen 2.1 is not installed")
+    monkeypatch.setattr(server, "edit_build", none)          # no editor here: the remover builds the frame, as before
+    job["log"] = ""
+    assert server.remove_clean(job, params) == params and "built from the clip" in job["log"]
+    monkeypatch.setattr(server, "edit_build", edit_build)
+    monkeypatch.setattr(server, "run", lambda job, command, env, label="": False)
+    assert server.remove_clean(job, params) is None             # cancelled while the editor ran
+
+
+def test_a_held_thing_found_as_a_stub_does_not_count_as_found():
+    import numpy as np
+
+    sys.path.insert(0, str(PACK / "spark"))
+    import spark_workflows
+
+    held = np.zeros((10, 40, 40), bool)
+    held[:, 5:35, 20:22] = True                       # a staff, 60 points on every frame
+    assert spark_workflows.whole(held).all()
+    held[6:, :, :] = False; held[6:8, 5:12, 20:22] = True   # then a stub on two frames and nothing on two
+    assert spark_workflows.whole(held).tolist() == [True] * 6 + [False] * 4
+    held[2:6, :, :] = False; held[2:6, 5:12, 20:22] = True  # a stub on most frames: the well-found ones set the size
+    assert spark_workflows.whole(held).tolist() == [True] * 2 + [False] * 8
+    assert not spark_workflows.whole(np.zeros((4, 8, 8), bool)).any()

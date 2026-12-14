@@ -56,11 +56,14 @@ commercial product must show "MiniMax-Music3" in its interface). The script prin
 
 **On a DGX Spark** the same `bash oneshot-setup.sh` installs the CUDA build (it hands over to
 `oneshot-setup-spark.sh`). It passes on every flag the CUDA install takes (`--all`, `--yes`, `--ref2va`, `--image-edit`,
-`--h3-base`, `--flux3`, `--moss`, `--h3-image`, `--music`, `--voice`, `--sound`, `--bolt`, `--motion`, `--train`, `--graphics`, `--finish`,
-`--yue2`, `--swap`, `--image-only`, `--no-render`, `--verify`, `--upgrade` and the LoRA flags). There is no `--turbo`, no `--app` and no 2x
-decoder there, and Finish runs Tesseract on a Mac over ssh (Settings → Connections). Two parts are only there:
-`--yue2` (YuE2 songs, the Music tab's default there, about 14 GB) and `--swap` (the Library's Character Swap, 2.1 GB
-beside Ref2VA, which it adds); both are ticked in the checklist. The steps below are the same on both machines unless they
+`--h3-base`, `--flux3`, `--moss`, `--h3-image`, `--second-encoder`, `--music`, `--voice`, `--sound`, `--bolt`, `--motion`, `--train`, `--graphics`, `--finish`,
+`--yue2`, `--yue2-ftw`, `--swap`, `--remake`, `--faces`, `--layers`, `--image-only`, `--no-render`, `--verify`, `--upgrade` and the LoRA flags). There is no `--turbo`, no `--app` and no 2x
+decoder there, and Finish runs Tesseract on a Mac over ssh (Settings → Connections). Five parts are only there:
+`--yue2` (YuE2 songs, the Music tab's default there, about 14 GB), `--swap` (the Library's Character Swap, 2.1 GB
+beside Ref2VA, which it adds), `--remake` (the Library's Remake, Viggle Remake, about 55 GB), `--faces` (the
+Library's Fix far faces, 41 MB) and `--layers` (Layer Lab, 3 GB); each is a row to tick in the checklist.
+`--second-encoder` (a second MiniMax H3 text encoder, 15.7 GB, that the Studio can choose for a clip) is for those
+two machines as well; it is not part of `--all`, and its row starts unticked. The steps below are the same on both machines unless they
 say otherwise.
 
 **Prefer to let an agent do it?** Give Claude Code (or another coding agent) this:
@@ -99,12 +102,14 @@ any time to come back. Drag it to the Dock to keep it there.
 - **Library:** everything you have made.
   - Under a picture: *use* (a first frame), *last frame* (end a clip on it), *edit* (Edit a picture), *new angle*
     (with the Multiple Angles LoRA) and *Turnaround*.
-  - Under a clip: *continue* (a new clip on its last frame), *+ timeline*, *Upscale*, *Remove a person* and *Swap the
-    character…*.
+  - Under a clip: *continue* (a new clip on its last frame), *+ timeline*, *Upscale*, *Remove a person*, *Swap the
+    character…*, *Remake* (recast the people or change things in the clip), *Fix far faces* (a small, smeared face
+    drawn again and pasted back) and *Layer Lab* (click a thing in the shot to move, resize, recolour or hide it, or
+    write on it).
   - A clip made on another Spark shows that Spark's name and its seed.
   - Tick files and press **Delete selected** to delete several; **Restore last deletion** puts them back; **Empty
     trash** erases what the trash holds and frees the space.
-- **Tutorial:** short lessons for every tab, one step at a time. *Show me in the app* opens the tab and outlines the
+- **Tutorial:** short lessons for every room and every app, one step at a time, with a search box and a list of goals. *Show me in the app* opens the tab and outlines the
   control; a bar at the bottom carries the lesson on from there.
 - **Clearing:** every prompt form has **Clear** (with **Undo**). In the queue, 🗑 deletes a finished job and what it
   made, and **Clear failed** / **Delete all finished** tidy the list. Deleted files go to `~/ImaginationStudio/trash`.
@@ -112,7 +117,9 @@ any time to come back. Drag it to the Dock to keep it there.
 ## 8.5 The LoRA hub: a trained look or move for a clip
 
 A LoRA is a small file that teaches the video model one thing: a camera move, a fighting style, a drawn look. The
-**Keys and Wasserman LoRA Hub** is in step 1 of Create (and on the Production board and in a Slate film's settings).
+**Keys and Wasserman LoRA Hub** is in step 1 of Create, inside the folded **Advanced** section (click *Advanced ·
+engine and passes, resolution, looks (LoRAs), text encoder* to open it), and on the Production board and in a Slate
+film's settings.
 
 1. Press **▸ Browse the hub**. The LoRAs are in groups: *Wasserman*, *01 Camera & Viewpoint*, *02 Transformation &
    Morphing*, *03 Character Editing*, *04 Motion & Action*, *05 Art Style*, *06 Support & Finishing*, *07 Fun*. Pick a group or
@@ -134,12 +141,10 @@ A LoRA is a small file that teaches the video model one thing: a camera move, a 
 A slider LoRA such as *Anime Slider* has a track centred on 0: drag right for flat 2D anime (3 is plenty on a clip
 from text), left for a photographic look, or press *Off (0)*. On a Mac, a slider on a clip *from references* pulls
 about half as hard as on a DGX Spark: use about twice the strength there.
-*Equirectangular 360°* wants the Custom size 1120x480; the clip is the whole sphere, to be resized to 2:1 for a VR
-player.
 
 ### LoRAs for a clip made from references
 
-Three LoRAs in the hub do one job each on a clip made from references (step 1 of Create, *From references*). Pick
+Four LoRAs in the hub do one job each on a clip made from references (step 1 of Create, *From references*). Pick
 one and its row says what the clip needs and whether it has it; *Go to References* takes you there.
 
 | LoRA | Put under References | Then |
@@ -147,6 +152,7 @@ one and its row says what the clip needs and whether it has it; *Go to Reference
 | **Character Swap** | your clip as Video 1, a picture of the new character | under Video 1, in "who or what it shows", say who is replaced: *the man in the blue jacket* |
 | **Lineart Anime** | any clip as Video 1, and no picture | press *Make line art of Video 1* in the LoRA's row (fine, medium or outlines only), then describe the finished picture in Scene and Action |
 | **Keyframe Animation** | one drawing, or two (the first drawing and where the action ends) | choose 20 passes; Scene is the framing and the medium (*clean line on white*), Action is the movement |
+| **Style Transfer** | the style picture (a print, a painting, a frame from a film) as Picture 1, and no other reference | describe only the new content in Scene, Action and Camera; under Picture 1 name the style in a few words (*linocut print, bold black linework*). The look is taken, not what the picture shows; it runs 28 passes on the full model |
 
 The prompt in Review is then written the way that LoRA's author trained it; you can still edit it. The **Anime
 Slider** works on any clip, references or not: plus leans to flat 2D anime, minus to a photographic look.
@@ -340,7 +346,7 @@ under it.
   off when the clip has spoken lines or reuses the video's own sound.
 - **Add the camera move to the prompt** writes the solved sentence into the prompt, unless the Camera field of step 1
   has text of its own.
-- **Passes** (step 1, *Reference to video*): *Turbo 4 passes* to start with, *20 passes* for the model as released,
+- **Passes** (step 1, in **Advanced**, *Reference to video*): *Turbo 4 passes* to start with, *20 passes* for the model as released,
   *Custom* for a number of your own.
 
 ### 9.5 Two worked examples

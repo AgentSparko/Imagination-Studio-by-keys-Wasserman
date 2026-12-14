@@ -20,19 +20,18 @@ const swapWindows = seconds => { const n = Math.round(Number(seconds) * 24); ret
 const swapMinutes = (f, st) => { const q = (st.estimates || {})[f.quality] || {}, n = Math.min(15, Math.max(5, Math.round(Number(f.seconds))));
   const s = q[String(n)]; if (!s) return ""; const t = s - (f.anchor ? 0 : ((st.anchor_seconds || {})[f.quality] || 0)); return "about " + Math.max(1, Math.round(t / 60)) + " min"; };
 const swapEnd = f => Math.round((Number(f.start) + Number(f.seconds)) * 100) / 100;
-function swapPick(path) { SWAP.f.image = path; SWAP.picking = false; render(); }
+function swapPick(path) { SWAP.f.image = path; render(); }
 function swapPanel(o) { const f = SWAP.f, st = SWAP.state || {}, redraw = () => render();
   if (SWAP.for !== o.path) { SWAP.for = o.path; SWAP.length = null; f.start = 0; }
   const box = el("div", { class: "seg", id: "actpanel", style: "margin-top:12px" },
-    el("div", { class: "seghead" }, el("b", {}, "Character Swap"), el("span", { class: "note", style: "margin:0" }, o.path.split("/").pop()), el("span", { style: "flex:1" }),
+    el("div", { class: "seghead" }, el("b", {}, "Character Swap"), el("span", { class: "note", style: "margin:0" }, o.path.split("/").pop()), el("span", { style: "flex:1" }), actChange(o),
       el("button", { class: "small", onclick: () => { ACT.open = null; render(); } }, "Close")));
+  undoPanel(box, "swap:" + o.path, () => SWAP.f, v => { Object.assign(SWAP.f, v); render(); });
   if (!st.ready) { put(box, el("div", { class: "note", style: "color:var(--warn)" }, st.why || "Not available on this machine.")); return box; }
   const clip = media(o.path, { style: "width:260px;border-radius:var(--r2)" });
   if (clip.addEventListener) clip.addEventListener("loadedmetadata", () => { if (!SWAP.length && clip.duration) { SWAP.length = clip.duration; render(); } });
-  const up = el("input", { type: "file", accept: ".png,.jpg,.jpeg,.webp", "aria-label": "Upload the character's picture", onchange: async () => { if (!up.files[0]) return; const data = new FormData(); data.append("file", up.files[0]);
-    try { const r = await (await fetch("/api/upload", { method: "POST", body: data })).json(); if (!r.path) throw new Error(r.error || "upload failed"); swapPick(r.path); } catch (e) { toast(e.message); } } });
-  const pick = el("button", { class: "fit", onclick: () => { SWAP.picking = !SWAP.picking; if (SWAP.picking) api("/api/library").then(list => { SWAP.lib = list; render(); }).catch(() => {}); render(); } }, SWAP.picking ? "Close the Library" : "Pick from the Library");
-  const stills = (SWAP.lib || []).filter(m => m.kind === "image").slice(0, 24);
+  const pick = pickButton("Choose a picture", { need: "image", frames: true, title: "Choose the character's picture", then: swapPick });
+
   const most = SWAP.length ? Math.max(0, Math.floor((SWAP.length - Number(f.seconds)) * 10) / 10) : null;
   const start = el("input", { type: "number", min: 0, step: 0.1, value: f.start, style: "max-width:110px", "aria-label": "Where the part starts, in seconds", ...(most != null ? { max: most } : {}),
     oninput: e => { f.start = Math.max(0, Number(e.target.value) || 0); said.textContent = swapSaid(); } });
@@ -45,11 +44,9 @@ function swapPanel(o) { const f = SWAP.f, st = SWAP.state || {}, redraw = () => 
   const took = el("span", { class: "note", style: "margin:0" }, time());
   put(box, el("div", { class: "row", style: "align-items:flex-start" }, el("div", { style: "flex:0 0 260px" }, clip),
     el("div", {}, el("div", { class: "note", style: "margin-top:0" }, "Replaces the person in a part of this clip with the character in one picture. The scene, the performance and the clip’s own sound stay. SAM 3.1 finds the largest person in the part’s first frame and follows them; only that person is drawn again, the rest of each frame is the clip’s own. Best on one continuous shot with the person in view from the first frame."),
-      field("The character", el("div", { class: "row" }, el("div", { class: "fit" }, up), pick, el("span"))),
+      field("The character", el("div", { class: "row" }, pick, el("span"))),
       f.image ? el("div", { class: "row", style: "align-items:center" }, media(f.image, { style: "max-width:160px;border-radius:var(--r2)" }), el("span", { class: "note", style: "margin:0" }, "The character, outfit included, as the result should show them."))
         : el("div", { class: "note" }, "A picture of the character, head to toe if you can: face, hair and the whole outfit come from it."),
-      SWAP.picking ? (stills.length ? el("div", { class: "grid", style: "margin-top:10px" }, stills.map(m => el("div", { class: "tile" + (f.image === m.path ? " on" : ""), style: "cursor:pointer", title: m.path, onclick: () => swapPick(m.path) }, media(m.path))))
-        : el("div", { class: "note" }, SWAP.lib ? "No pictures in the Library yet: upload one." : "Reading the Library…")) : null,
       el("div", { class: "row" }, field("Part starts at (s)", start), el("div", {}, el("label", {}, "Part length"), length, said)),
       field("Quality", el("div", { class: "row", style: "align-items:center" }, el("div", { class: "seg-ctl", role: "radiogroup", "aria-label": "Quality" }, [["480", "Fast", "480p"], ["768", "High", "768p, a little over twice as long"]].map(([v, t, s]) =>
         el("button", { type: "button", role: "radio", "aria-checked": f.quality === v ? "true" : "false", class: f.quality === v ? "on" : "", title: s, onclick: () => { f.quality = v; redraw(); } }, t + " · " + v + "p"))), took)),

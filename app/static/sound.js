@@ -69,7 +69,9 @@ function viewFoley() {
   const clips = SFX.clips || [];
   const form = m === "foley" ? [
       field("The clip", el("select", { "aria-label": "The clip", onchange: e => { SFX.video = e.target.value; render(); } }, el("option", { value: "" }, clips.length ? "Choose a clip from the Library…" : "No clips in the Library yet"),
+        SFX.video && !clips.slice(0, 200).some(c => c.path === SFX.video) ? el("option", { value: SFX.video, selected: true }, SFX.video.split("/").pop()) : null,
         clips.slice(0, 200).map(c => el("option", { value: c.path, selected: SFX.video === c.path }, c.path.split("/").slice(-2).join("/"))))),
+      el("div", { class: "row" }, pickButton("Choose from everything", { need: "video", title: "Choose the clip", then: p => { SFX.video = p; render(); } }), el("span")),
       SFX.video ? el("video", { class: "main", src: file(SFX.video), controls: true, preload: "metadata", style: "max-height:32vh" }) : null,
       field("What is heard (optional: MMAudio hears the picture by itself)", area("prompt", 2, "footsteps on wet gravel, a car door shuts")),
       el("div", { class: "chips" }, ...[[true, "Under the clip's own sound"], [false, "In place of it"]].map(([v, label]) => el("button", { type: "button", class: "small" + (SFX.keep === v ? " on" : ""), onclick: () => { SFX.keep = v; render(); } }, label))),
@@ -80,7 +82,7 @@ function viewFoley() {
       field("What is heard", area("prompt", 3, "a heavy wooden door slams shut in a stone hall, short reverb")),
       field(seconds[0] === seconds[1] ? "Seconds (fixed recipe: " + seconds[0] + ")" : "Seconds (" + seconds[0] + " to " + seconds[1] + ")",
         num("seconds", { min: seconds[0], max: seconds[1], step: .5, disabled: seconds[0] === seconds[1] }))];
-  return el("div", { class: "sfx" }, head,
+  return el("div", { class: "sfx" }, head, el("div", { class: "row" }, el("span"), undoBar("sound", () => undoPick(SFX, ["state", "takes", "clips", "busy", "timer"]), v => { Object.assign(SFX, v); render(); })),
     el("div", { class: "sfx-cards", role: "radiogroup", "aria-label": "What to make" }, Object.entries(SFX_MODES).map(([id, [name, one]]) => {
       const state = id === "sfx" ? sfxModel() : SFX.state.kinds[id], ready = state.ready, limited = state.bounded ?? !!SFX.state.windows;
       return el("button", { type: "button", class: "sfx-card" + (m === id ? " on" : ""), role: "radio", "aria-checked": m === id ? "true" : "false", onclick: () => { SFX.mode = id; render(); } },

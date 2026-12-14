@@ -51,6 +51,7 @@ os.environ["STUDIO_HOME"] = str(HOME)  # the scripts and engines it starts keep 
 for name in ("projects", "uploads", "renders", "scouts", "exports"):
     (HOME / name).mkdir(parents=True, exist_ok=True)
 import access  # noqa: E402  (the studio's access key, beside this file)
+import review  # noqa: E402  (timecoded notes on a timeline, beside this file)
 ACCESS_KEY = access.ensure(HOME)  # <studio folder>/access-key, 0600, made once and kept
 APP_PORT = os.environ.get("PORT", "7870")
 LOCAL_GPU_CHILD = os.environ.get("STUDIO_LOCAL_GPU_CHILD") == "1"
@@ -656,7 +657,7 @@ app.add_middleware(SecurityHeaders)
 
 WINDOWS_WRITES = re.compile(
     r"/api/(?:key(?:/new)?|settings|compose|prompt/check|estimate|upload|frame|clear|trash(?:/restore)?|storage/refresh|motion/packs/import|jobs(?:/[A-Za-z0-9_-]+/cancel)?|"
-    r"projects(?:/[A-Za-z0-9_-]+)?|slate/(?:projects(?:/[A-Za-z0-9_-]+)?|exists|compile|brain|package|trash/[A-Za-z0-9_-]+/restore)|"
+    r"projects(?:/[A-Za-z0-9_-]+(?:/review(?:/snapshot|/relink|/frames/[A-Za-z0-9_-]+)?|/timeline/[A-Za-z0-9_-]+/(?:replace|trim))?)?|reviews/[A-Za-z0-9_-]+/(?:resolve|reopen|attempt)|slate/(?:projects(?:/[A-Za-z0-9_-]+)?|exists|compile|brain|revise|package|trash/[A-Za-z0-9_-]+/restore)|"
     r"suite/import|suite/imports/[A-Za-z0-9_-]+/(?:slate|attach|motion)|"
     r"brains/(?:settings|test|(?:copilot|local)/(?:verify|default))|agent/(?:tasks(?:/[A-Za-z0-9_-]+/cancel)?|"
     r"threads(?:/[A-Za-z0-9_-]+(?:/(?:messages|cancel))?)?)|"
@@ -1072,6 +1073,36 @@ def compose_references(fields: dict, count: int) -> str:
             + f"\n\ndetailed_description:\n[Shot 1] {shot.strip()}\n\noverall_soundscape:\n{sound}")
 
 
+# From 8 seconds on a clip drifts from its prompt near its end. Measured on a 10 second clip: its last step never came
+# and the vase it shaped shrank to a bowl. With a time on each step and, in each, what is seen then ("From 6 to 8
+# seconds the vase is at its tallest"), it held to the end; times alone on the steps as first written did not. So the
+# page offers the times (POST /api/compose/steps) for the person to fill in, and compose() writes the action as given.
+TIMED_FROM = 8.0
+BEATS_AT = re.compile(r"(?<=[.;!?])\s+|,?\s+(?:and\s+)?then\s+", re.I)
+OPENERS = {"She", "He", "They", "It", "The", "A", "An", "His", "Her", "Their", "Then", "One", "Both", "Each", "Someone", "We", "You"}
+
+
+def timed(action: str, seconds: float) -> str:
+    """The action of a long clip with a time on each of its steps: "She kneads the clay, then she lifts her hands away."
+    becomes "From 0 to 5 seconds she kneads the clay. From 5 to 10 seconds she lifts her hands away." The steps are the
+    action's own sentences and its "then"s, in order, each given an equal share; nothing is added or left out. An
+    action of one step, of more than five, or with times of its own is left as it is written, and so is a shorter clip.
+    A start for the person to finish (see TIMED_FROM), offered on the page, not applied when a prompt is composed."""
+
+    text = " ".join(str(action or "").split())
+    if seconds < TIMED_FROM or re.search(r"\bseconds?\b|\b\d+(?:\.\d+)?\s*s\b|<d>", text, re.I):
+        return text
+    steps = [re.sub(r"^(?:and\s+)?then\s+", "", part.strip(" .;"), flags=re.I) for part in BEATS_AT.split(text) if part and part.strip(" .;")]
+    if not 2 <= len(steps) <= 5:
+        return text
+    span, out = round(seconds) / len(steps), []
+    for index, step in enumerate(steps):
+        word, _, rest = step.partition(" ")
+        step = (word.lower() + " " + rest) if word in OPENERS and rest else step
+        out.append(f"From {round(index * span, 1):g} to {round((index + 1) * span, 1):g} seconds {step}" + ("" if step[-1] in "!?" else "."))
+    return " ".join(out)
+
+
 def compose(fields: dict, first_frame: bool, last_frame: bool = False, seconds: float = 5, frames: int | None = None) -> str:
     """MiniMax H3's three-field prompt from the wizard's parts."""
 
@@ -1273,6 +1304,22 @@ def image_model_env(params: dict) -> dict:
     return {"IMAGE_MODEL": name}
 
 
+ENCODER_READ = os.environ.get("STUDIO_ENCODER_READ", "hints").strip().lower()
+
+
+def encoder_think(ask: str, load: bool = False) -> str:
+    """A question about a prompt's meaning (encoders.judged), answered by the local model: under a second on a DGX Spark
+    when it is loaded. When it is not, the Studio's engine is loaded for the question (about half a minute, unless a job
+    holds its memory) as STUDIO_ENCODER_READ says: "hints" (the default) for a prompt with a word that could go either
+    way (``load``), "always" for every prompt, "loaded" never, and "words" asks no model at all. Raises when it cannot
+    be asked."""
+
+    if ENCODER_READ == "words":
+        raise RuntimeError("the prompt's meaning is not read here (STUDIO_ENCODER_READ=words)")
+    import captions
+    return captions.ask_words(ask, limit=200, timeout=20, load=ENCODER_READ == "always" or load and ENCODER_READ != "loaded")
+
+
 def text_encoders() -> dict[str, str]:
     """Other MiniMax H3 text encoder files found on this machine: file name -> what TEXT_ENCODER is set to for it.
     A file put in the text_encoders folder beside the model (on a Spark, ComfyUI's own folder) is offered by name."""
@@ -1333,6 +1380,8 @@ def custom(params: dict) -> tuple[dict, bool]:
     if params.get("text_encoder") not in (None, "", "regular"):
         asked = str(params["text_encoder"]).strip()
         found = text_encoders().get(asked) or own_text_encoder(asked)
+        if not found and params.get("text_encoder_chosen") == "auto":  # chosen by itself, not asked for: the default encoder renders it
+            return env, bool(env)
         if not found:
             raise HTTPException(400, f"no text encoder file at {asked} on this machine (a .safetensors file"
                                      + (" in ComfyUI's text_encoders folder)" if SPARK else ")"))
@@ -1585,6 +1634,12 @@ def bolt_need(job: dict, resident_gb: float) -> tuple[bool, str] | None:
         left, floor = have - peak, one.guard_gb
         return left >= floor, (f"{have:.0f} GB available with Bolt resident, the job's measured peak about {peak:.0f} GB, "
                                f"{left:.0f} GB left against a floor of {floor:g}")
+    if kind in faces.KINDS:
+        return False, "a face fix's memory is measured with the machine to itself"
+    if kind in remake.KINDS:
+        # Remake's peaks are measured with the machine to itself, and they are ComfyUI's alone: with Bolt loading beside a
+        # 480p part the GPU ran out of memory and the render died, though the figures said it fitted. Bolt waits.
+        return False, "a remake's memory is measured with the machine to itself"
     room = bolt_room_mb(resident_gb)
     if room is None:
         return None
@@ -1592,6 +1647,12 @@ def bolt_need(job: dict, resident_gb: float) -> tuple[bool, str] | None:
     if said is None:
         return None
     need, have, floor = said["need_mb"], said["available_mb"], said["floor_mb"]
+    if said["fits"] and governed_start(job["kind"]):
+        # the job fits beside Bolt, but the machine's workload governor admits a renderer's start only with no active or
+        # unknown resident beside it (its resource_policy: "no arbitrary growth allowance is considered safe"), and Bolt
+        # is not one of its reservations: with Bolt loaded the start is refused at any size, so Bolt goes first
+        return False, (f"{have / 1000:.0f} GB with Bolt resident, but the workload governor does not start the renderer "
+                       "beside a resident it does not track")
     return bool(said["fits"]), (f"{have / 1000:.0f} GB for the job with Bolt resident, the job's estimated peak about "
                                 f"{need / 1000:.0f} GB, the floor {floor / 1000:.0f} GB")
 
@@ -1642,6 +1703,18 @@ def job_fit(job: dict, room: int | None = None) -> dict | None:
         elif kind in swap.KINDS:
             said = memory_guard.swap_check(int(params.get("quality") or swap.QUALITY), available_mb=room, card=on_card,
                                            weights=swap_build.weights())
+        elif kind == "layers-render" and (recast := layers_recast_plan(params)):
+            said = memory_guard.remake_check(layers.RECAST_SIZE, recast["frames"], "int8", available_mb=room)
+        elif kind in remake.KINDS:
+            said = memory_guard.remake_check(int(params.get("size") or remake.SIZE), int(params.get("frames") or 124),
+                                             "bf16" if params.get("loras") else params.get("weights") or "int8", available_mb=room)
+        elif kind in faces.KINDS:
+            said = memory_guard.faces_check(faces_frames(params), faces_build.weights(bool(params.get("picture"))), available_mb=room)
+        elif kind in layerlab.KINDS:
+            sized = layerlab_measured(params)  # find and track render nothing: no check of a render's memory
+            if sized is None:
+                return None
+            said = memory_guard.remake_check(sized[0], sized[1], "int8", available_mb=room)
         elif kind == "voice":
             one = voice.backend()
             need = 0 if one.loaded() else int(float(getattr(one, "NEED_GB", 50)) * 1024)
@@ -1658,6 +1731,22 @@ def job_fit(job: dict, room: int | None = None) -> dict | None:
         return None
     need, have = said.get("need_mb") or 0, said.get("available_mb") or room
     return {"fits": bool(said.get("fits")), "need_mb": need, "available_mb": have, "floor_mb": said.get("floor_mb") or floor}
+
+
+GOVERNED_KINDS = ("video", "studio", "long")  # with swap.KINDS, remake.KINDS and layers.KINDS: the jobs that start the renderer
+
+
+def governed_start(kind: str) -> bool:
+    """Whether this job starts the studio's ComfyUI under a workload governor (SPARK_GOVERNOR): a job that starts the H3
+    renderer while it is not running. A running renderer holds its reservation already; Bolt may stay beside it."""
+
+    if not os.environ.get("SPARK_GOVERNOR") or kind not in GOVERNED_KINDS + swap.KINDS + remake.KINDS + faces.KINDS + layerlab.KINDS + layers.KINDS:
+        return False
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{os.environ.get('SPARK_COMFY_PORT', '8191')}/system_stats", timeout=1):
+            return False
+    except (OSError, ValueError):
+        return True
 
 
 def memory_of(params: dict, env: dict, frames: int, lora: bool, found: dict | None = None, available_mb: int | None = None) -> dict:
@@ -1831,6 +1920,14 @@ def build(kind: str, params: dict, job_id: str, room: bool = True) -> tuple[list
         return built
     if kind in swap.KINDS:  # Character Swap, a Library action on a clip (swap.py: spark/spark_swap.py)
         return swap_build(kind, params, job_id)
+    if kind in remake.KINDS:  # Remake, a Library action on a clip (remake.py: spark/spark_remake.py)
+        return remake_build(kind, params, job_id)
+    if kind in faces.KINDS:  # Fix far faces, a Library action on a clip (faces.py: spark/spark_faces.py)
+        return faces_build(kind, params, job_id)
+    if kind in layerlab.KINDS:  # Layer Lab, a Library action on a clip (layerlab.py: spark/spark_layerlab.py)
+        return layerlab_build(kind, params, job_id)
+    if kind in layers.KINDS:  # Layers, a Library action on a clip (layers.py: spark/spark_layers.py)
+        return layers_build(kind, params, job_id)
     if kind in sound.KINDS:  # a sound effect or a clip's foley (sound.py)
         return sound_build(kind, params, job_id)
     if kind in train.KINDS:  # a LoRA trained on this Spark (train.py: spark/train_lora.py)
@@ -1930,6 +2027,9 @@ def build(kind: str, params: dict, job_id: str, room: bool = True) -> tuple[list
             if params.get("ref_turbo"):
                 env["REF_TURBO"] = "1"
         env.update(passes(chosen, SPARK or (fast_h3 and not pictures)))  # Ref2VA runs on MiniMax H3
+        flow_passes = lora_flows.passes(params.get("loras")) if pictures and styles and not params.get("ref_turbo") else None
+        if flow_passes and "STEPS" not in env and "POINTS" not in env:  # the LoRA author's own passes (Style Transfer: 28)
+            env.update(passes({"STEPS": str(flow_passes)}, SPARK))
         fits = memory_of(params, env, frames, bool(styles), pictures) if room else {"fits": True}
         if not fits["fits"]:
             raise HTTPException(400, fits["reason"])
@@ -1996,12 +2096,22 @@ def export(job: dict) -> None:
         cut = f"start={start}" + (f":end={end}" if end > start else "")  # Out 0 (or before In) plays to the clip's end
         span = f"trim={cut},setpts=PTS-STARTPTS," if start > 0 or end > start else ""
         aspan = f"atrim={cut},asetpts=PTS-STARTPTS," if start > 0 or end > start else ""
-        length = (end - start) if end > start else max(float(clip.get("duration", 5.0)) - start, 0.1)
+        sound, duration = clip.get("sound"), clip.get("duration")
+        if sound is None or (duration is None and not end > start):
+            # a timeline from the Editor or a rough cut may not say: a title or graphics card has no sound, and the
+            # silence laid under it must be as long as the card, or the join waits for the longer of the two
+            try:
+                info = probe(clip["path"])
+                sound = info["sound"] if sound is None else sound
+                duration = info["duration"] if duration is None else duration
+            except Exception:
+                sound = True if sound is None else sound
+        length = (end - start) if end > start else max(float(duration or 5.0) - start, 0.1)
         fade = min(0.08, length / 4)
         filters.append(f"[{index}:v]{span}scale={width}:{height}:force_original_aspect_ratio=decrease,"
                        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={FPS}[v{index}]")
         audio = f"[{index}:a]{aspan}"
-        if WINDOWS and not clip["sound"]:
+        if not sound:
             audio = f"anullsrc=r=48000:cl=stereo,atrim=duration={length},"
         layout = ",aformat=channel_layouts=stereo" if WINDOWS else ""
         filters.append(f"{audio}afade=t=in:d={fade},afade=t=out:st={max(length - fade, 0)}:d={fade},"
@@ -2028,6 +2138,18 @@ def export(job: dict) -> None:
         mixed.replace(target)
         job["soundtrack"] = laid
         job["log"] += f"[tensorfold] soundtrack: {json.dumps(laid)}\n"
+        job["progress"] = None
+    if params.get("loudness") in music.LOUDNESS:  # the whole film brought to a delivery loudness (music.level), after the song
+        job["progress"] = {"stage": "setting the loudness", "at": 0, "of": 1}
+        levelled = target.with_suffix(".level.mp4")
+        said = music.level(target, levelled, params["loudness"], log=lambda line: job.update(log=job["log"] + line))
+        if levelled.is_file():
+            levelled.replace(target)
+        job["loudness"] = said
+        job["log"] += ("[tensorfold] loudness: the export has no sound to measure\n" if said["before_lufs"] is None else
+                       f"[tensorfold] loudness: {said['before_lufs']:.1f} LUFS as mixed, " +
+                       (f"{'raised' if said['gain_db'] > 0 else 'lowered'} by {abs(said['gain_db']):g} dB to {said['lufs']:.1f} LUFS"
+                        if said["gain_db"] else "left as it is") + f" (the {params['loudness']} level is {music.LOUDNESS[params['loudness']]:g})\n")
         job["progress"] = None
 
 
@@ -2306,6 +2428,169 @@ def shot_checked(job: dict, clip: Path, env: dict) -> bool:
     return job["status"] != "cancelled"
 
 
+def layers_recast_plan(params: dict) -> dict | None:
+    """A Layer Lab final whose colour swatch Remake draws again (layers.py, RECAST): the bundle, its info, the painted
+    layers and Remake's frames; None for the instant final (asked for, no swatch, a short clip, no Remake here)."""
+
+    if not SPARK or params.get("instant") or not isinstance(params.get("edits"), dict):
+        return None
+    try:
+        folder = layers_build.bundle_of(params.get("bundle"))
+        info = json.loads((folder / "layers.json").read_text())
+    except (HTTPException, OSError, ValueError):
+        return None
+    items, frames = layers.painted(info, params["edits"]), layers.recast_frames(info)
+    if not items or not frames or remake_build.missing("edit", "int8"):
+        return None
+    return {"folder": folder, "info": info, "items": items, "frames": frames}
+
+
+def layers_recast(job: dict, plan: dict) -> bool:
+    """A Layer Lab final with a colour swatch: the clip with every other edit, its first frame recoloured by the picture
+    editor, then Remake (edit mode) carries that frame through the clip, so the colour is real cloth. False when
+    cancelled. The quick recolour stands in when the picture editor cannot run here."""
+
+    params = job["params"]
+    prompt, change, keep = layers.recast_words(plan["items"])
+    plain = {**params, "edits": layers.without_paint(params["edits"], plan["items"])}
+    command, env, outputs = layers_build("layers-render", plain, job["id"])
+    if not run(job, command, env, "the other edits · "):
+        return False
+    final = Path(outputs[0])
+    base = final.with_name(final.stem + "-before-colour.mp4")
+    shutil.move(str(final), str(base))
+    still = final.with_name("first-frame.png")
+    frame_at(base, still, 0)
+    try:
+        command, env, made = edit_build({"image": relative(still), "prompt": prompt}, job["id"])
+    except HTTPException as error:  # no picture editor here: the quick recolour
+        job["log"] += f"[layers] the colour is the quick one: {error.detail}\n"
+        base.unlink(missing_ok=True)
+        still.unlink(missing_ok=True)
+        command, env, outputs = layers_build("layers-render", params, job["id"])
+        if not run(job, command, env):
+            return False
+        job["outputs"] = [relative(Path(p)) for p in outputs if Path(p).is_file()]
+        return True
+    job["log"] += f"[layers] the first frame recoloured: {prompt}\n"
+    if not run(job, command, env, "colour on the first frame · "):
+        return False
+    picture = next((Path(p) for p in made if Path(p).suffix == ".png" and Path(p).is_file()), None)
+    if picture is None:
+        raise RuntimeError("the picture editor wrote no picture")
+    keyframe = final.with_name("first-frame-coloured.png")
+    shutil.move(str(picture), str(keyframe))
+    if picture.parent != final.parent and picture.parent.name.endswith(job["id"].rsplit("-", 1)[-1]):
+        shutil.rmtree(picture.parent, ignore_errors=True)  # the editor's own folder held only this picture
+    still.unlink(missing_ok=True)
+    seconds = plan["frames"] / remake.FPS
+    if plan["frames"] < plan["info"]["frames"] - 2:
+        job["log"] += f"[layers] Remake takes at most {seconds:.1f} s: the final is the first {seconds:.1f} s of the clip\n"
+    command, env, made = remake_build("remake", {"mode": "edit", "video": relative(base), "pictures": [relative(keyframe)],
+                                                 "pins": [0], "start": 0, "frames": plan["frames"], "size": layers.RECAST_SIZE,
+                                                 "change": change, "keep": keep}, job["id"])
+    try:
+        if not run(job, command, env, "Remake draws the colour · "):
+            return False
+    finally:
+        shutil.rmtree(HOME / "renders" / f".remake-{job['id']}", ignore_errors=True)
+    drawn = Path(made[0])
+    if not drawn.is_file():
+        raise RuntimeError("Remake wrote no clip")
+    shutil.move(str(drawn), str(final))
+    if drawn.parent != final.parent:
+        shutil.rmtree(drawn.parent, ignore_errors=True)  # Remake's own folder for this job, empty now
+    for left in final.parent.glob(base.stem + ".*"):  # the clip without the colour, and what was written beside it
+        left.unlink(missing_ok=True)
+    job["outputs"] = [relative(final)] + [relative(Path(p)) for p in outputs[1:] if Path(p).is_file()]
+    return True
+
+
+def layers_fill(job: dict) -> bool:
+    """Layer Lab, behind what is hidden or moved: one frame of the clip with those things taken out by the picture
+    editor (no editor where a frame already shows their places empty), carried through the clip as the plate
+    (layers.py, spark_layers.py fill). False when cancelled."""
+
+    params = job["params"]
+    folder = layers_build.bundle_of(params.get("bundle"))
+    command, env, _ = layers_build("layers-clean", {**params, "step": "frame"}, job["id"])
+    if not run(job, command, env, "the frame · "):
+        return False
+    plan = json.loads((folder / "fill.json").read_text())
+    clean = folder / "fill-clean.png"
+    clean.unlink(missing_ok=True)
+    if plan.get("edit"):
+        prompt = layers.fill_words(plan.get("words") or [])
+        try:
+            command, env, made = edit_build({"image": relative(folder / "fill-frame.png"), "prompt": prompt}, job["id"])
+        except HTTPException as error:
+            raise RuntimeError("Filling in behind a thing that never leaves its place needs the picture editor: " + str(error.detail))
+        job["log"] += f"[layers] one frame, cleaned by the picture editor: {prompt}\n"
+        if not run(job, command, env, "the picture editor · "):
+            return False
+        picture = next((Path(p) for p in made if Path(p).suffix == ".png" and Path(p).is_file()), None)
+        if picture is None:
+            raise RuntimeError("the picture editor wrote no picture")
+        shutil.move(str(picture), str(clean))
+        if picture.parent != folder and picture.parent.name.endswith(job["id"].rsplit("-", 1)[-1]):
+            shutil.rmtree(picture.parent, ignore_errors=True)  # the editor's own folder held only this picture
+    else:
+        job["log"] += "[layers] a frame of the clip shows the place empty: no picture editor needed\n"
+    step = {**params, "step": "fill", **({"picture": relative(clean)} if clean.is_file() else {})}
+    command, env, outputs = layers_build("layers-clean", step, job["id"])
+    if not run(job, command, env, "carried through the clip · "):
+        return False
+    job["outputs"] = [relative(Path(p)) for p in outputs if Path(p).is_file()]
+    return True
+
+
+def remove_clean(job: dict, params: dict) -> dict | None:
+    """Remove a person: the clean first frame the removal starts from, made by the picture editor from the clip's own
+    first frame (the person and what they hold taken out of one sharp picture). Measured: a frame built from the
+    clip's other frames is soft and can still hold someone, and the removal carries that through its first second.
+    Where the editor cannot be used the remover builds the frame as before. The settings to render with, or None when
+    cancelled."""
+
+    folder = HOME / "masks" / job["id"]
+    folder.mkdir(parents=True, exist_ok=True)
+    first = folder / "person_first.png"
+    try:
+        done = subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(inside(str(params.get("video") or ""))), "-frames:v", "1", str(first)],
+                              capture_output=True, text=True, env=environment({}), timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        return params
+    if done.returncode or not first.is_file():
+        return params
+    prompt = actions.clean_words(params.get("person"), params.get("also"))
+    try:
+        command, env, made = edit_build({"image": relative(first), "prompt": prompt}, job["id"])
+    except HTTPException as error:
+        job["log"] += f"[studio] the clean first frame is built from the clip: the picture editor cannot be used ({error.detail})\n"
+        return params
+    job["log"] += f"[studio] the clean first frame, by the picture editor: {prompt}\n"
+    if not run(job, command, env, "the clean first frame · "):
+        return None
+    picture = next((Path(p) for p in made if Path(p).suffix == ".png" and Path(p).is_file()), None)
+    if picture is None:
+        job["log"] += "[studio] the picture editor wrote no picture: the clean first frame is built from the clip\n"
+        return params
+    clean = folder / "person_given.png"
+    shutil.move(str(picture), str(clean))
+    if picture.parent != folder and picture.parent.name.endswith(job["id"].rsplit("-", 1)[-1]):
+        shutil.rmtree(picture.parent, ignore_errors=True)  # the editor's own folder held only this picture
+    return {**params, "clean_frame": relative(clean)}
+
+
+def beat_of(beats: list, index: int, pieces: int) -> str:
+    """What happens in piece `index` of a long video, from its story beats: one line a piece, the last line holding
+    for the pieces after it. With more lines than pieces the lines are shared out in order, so none is dropped (three
+    lines for a video of two pieces: the second piece gets the last two, one after the other)."""
+
+    if len(beats) <= pieces:
+        return beats[min(index, len(beats) - 1)].rstrip(".")
+    return ", then ".join(line.rstrip(".") for line in beats[index * len(beats) // pieces:(index + 1) * len(beats) // pieces])
+
+
 def long_take(job: dict) -> bool:
     """A video longer than one clip: render it piece by piece, each opening on the last frame of the one before, and join."""
 
@@ -2319,8 +2604,8 @@ def long_take(job: dict) -> bool:
     image, clips = params.get("image"), []
     for index, seconds in enumerate(pieces):
         prompt = params["prompt"]
-        if beats:  # one line per piece says what happens in it; the last line holds for the rest
-            beat = f"In this part of the video: {beats[min(index, len(beats) - 1)].rstrip('.')}."
+        if beats:  # one line per piece says what happens in it
+            beat = f"In this part of the video: {beat_of(beats, index, len(pieces))}."
             prompt = prompt.replace("[Shot 1] ", f"[Shot 1] {beat} ", 1) if "[Shot 1] " in prompt else f"{beat} {prompt}"
         if index:
             still = folder / f"seg{index:03d}_first.jpg"
@@ -2371,7 +2656,7 @@ def local_ram_need(job: dict) -> int | None:
         card = memory_guard.device()
         if (room.get("route") == "int8" and card and card["total_mb"] >= 96000
                 and memory_guard.room_budget_mb() is None and not found and not params.get("loras")
-                and not params.get("text_encoder") and os.environ.get("TEXT_ENCODER", "regular") in ("", "regular")
+                and params.get("text_encoder") in (None, "", "regular") and os.environ.get("TEXT_ENCODER", "regular") in ("", "regular")
                 and os.environ.get("SPARK_ENGINE", "tensorfold") == "tensorfold"
                 and sized.get("SPARK_BASE") != "h3" and os.environ.get("SPARK_BASE") != "h3"
                 and frames <= 243 and (room.get("rows") or 0) <= 75336
@@ -2387,6 +2672,18 @@ def local_ram_need(job: dict) -> int | None:
         room = memory_guard.sound_check(route, float(seconds))
     elif kind in swap.KINDS:
         room = memory_guard.swap_check(int(params.get("quality") or swap.QUALITY), weights=swap_build.weights())
+    elif kind == "layers-render" and (recast := layers_recast_plan(params)):
+        room = memory_guard.remake_check(layers.RECAST_SIZE, recast["frames"], "int8")
+    elif kind in remake.KINDS:
+        room = memory_guard.remake_check(int(params.get("size") or remake.SIZE), int(params.get("frames") or 124),
+                                         "bf16" if params.get("loras") else params.get("weights") or "int8")
+    elif kind in faces.KINDS:
+        room = memory_guard.faces_check(faces_frames(params), faces_build.weights(bool(params.get("picture"))))
+    elif kind in layerlab.KINDS:
+        sized = layerlab_measured(params)
+        if sized is None:
+            return None
+        room = memory_guard.remake_check(sized[0], sized[1], "int8")
     elif kind in train.KINDS:
         return int(train.NEED_GB * 1024)
     else:
@@ -2476,6 +2773,8 @@ def perform_job(job: dict, worker: dict | None = None) -> None:
             if job["kind"] == "qualification" or gpu_kind and local_bounded:
                 if WINCUDA and windows_runtime.release_native():
                     job["log"] += "[studio] Native ComfyUI was unloaded before the bounded recipe.\n"
+        if job["params"].get("text_encoder_chosen") == "auto" and "text encoder:" not in job["log"]:
+            job["log"] += encoders.note(job["params"])
         # a Drama 3 server kept loaded after a voice take (voice.py) never stands beside a render here, nor MiniMax Music 3
         # kept loaded after a song (music.py): each is unloaded before any other job of this machine's queue
         if job["kind"] not in ("voice", "export", "soundtrack", "finish", "graphics", "hlg") and worker is None and not job.get("remote"):
@@ -2521,6 +2820,12 @@ def perform_job(job: dict, worker: dict | None = None) -> None:
                 return
             if params.get("silent"):  # the joined video, delivered silent like a single clip (hush)
                 hush(HOME / job["outputs"][0])
+        elif job["kind"] == "layers-render" and (recast := layers_recast_plan(params)):
+            if not layers_recast(job, recast):  # a colour swatch drawn again by the picture editor and Remake
+                return
+        elif job["kind"] == "layers-clean" and params.get("method") == "picture":
+            if not layers_fill(job):  # behind what is hidden or moved: one cleaned frame, carried through the clip
+                return
         elif job["kind"] == "voice":  # Fish Audio Drama 3 text to speech (voice.py), under the GPU lock
             if not voice_perform(job):
                 return
@@ -2531,6 +2836,11 @@ def perform_job(job: dict, worker: dict | None = None) -> None:
             if not music_soundtrack(job):
                 return
         else:
+            if (job["kind"] == "remove" and not params.get("clean_frame") and params.get("clean") != "clip" and worker is None
+                    and not job.get("remote") and not (WINDOWS or WIN32)):
+                params = remove_clean(job, params)   # one sharp frame without the person, for the removal to start from
+                if params is None:
+                    return
             done, env, outputs = take(job, params)
             if not done:
                 return
@@ -2600,6 +2910,14 @@ def perform_job(job: dict, worker: dict | None = None) -> None:
                     job["log"] += f"\n[studio] Could not save the qualification attempt: {error}\n"
             if job["kind"] in swap.KINDS:  # a cancelled or failed swap's frames do not stay behind
                 swap.tidy(HOME, job["id"])
+            if job["kind"] in remake.KINDS:  # nor a remake's cut part
+                shutil.rmtree(HOME / "renders" / f".remake-{job['id']}", ignore_errors=True)
+            if job["kind"] in faces.KINDS:  # nor a face fix's
+                shutil.rmtree(HOME / "renders" / f".faces-{job['id']}", ignore_errors=True)
+            if job["kind"] == "edit" and job["status"] == "done" and isinstance(job["params"].get("remake"), dict):
+                remake_build.follow(job)  # Remake in one press: the painted frame is done, the remake follows (remake.py)
+            if job["kind"] in layerlab.KINDS and job["status"] != "done":  # nor a Layer Lab step's half-made find, layer or edit
+                layerlab_tidy(job)
 
 
 def work() -> None:
@@ -2624,7 +2942,7 @@ threading.Thread(target=work, daemon=True).start()
 def public(job: dict) -> dict:
     out = {k: job.get(k) for k in ("id", "kind", "status", "title", "outputs", "progress", "error", "created",
                                     "started", "finished", "estimate", "engine", "qa", "passes", "pace", "source", "shot",
-                                    "negations", "sparks", "spark", "placement", "moved", "voice", "music", "soundtrack", "render")}
+                                    "negations", "sparks", "spark", "placement", "moved", "voice", "music", "soundtrack", "loudness", "render", "next")}
     # by this machine's clock: the page may be open on another one
     out["elapsed"] = (job.get("finished") or time.time()) - job["started"] if job.get("started") else None
     out["log"] = job["log"][-3000:]
@@ -2654,6 +2972,7 @@ def state() -> dict:
             "ref_media": ref2va_ready(), "reference_video_limit": REFERENCE_VIDEO_LIMIT,
             "reference_audio_limit": REFERENCE_AUDIO_LIMIT, "reference_total": REFERENCE_TOTAL,
             "text_encoders": sorted(text_encoders()),
+            "text_encoder_auto": encoders.SECOND in text_encoders(),  # a clip's encoder is chosen for it (encoders.py)
             # the picture models installed here, in the order the page offers them (IMAGE_MODELS)
             "image_models": [{"id": k, "label": IMAGE_MODELS[k][0], "note": IMAGE_MODELS[k][1]} for k in image_models()], "sharp": SHARP if "sharp" in PRESETS and "fh8" in QUALITIES else None, "custom": {"sides": CUSTOM_SIDES, "pixels": CUSTOM_PIXELS, "steps": CUSTOM_STEPS},
             "platform": machine()[0], "platform_label": machine()[1],
@@ -2780,6 +3099,18 @@ def compose_prompt(body: dict) -> dict:
             **negation.check_fields(body.get("fields", {}))}
 
 
+@app.post("/api/compose/steps")
+def compose_steps(body: dict) -> dict:
+    """A long clip's action with a time on each of its steps (timed), for the page's "Give the steps their times"."""
+
+    try:
+        seconds = float(body.get("seconds") or 0)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "seconds is a number") from None
+    action = str(body.get("action") or "")
+    return {"action": timed(action, seconds), "from": TIMED_FROM}
+
+
 @app.post("/api/prompt/check")
 def check_prompt(body: dict) -> dict:
     """What a finished video prompt forbids by name (negation.py): for a prompt typed or edited by hand, before it is
@@ -2850,6 +3181,8 @@ def export_clips(params: dict) -> None:
         for key in ("in", "out", "duration"):
             if clip.get(key) is not None and (isinstance(clip[key], bool) or not isinstance(clip[key], (int, float))):
                 raise HTTPException(400, f"a clip's {key} is a number of seconds")
+    if params.get("loudness") not in (None, "", "mixed", *music.LOUDNESS):
+        raise HTTPException(400, 'an export\'s loudness is "mixed" (as it is), "online" (-14 LUFS) or "broadcast" (-23 LUFS)')
 
 
 @app.post("/api/jobs")
@@ -2999,10 +3332,13 @@ def queue_job(body: dict) -> dict:
     if body.get("title") is not None and not isinstance(body.get("title"), str):
         raise HTTPException(400, "title is text")
     params = dict(body.get("params") or {})
-    if kind not in ("scout", "video", "studio", "export", "long", "edit") + actions.KINDS + swap.KINDS + sound.KINDS + finish.KINDS + graphics.KINDS:
+    if kind not in ("scout", "video", "studio", "export", "long", "edit") + actions.KINDS + swap.KINDS + remake.KINDS + faces.KINDS + layerlab.KINDS + layers.KINDS + sound.KINDS + finish.KINDS + graphics.KINDS:
         raise HTTPException(400, "unknown job kind")
     if WINCUDA and windows_cuda.unsupported(kind):  # refused when queued, with the reason: never sent to WSL or bash
         raise HTTPException(501, windows_cuda.unsupported(kind))
+    # where a second MiniMax H3 text encoder is installed, the studio may choose it when nobody named one (encoders.py):
+    # when whoever queued the clip says so, from the prompt's words, then from its meaning as a loaded local model reads it
+    params = encoders.choose(kind, params, text_encoders(), os.environ.get("TEXT_ENCODER", "regular"), encoder_think)
     placement = hub.placement(body.get("placement"), kind=kind)
     if kind == "long" and (params.get("last_image") or params.get("last_same") or params.get("last_frame_from")):
         raise HTTPException(400, "a last frame is for single clips: a long video is a chain of clips")
@@ -3012,7 +3348,7 @@ def queue_job(body: dict) -> dict:
             raise HTTPException(400, f"a long video is over {LONGEST} seconds and at most {max(LONG) // 60} minutes")
         pieces = plan(total, int(params.get("segment_seconds", LONGEST)))
         build("video", {**params, "seconds": pieces[0], "output": None}, "check")
-    if kind not in ("export", "edit", "foley") + actions.KINDS + swap.KINDS + finish.KINDS + graphics.KINDS and not (params.get("prompt") or "").strip():
+    if kind not in ("export", "edit", "foley") + actions.KINDS + swap.KINDS + remake.KINDS + faces.KINDS + layerlab.KINDS + layers.KINDS + finish.KINDS + graphics.KINDS and not (params.get("prompt") or "").strip():
         raise HTTPException(400, "a prompt is needed")
     if kind != "video" and params.get("references"):
         raise HTTPException(400, "reference pictures are for single clips")
@@ -3064,10 +3400,18 @@ def queue_job(body: dict) -> dict:
         body = {**body, "title": graphics_title(params)}
     if kind in swap.KINDS and not body.get("title"):
         body = {**body, "title": swap_title(params)}
+    if kind in remake.KINDS and not body.get("title"):
+        body = {**body, "title": remake_title(params)}
+    if kind in faces.KINDS and not body.get("title"):
+        body = {**body, "title": faces_title(params)}
+    if kind in layerlab.KINDS and not body.get("title"):
+        body = {**body, "title": layerlab_title(params)}
+    if kind in layers.KINDS and not body.get("title"):
+        body = {**body, "title": layers_title(kind, params)}
     job = {"id": job_id, "kind": kind, "status": "queued", "title": body.get("title") or (action_title(kind, params) if kind in actions.KINDS else sound_title(kind, params) if kind in sound.KINDS else kind), "params": params,
-           "source": action_source(kind, params) if kind in actions.KINDS else swap_source(params) if kind in swap.KINDS else sound_source(kind, params) if kind in sound.KINDS else None,
+           "source": action_source(kind, params) if kind in actions.KINDS else swap_source(params) if kind in swap.KINDS else remake_source(params) if kind in remake.KINDS else faces_source(params) if kind in faces.KINDS else layerlab_source(params) if kind in layerlab.KINDS else layers_source(kind, params) if kind in layers.KINDS else sound_source(kind, params) if kind in sound.KINDS else None,
            "outputs": [], "progress": None, "error": None, "log": "", "created": time.time(), "started": None,
-           "finished": None, "estimate": swap_estimate(params) if kind in swap.KINDS else clip_estimate(kind, params, referenced, ref_media)}
+           "finished": None, "estimate": swap_estimate(params) if kind in swap.KINDS else remake_estimate(params) if kind in remake.KINDS else faces_estimate(params) if kind in faces.KINDS else layerlab_estimate(params) if kind in layerlab.KINDS else layers_estimate(kind, params) if kind in layers.KINDS else clip_estimate(kind, params, referenced, ref_media)}
     if placement is not None:
         job["placement"] = placement
     if isinstance(body.get("sender"), str) and body["sender"].strip():
@@ -3207,7 +3551,9 @@ async def upload(file: UploadFile = File(...)) -> dict:
     # .safetensors: a LoRA for the hub; sound files: reference audio
     if suffix not in (".png", ".jpg", ".jpeg", ".webp", ".safetensors") + VIDEO_SUFFIXES + AUDIO_SUFFIXES:
         raise HTTPException(400, "images (png, jpg, webp), videos (mp4, mov) and sound (wav, mp3, m4a, aac, flac, ogg) only")
-    target = HOME / "uploads" / f"{uuid.uuid4().hex[:10]}{suffix}"
+    # the file's own name stays readable after a unique start: the picker's search finds it by that
+    named = re.sub(r"[^\w. -]+", "", Path(file.filename or "").stem).strip(" .")[:60]
+    target = HOME / "uploads" / (f"{uuid.uuid4().hex[:10]}-{named}{suffix}" if named else f"{uuid.uuid4().hex[:10]}{suffix}")
     with open(target, "wb") as handle:
         shutil.copyfileobj(file.file, handle)
     return {"path": relative(target)}
@@ -3328,7 +3674,7 @@ def organize_run(body: dict | None = None) -> dict:
 
 
 @app.get("/api/library")
-def library() -> list[dict]:
+def library(limit: int = 400) -> list[dict]:
     """Every clip, still, voice line, song and sound effect under the studio folder, newest first."""
 
     found = []
@@ -3346,7 +3692,7 @@ def library() -> list[dict]:
                               else "image", "folder": folder, "modified": stat.st_mtime,
                               "size": stat.st_size})
     found += library_sounds()
-    found = sorted(found, key=lambda item: -item["modified"])[:400]
+    found = sorted(found, key=lambda item: -item["modified"])[:max(1, min(int(limit), 20000))]  # the picker (picker.js) asks for all of it
     made = hub.takes()  # which Spark rendered a clip, and at which seed (sparks.py)
     failed = failed_takes()
     for item in found:
@@ -3616,10 +3962,14 @@ def get_project(project_id: str) -> dict:
     file = project_file(project_id)
     if not file.is_file():
         raise HTTPException(404, "no such project")
-    try:
-        return json.loads(file.read_text())
-    except (OSError, ValueError):
-        raise HTTPException(404, "the project file could not be read")
+    with review.project_lock(project_id):
+        try:
+            data = json.loads(file.read_text())
+        except (OSError, ValueError):
+            raise HTTPException(404, "the project file could not be read")
+        if review.stamp_timeline(data, data):  # a project from before placements had ids: they are given once, and kept
+            review.write_json(file, data)
+    return data
 
 
 @app.put("/api/projects/{project_id}")
@@ -3628,9 +3978,16 @@ def save_project(project_id: str, body: dict) -> dict:
     if not file.is_file():
         raise HTTPException(404, "no such project")
     body["id"] = project_id
-    fresh = file.with_name(f"{file.name}.{uuid.uuid4().hex[:8]}.new")  # written beside it and swapped in: a reader never sees half a file, a second saver never steals this temp
-    fresh.write_text(json.dumps(body, indent=1))
-    fresh.replace(file)
+    expected = body.pop("expectedTimelineRevision", None)  # optional: a page that sends it is refused when the timeline changed under it
+    with review.project_lock(project_id):  # held through the write, so a clip replaced meanwhile (review.replace_clip) is not overwritten
+        try:
+            previous = json.loads(file.read_text())
+        except (OSError, ValueError):
+            previous = None
+        if expected is not None and isinstance(previous, dict) and expected != review.timeline_revision(previous):
+            raise HTTPException(409, "the timeline changed since this page read it: reload and try again")
+        review.stamp_timeline(body, previous)  # each placement keeps its id, and a new one gets its id and its source's hash
+        review.write_json(file, body)  # written beside it and swapped in: a reader never sees half a file, a second saver never steals its temp
     return body
 
 
@@ -3814,6 +4171,28 @@ def slate_room(plan: dict, lora: bool) -> dict:
     return memory_of(plan, sized, int(plan["frames"]), lora, {"pictures": plan["references"], "videos": []} if plan.get("references") else None)
 
 
+def review_made(path: str) -> dict | None:
+    """The queue's record of the job a Library clip came from (its kind, and the clip it was made from), for review.py."""
+
+    for job in list(jobs.values()):
+        if path in (job.get("outputs") or []):
+            return {"kind": job.get("kind"), "source": job.get("source")}
+    return None
+
+
+def review_look(picture: Path, ask: str) -> str:
+    import captions
+    return captions.ask_model(picture, ask)
+
+
+def review_think(ask: str) -> str:
+    import captions
+    return captions.ask_words(ask)
+
+
+app.include_router(review.attach(HOME, inside, media_seconds, frame=frame_at, look=review_look, think=review_think, made=review_made))
+import slate_pictures  # noqa: E402  (Slate's picture brain: MiniMax-H3-Image prompts by MiniMax's own guide)
+app.include_router(slate_pictures.router)
 app.include_router(slate.attach(HOME, DURATIONS, compose, compose_references, REFERENCE_LIMIT,
                                 lambda: {"ref2va": ref2va_ready(), "ref2va_turbo": ref2va_turbo_ready()}, slate_room, within=inside))
 import director  # noqa: E402  (the Director: a logline to a checked, cut film, beside this file)
@@ -3997,9 +4376,37 @@ action_router, action_build, action_title, action_source = actions.attach(
 import swap  # noqa: E402  (Character Swap: the person in a part of a clip replaced by a character, a Library action, beside this file)
 swap_router, swap_build, swap_title, swap_source, swap_estimate = swap.attach(HOME, PACK, SPARK, inside, relative, media_seconds, held_room)
 app.include_router(swap_router)
+import remake  # noqa: E402  (Remake: Viggle Remake recasts people or changes things in a part of a clip, a Library action, beside this file)
+remake_router, remake_build, remake_title, remake_source, remake_estimate = remake.attach(HOME, PACK, SPARK, inside, relative, media_seconds,
+                                                                                          held_room, lora_resolve, lora_lead,
+                                                                                          queue=lambda body: queue_job(body), frame=lambda body: take_frame(body))
+app.include_router(remake_router)
+import faces  # noqa: E402  (Fix far faces: one person's small, smeared face drawn again and pasted back, a Library action, beside this file)
+faces_router, faces_build, faces_title, faces_source, faces_estimate = faces.attach(HOME, PACK, SPARK, inside, relative, media_seconds, held_room,
+                                                                                look=lambda picture, ask: review_look(picture, ask))
+
+
+def faces_frames(params: dict) -> int:
+    """How many frames a face fix's clip has (the faces of the clip are kept from the look the panel took), or 124."""
+
+    try:
+        return int(faces_build.scan(inside(str(params.get("video") or "")))["found"]["frames"])
+    except (HTTPException, OSError, KeyError, TypeError, ValueError):
+        return 124
+
+
+app.include_router(faces_router)
+import layerlab  # noqa: E402  (Layer Lab: find a thing in a finished shot, make it a layer, delete or move it, a Library action, beside this file)
+layerlab_router, layerlab_build, layerlab_title, layerlab_source, layerlab_estimate, layerlab_measured, layerlab_tidy = layerlab.attach(HOME, PACK, SPARK, inside, relative, held_room)
+app.include_router(layerlab_router)
+import layers  # noqa: E402  (Layers: a clip split into layers by words, recoloured, hidden, written on, a Library action, beside this file)
+layers_router, layers_build, layers_title, layers_source, layers_estimate = layers.attach(HOME, PACK, SPARK, inside, relative, media_seconds,
+                                                                                          action_build.lora_file)
+app.include_router(layers_router)
 import sound  # noqa: E402  (sound effects and foley: Stable Audio Open and MMAudio, run locally, beside this file)
 sound_router, sound_build, sound_title, sound_source = sound.attach(HOME, PACK, SPARK, inside, relative, held_room, media_seconds)
 app.include_router(action_router)
+import encoders  # noqa: E402  (which text encoder a clip gets when nobody names one)
 import revise  # noqa: E402  (Restyle, Extend and Fix: work on a clip you already have, Library actions, beside this file)
 revise_router, revise_queue, revise_then = revise.attach(sys.modules[__name__])
 app.include_router(revise_router)

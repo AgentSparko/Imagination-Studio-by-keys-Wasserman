@@ -196,6 +196,96 @@ no node pack is installed for it and no code of anyone below is copied into this
   `1f7ecc75ded5df6da151d4d5eeee87b35161e3c2`, Apache License 2.0) so it loads a MiniMax H3 transformer without
   FastH3's gate weights, for the optional `SWAP_ENGINE=tensorfold` route. It is not applied by any installer.
 
+# Third-party notices: Remake
+
+"Remake" (`app/remake.py`, `app/static/remake.js`, `spark/spark_remake.py`, `spark/studio_remake/`,
+`spark/setup-remake.sh`) re-shoots a part of a clip with Viggle Remake on MiniMax H3. Nothing of Viggle's is copied into
+this repository: `spark/setup-remake.sh` downloads Viggle's files from their repository at a pinned revision, each
+checked against its SHA-256, and `spark/studio_remake` loads Viggle's node from its installed file and subclasses it.
+
+## Viggle Remake, by Viggle AI
+
+- <https://huggingface.co/Viggle/Viggle-Remake>, revision `21665fa7a1e038e0a5312fb15f37b18d0f06f117`.
+  Powered by Viggle Remake.
+- The ComfyUI node pack (`comfyui/ComfyUI-Viggle-Remake`), installed into ComfyUI's `custom_nodes` with Viggle's
+  `LICENSE-CODE` and `NOTICE` beside it: Apache License 2.0, Copyright © 2026 Viggle AI. The graph the studio sends
+  (`spark/spark_remake.py`) follows Viggle's `comfyui/workflows/remake_{swap,edit}_api.json`: the same nodes, the
+  manual sigmas of each mode, the keyframes held to sigma 0.9, euler.
+- The swap and edit LoRAs (`comfyui/viggle_remake_{swap,edit}_comfyui.safetensors`) and the merged int8 transformers
+  (`int8/viggle_remake_{swap,edit}_pruned_int8_convrot.safetensors`): Model Derivatives of MiniMax H3 under the
+  MiniMax H3 Community License Agreement (Viggle's `LICENSE`, downloaded beside them; their modifications are listed in
+  Viggle's `MODIFICATIONS.md`). Modifications and additions Copyright © 2026 Viggle AI. MiniMax H3 is licensed under
+  the MiniMax H3 Community License Agreement, Copyright © 2026 MiniMax. All Rights Reserved. The licence does not cover
+  use in the European Union, the United Kingdom, South Korea or the United States, and it requires MiniMax's written
+  authorization above US$20 million of annual revenue.
+- Viggle's model card asks that the model be used only on footage the user has the rights to change and on people who
+  have agreed, and that what is made be labelled as AI-generated; the panel says so.
+
+# Third-party notices: Fix far faces
+
+"Fix far faces" (`app/faces.py`, `app/static/faces.js`, `spark/spark_faces.py`, `spark/faces_core.py`,
+`spark/studio_faces/`, `spark/setup-faces.sh`) draws one person's small face in a clip again with MiniMax H3 and pastes
+it back. Nothing of anyone below is copied into this repository: `spark/setup-faces.sh` clones the node pack from its
+author's repository at a pinned commit and downloads the detector, checked against its SHA-256.
+
+## ComfyUI-H3-FaceRefine, by Carasibana
+
+- <https://github.com/Carasibana/ComfyUI-H3-FaceRefine>, commit `d8521d14fe0d721d80cd9417fff5a559cbc21aba`. MIT
+  License, Copyright © 2026 Carasibana. Cloned into ComfyUI's `custom_nodes` with its `LICENSE`.
+- The studio uses four of its nodes (the face crop, the start from the clip's frames, the per-frame strength and the
+  paste back) through ComfyUI's HTTP API. The graph (`spark/spark_faces.py`) is the studio's own.
+- Its optional Python requirements are not installed: a face detector and a face identity model of other licences,
+  and a cut detector. The studio finds the person itself and hands the pack their boxes, so it loads none of them.
+
+## H3 Face Fix, by PixelAI Labs
+
+- The rule that a small face is fixed whole and a close one not at all, with a fade between, is PixelAI Labs' (their
+  H3 Face Size Fade node, MIT). `spark/studio_faces` is the studio's own code for that rule; none of theirs is copied
+  or installed.
+
+## YuNet face detection, from the OpenCV Zoo
+
+- <https://github.com/opencv/opencv_zoo>, `models/face_detection_yunet/face_detection_yunet_2023mar.onnx` at commit
+  `48b10fa505aeb51fbd127fc60a5c660040e823b7`, SHA-256
+  `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4`. MIT License, Copyright © 2020 Shiqi Yu. Run
+  with OpenCV (Apache-2.0), which the studio already installs.
+
+## MiniMax H3
+
+- The redraw runs on weights the studio already has: MiniMax H3 Ref2VA with LightX2V's Turbo adapter, or FastH3
+  (see the notices of the Video tab). MiniMax H3 Community License: not licensed for use in the European Union, the
+  United Kingdom, South Korea or the United States. What is made should be labelled as AI-generated.
+
+# Third-party notices: Layers
+
+"Layers" (`app/layers.py`, `app/static/layers.js`, `spark/spark_layers.py`, `spark/layers_core.py`,
+`spark/studio_layers/`, `spark/setup-layers.sh`) splits a clip into layers by words. Its code is this pack's own and runs
+on ComfyUI's own SAM 3 and Depth Anything 3 nodes' models through ComfyUI's HTTP API; no node pack is installed for it
+and no code of anyone below is copied into this repository.
+
+## Depth Anything 3, by ByteDance Seed
+
+- **Depth Anything 3** (ByteDance Seed), <https://github.com/ByteDance-Seed/Depth-Anything-3>. The single-file build
+  `geometry_estimation/depth_anything_3_mono_large.safetensors` (SHA-256
+  `9b44eda5bedba5b4e125686fdb79d1db309c1b9785277576eb930f885b008f96`) of `Comfy-Org/Depth-Anything-3` on Hugging Face,
+  revision `8265be070134dc7459217308cdc03109bde199b0`, from `depth-anything/DA3MONO-LARGE`:
+  Apache License 2.0. Run by ComfyUI's own Depth Anything 3 model code.
+
+## SAM 3.1 (Meta)
+
+- The same build as under the Library's actions above (`Comfy-Org/sam3.1` at revision
+  `7bb8374780a725b4353ed31f3a9395c9742b5621`), SAM License, run by ComfyUI's own SAM 3 model code.
+
+## The remover
+
+- Drawing the background again under a hidden layer is the Library's Remove a person (Akatz Labs' H3 Relay and
+  Person Remover LoRA on MiniMax H3 Ref2VA), listed above, given the layers' matte.
+
+## Higgsfield Miracle
+
+- The idea of splitting a generated video into editable layers comes from Higgsfield's Miracle. Nothing of
+  Higgsfield's is used: the studio's version is built from the open models above.
+
 # Third-party notices: the Music tab
 
 The Music tab (app/music.py, app/static/music.js) makes songs with MiniMax-Music3. Nothing of the model is in this
@@ -472,3 +562,52 @@ installer downloads its pieces from the author's own page, at the version named 
 - <https://github.com/SYSTRAN/faster-whisper>. MIT License. With the CTranslate2 conversion `faster-whisper-large-v3-turbo`
   by Mobius Labs (MIT), it hears the spoken words for the QA gate's and Voice's checks. Installed from PyPI; if it is
   not there that check is skipped.
+
+# Third-party notices: Layer Lab
+
+`spark/layerlab/` is adapted from Layer Lab (<https://github.com/joshdaws/layer-lab>, commit
+`91bb2a6`), by Josh Daws, under the MIT License (kept beside the code as `spark/layerlab/LICENSE`). `frames.py`,
+`lock.py` and `sam.py` are unchanged; `pipeline.py` and `prompter.py` are changed to run as jobs of the studio's queue
+and to render through `spark/spark_remake.py`. `app/static/layerlab.js` is the studio's own panel, drawn after Layer
+Lab's page.
+
+```text
+MIT License
+
+Copyright (c) 2026 Josh Daws
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+# Third-party notices: the second MiniMax H3 text encoder
+
+`--second-encoder` (`oneshot-setup-cuda.sh`, DGX Spark and RTX Pro 6000 only) downloads one file that the Studio can
+choose for a FastH3 clip (`app/encoders.py`). Nothing of it is in this repository.
+
+## Qwen3-VL-32B-Heretic-MiniMax-H3-NVFP4, by sakamakismile (Lna-Lab)
+
+- `qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors` from `sakamakismile/Qwen3-VL-32B-Heretic-MiniMax-H3-NVFP4`
+  (<https://huggingface.co/sakamakismile/Qwen3-VL-32B-Heretic-MiniMax-H3-NVFP4>, revision
+  `2814607c9e6034e2cf2c76da82f996d179567551`), 15,683,129,587 bytes, SHA-256
+  `a166c7bbbe66a22065159e478335fee4a633c4a3e3bb34c8e8ac4cc91bf4996f`. Its model card gives the licence as
+  Apache License 2.0 and says licensing follows the upstream repositories, with MiniMax H3's own weights under the
+  MiniMax H3 Community License.
+- It is a mixed-precision NVFP4 re-quantization of `ethanfel/Qwen3-VL-32B-Ultra-Heretic-H3-ComfyUI-INT8-ConvRot`
+  (Apache License 2.0 on its model card), which is built from `llmfan46/Qwen3-VL-32B-Instruct-ultra-uncensored-heretic`
+  (Apache License 2.0 on its model card), itself made from `Qwen/Qwen3-VL-32B-Instruct` (Apache License 2.0).

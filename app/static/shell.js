@@ -10,8 +10,8 @@ function capWhy(kind) {
 // layout hides and orders the rooms (settings.js roomsShown); a hidden room stays in ⌘K.
 const GROUPS = [{ id: "apps", name: "", label: "Apps" }, { id: "engines", name: "Creative Engines" }, { id: "agent", name: "" }, { id: "vaults", name: "Studio Vaults" }];
 const ROOMS = [
-  // every tool as a one-click app (apps.js), above the engines
-  { id: "apps", group: "apps", name: "Apps", key: "", tabs: ["Apps"], says: "every tool as a one-click app" },
+  // every tool, and every look of the hub, as a one-click app (apps.js), above the engines; Train a LoRA is its second page
+  { id: "apps", group: "apps", name: "Apps & Looks", key: "8", tabs: ["Apps", "Train"], says: "every tool and every look as a one-click app" },
   { id: "video", group: "engines", name: "Video", key: "1", tabs: ["Video", "Create"], says: "clips with sound, long takes, references" },
   { id: "image", group: "engines", name: "Image", key: "2", tabs: ["Image", "Create"], says: "stills, scouts, edit a picture" },
   { id: "sound", group: "engines", name: "Sound", key: "3", tabs: ["Sound", "Voice", "Music", "Foley"], says: "voices, score and sound effects" },
@@ -20,12 +20,10 @@ const ROOMS = [
   { id: "cast", group: "engines", name: "Cast & Places", key: "", tabs: ["Cast & Places"], says: "a film's characters and locations, their pictures and LoRAs", fold: true },
   { id: "director", group: "engines", name: "Director", key: "", tabs: ["Director"], says: "a logline to a written, rendered, checked and cut film", fold: true },
   { id: "previs", group: "engines", name: "Previs", key: "5", tabs: ["Previs", "Motion Previs"], says: "motion from a clip, previs to guide a shot" },
-  { id: "graphics", group: "engines", name: "Motion graphics", key: "", tabs: ["Motion graphics"], says: "titles, lower thirds, captions, slideshows and music videos", fold: true },
   { id: "edit", group: "engines", name: "Edit", key: "6", tabs: ["Edit", "Editor", "Graphics", "Finish"], says: "the timeline, motion graphics, the final mix and what goes to Resolve" },
   { id: "night", group: "engines", name: "Night shift", key: "", tabs: ["Night shift"], says: "a batch rendered overnight, dailies in the morning", fold: true },
   { id: "agent", group: "agent", name: "Agent", key: "", tabs: ["Agent"], says: "ask your agent; it makes it with the studio" },
   { id: "library", group: "vaults", name: "Library", key: "7", tabs: ["Library"], says: "every take" },
-  { id: "looks", group: "vaults", name: "Looks", key: "8", tabs: ["Looks"], says: "LoRA styles for pictures and clips" },
   { id: "suite", group: "vaults", name: "Wasserman's Filmmaker Suite", short: "Filmmaker Suite", key: "9", tabs: ["Import"], says: "the entire Wasserman Filmmaker Suite of apps, built in" },
   { id: "nodes", group: "vaults", name: "Nodes", key: "", tabs: ["Nodes"], says: "a canvas of jobs, words to pictures to clips" },
   { id: "machine", group: "vaults", name: "Machine", key: "0", tabs: ["Machine", "Models", "Sparks", "Brains", "Updates"], says: "telemetry, Sparks, brains and updates" },
@@ -33,9 +31,14 @@ const ROOMS = [
   { id: "settings", group: "vaults", name: "Settings", key: ",", tabs: ["Settings"], says: "looks, layout, presets and connections" },
 ];
 const TAB_NAMES = { Home: "Home", Story: "Overview", Production: "Film", Image: "Overview", Video: "Overview", Create: "Create", Previs: "Overview", "Motion Previs": "Motion Previs",
-  Agent: "Ask your agent", Sound: "Overview", Voice: "Voice", Music: "Music", Foley: "Sound effects", Edit: "Overview", Editor: "Timeline", Graphics: "Graphics", Finish: "Finish",
-  Apps: "Apps", "Cast & Places": "Cast & Places", Director: "Director", "Motion graphics": "Motion graphics", "Night shift": "Night shift", Library: "Library", Looks: "Looks", Import: "Bring in & send out",
+  Agent: "Ask your agent", Sound: "Overview", Voice: "Voice", Music: "Music", Foley: "Sound effects", Edit: "Overview", Editor: "Timeline", Graphics: "Motion graphics", Finish: "Finish",
+  Apps: "Apps & Looks", Train: "Train a LoRA", "Cast & Places": "Cast & Places", Director: "Director", "Night shift": "Night shift", Library: "Library", Import: "Bring in & send out",
   Machine: "Telemetry", Models: "Models & weights", Sparks: "Sparks", Brains: "Brains & tools", Updates: "Updates", Tutorial: "Learn", Nodes: "Nodes", Settings: "Settings" };
+// a page that moved: an old link, a saved address or another module's name for it opens where it is now. Motion
+// graphics had a room of its own beside its tab in Edit; it is Edit's tab alone. Looks had a room of its own: every
+// look is a card of Apps & Looks now, and an old link to Looks opens that room on its looks alone
+const TAB_MOVED = { "Motion graphics": "Graphics", Looks: "Apps" };
+function tabNow(t) { if (t === "Looks" && typeof AP !== "undefined") { AP.looks = true; AP.mine = false; AP.cat = "all"; AP.q = ""; } return TAB_MOVED[t] || t; }
 // Create is shared by Image and Video: it sits in the room of what the prompt goes to
 const roomOf = t => t === "Create" ? ROOMS.find(r => r.id === (typeof C !== "undefined" && C.goes === "video" ? "video" : "image"))
   : ROOMS.find(r => r.tabs.includes(t)) || null;
@@ -85,12 +88,18 @@ const trashButton = (label, onclick, title = "Delete: move this file to trash") 
 const MARKS = { qwen: ["brand/qwen.svg", "Qwen"], flux: ["brand/bfl-white.svg", "FLUX3-K"], minimax: ["brand/minimax.svg", "MiniMax H3"], music3: ["brand/minimax.svg", "MiniMax-Music3"], yue: ["brand/yue.png", "YuE2"],
   fish: ["brand/fish-audio.svg", "Fish Audio Drama 3"], comfy: ["brand/comfyui.svg", "ComfyUI"], tensorfold: ["brand/tensorfold.webp", "TensorFold"],
   claude: ["brand/claude.svg", "Claude"], openai: ["brand/openai.svg", "ChatGPT"], codex: ["brand/codex.svg", "Codex"], gemini: ["brand/gemini.svg", "Gemini"], grok: ["brand/grok.svg", "Grok"],
-  hermes: ["brand/hermes-agent.png", "Hermes Agent"], nvidia: ["brand/nvidia.svg", "NVIDIA"] };
+  hermes: ["brand/hermes-agent.png", "Hermes Agent"], nvidia: ["brand/nvidia.svg", "NVIDIA"],
+  h3image: ["brand/minimax.svg", "MiniMax-H3-Image"], moss: ["brand/moss-image.svg", "MOSS-Image"] };
+// a picture model's mark (MARKS) by its id, null for one without a mark (SD-Turbo)
+const imageMark = id => /^flux/.test(id) ? "flux" : /^qwen/.test(id) ? "qwen" : id === "h3-image" ? "h3image" : /^moss/.test(id) ? "moss" : null;
+// the marks of this machine's picture models, one each: Qwen, FLUX3-K, MiniMax-H3-Image, MOSS-Image
+const imageMarks = () => [...new Set((typeof imageModels === "function" ? imageModels() : [{ id: "qwen" }, { id: "flux3k-fast" }])
+  .map(m => imageMark(m.id)).filter(Boolean))].map(id => mark(id, id === "qwen" ? "Qwen 2.1" : undefined));
 const mark = (id, label, big) => { const m = MARKS[id]; if (!m) return label || null; return el("span", { class: "mk" + (big ? " big" : "") }, el("img", { src: m[0], alt: "", width: big ? 40 : 18, height: big ? 40 : 18 }), label === "" ? null : label || m[1]); };
 // every change of page goes on the app's own stack (Back) and the browser's (its Back and Forward); a page reached
 // by the browser's Back (hashchange, opts.fromHash) is taken off the stack, not pushed again
 const PAGES_KEPT = 50;
-function go(t, opts = {}) { if (!TABS.includes(t)) return; moreClose(); const was = tab, h = SHELL.history;
+function go(t, opts = {}) { t = tabNow(t); if (!TABS.includes(t)) return; moreClose(); const was = tab, h = SHELL.history;
   if (t !== was) { if (opts.fromHash && h[h.length - 1] === t) h.pop();
     else if (!opts.back && h[h.length - 1] !== was) { h.push(was); if (h.length > PAGES_KEPT) h.splice(0, h.length - PAGES_KEPT); } }
   tab = t;
@@ -278,7 +287,7 @@ function telStart() {
 
 /* ---------- ⌘K ---------- */
 const PAL = { q: "", at: 0, items: [] };
-const lessonCount = () => { try { return lessons().length; } catch { return 23; } };
+const lessonCount = () => { try { return lessons().length; } catch { return 50; } };
 function palActions() { const a = (ico, label, hint, run, words = "") => ({ ico, label, hint, run, words: (label + " " + hint + " " + words).toLowerCase() });
   const create = (set, step = 0) => () => { Object.assign(C, set); C.step = step; sync(); C.prompt = ""; go("Create"); };
   return [
@@ -293,7 +302,7 @@ function palActions() { const a = (ico, label, hint, run, words = "") => ({ ico,
     a("settings", "Settings", "looks, layout, presets · ⌥,", () => typeof goSettings === "function" ? goSettings("appearance") : go("Settings"), "preferences appearance type size glow poster accent"),
     a("settings", "Studio layout", "Settings · show, hide, order rooms", () => typeof goSettings === "function" ? goSettings("layout") : go("Settings"), "sidebar rooms hide show order"),
     a("settings", "Connections", "Settings · subscriptions, local models", () => typeof goSettings === "function" ? goSettings("connections") : go("Settings"), "local model ollama lm studio vllm llama hermes oauth sign in"),
-    a("apps", "Apps", "every tool as a one-click app", () => go("Apps"), "apps gallery tools swap angles lipsync upscale captions"),
+    a("apps", "Apps & Looks", "every tool and every look as a one-click app", () => go("Apps"), "apps gallery tools swap angles lipsync upscale captions"),
     ...(typeof appsPalette === "function" ? appsPalette(a) : []),
     a("nodes", "Nodes", "a canvas of jobs", () => go("Nodes"), "graph comfyui canvas pipeline"),
     a("previs", "Motion Previs", "Previs", () => go("Motion Previs"), "pose depth skeleton motion reference"),
@@ -303,14 +312,14 @@ function palActions() { const a = (ico, label, hint, run, words = "") => ({ ico,
     a("cast", "Cast & Places", "Creative Engines · characters and locations", () => go("Cast & Places"), "bible characters cast locations places faces sheets dialogue"),
     a("director", "Director", "Creative Engines · a logline to a cut film", () => go("Director"), "direct logline whole film automatic"),
     a("night", "Night shift", "Creative Engines · render overnight", () => go("Night shift"), "overnight tonight batch dailies sleep render the rest"),
-    a("graphics", "Motion graphics", "Creative Engines · titles, captions, slideshows", () => go("Motion graphics"), "titles lower third captions slideshow music video kinetic type hyperframes"),
+    a("graphics", "Motion graphics", "Edit · titles, captions, slideshows", () => go("Graphics"), "titles lower third captions slideshow music video kinetic type hyperframes"),
     a("edit", "Finish", "Edit · the final cut and mix", () => go("Finish"), "final mix tesseract premiere after effects resolve"),
     a("story", "Rough cut", "Production · a film cut to a song", () => { if (typeof slateMode === "function") slateMode("slate", "rough"); else go("Production"); }, "rough cut beat song trailer resolve"),
-    a("train", "Train a LoRA", "Looks · from your own clips", () => { if (typeof LK !== "undefined") LK.train = true; go("Looks"); }, "train lora training character look"),
+    a("train", "Train a LoRA", "Apps & Looks · from your own clips", () => go("Train"), "train lora training character look"),
     a("library", "Restyle, extend or fix a clip", "Library · under every clip", () => go("Library"), "restyle extend fix revise"),
     a("suite", "Wasserman's Filmmaker Suite", "ScriptBreak · Cork Board · Blockout … built in", () => go("Import"), "import storyboard master canvas fountain suite send out"),
     a("library", "Library", "Studio Vaults", () => go("Library"), "files renders takes"),
-    a("looks", "Looks", "LoRA styles", () => go("Looks"), "lora hub style horror"),
+    a("looks", "Looks", "Apps & Looks · every LoRA", () => go("Looks"), "lora hub style horror"),
     a("edit", "Timeline", "Edit · Resolve export", () => go("Editor"), "editor fcpxml edl resolve"),
     a("machine", "Telemetry", "Machine", () => go("Machine"), "gpu memory temperature disk storage"),
     a("machine", "Sparks", "Machine", () => go("Sparks"), "workers multi spark"),
@@ -371,7 +380,7 @@ function shellStart() {
   // a player that leaves the page any other way (a list redrawn in place) is let go of too
   if (typeof MutationObserver === "function") new MutationObserver(list => { for (const m of list) for (const n of m.removedNodes) if (n.nodeType === 1 && !n.isConnected) releaseMedia(n); })
     .observe($("#view"), { childList: true, subtree: true });
-  window.addEventListener("hashchange", () => { palClose(); const t = decodeURIComponent(location.hash.slice(1)); if (TABS.includes(t) && t !== tab) go(t, { fromHash: true }); });
+  window.addEventListener("hashchange", () => { palClose(); const t = tabNow(decodeURIComponent(location.hash.slice(1))); if (TABS.includes(t) && t !== tab) go(t, { fromHash: true }); });
   if (S) { $("#plat").textContent = platName(); $("#mpill").title = (S.platform_label || platName()) + " · open the Machine room"; if (machineKind()) $("#mpill").setAttribute("data-machine", machineKind()); }
   if (typeof updatesWatch === "function") updatesWatch();
   telStart(); }
@@ -389,7 +398,7 @@ function takeSheet() {
   const row = (k, v) => el("div", { class: "kv", style: "padding:9px 0;border-bottom:1px solid var(--line)" }, el("span", {}, k), el("b", { style: "text-align:right;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:62%" }, v));
   const out = output() || { label: "" }, size = out.size ? out.size.join(" × ") : "";
   const startWord = { text: "text only", scout: "a scout image", own: "your picture", refs: "references" }[C.start];
-  const roll = () => { if (C.step !== 4) { C.step = 4; render(); window.scrollTo({ top: 0, behavior: "smooth" }); return; } const b = $("#view section.card button.hot"); if (b && !b.disabled) b.click(); else toast("Finish the steps marked on the left first"); };
+  const toRender = () => { C.step = 4; render(); window.scrollTo({ top: 0, behavior: "smooth" }); };
   if (video && !isLong()) showEstimate(C, est);
   return el("div", { class: "panel stack", style: "position:sticky;top:calc(var(--head) + var(--sub) + 18px);gap:16px" },
     el("div", { class: "kv" }, el("span", { class: "eyebrow" }, "Take sheet"), el("span", {}, "step " + (C.step + 1) + " of 5 · " + STEP_NAMES[C.step])),
@@ -400,12 +409,13 @@ function takeSheet() {
       row("Seed", String(C.seed)), lorasOf(C).length ? row("Looks", lorasOf(C).length + " LoRA" + (lorasOf(C).length > 1 ? "s" : "")) : null,
       isRef() ? row("References", refCount() + " of " + (S.reference_total || 12)) : null),
     est,
-    video ? el("button", { class: "hot", style: "width:100%", onclick: roll }, C.step === 4 ? "Roll this take" : "Go to Render →") : null,
+    // on the Render step the form's own "Queue this clip" is the one button
+    video && C.step !== 4 ? el("button", { class: "hot", style: "width:100%", onclick: toRender }, "Go to Render →") : null,
     el("div", { class: "note", style: "margin:0;font-size:13.5px" }, "The full controls stay on the left. A recipe only sets engine, passes and size."));
 }
 // what the prompt goes to, as one small control over Create: the Image and Video rooms open it already set
 function intentBar() { const opts = { video: "Video with sound", image: "Image", edit: "Edit a picture" };
-  const marks = C.goes === "video" ? [mark("minimax"), S && S.platform === "spark" ? mark("comfy") : null, mark("tensorfold")] : [mark("qwen", "Qwen 2.1"), mark("flux")];
+  const marks = C.goes === "video" ? [mark("minimax"), S && S.platform === "spark" ? mark("comfy") : null, mark("tensorfold")] : imageMarks();
   return el("div", { class: "createbar" }, el("span", { class: "eyebrow" }, "The prompt goes to"),
     el("div", { class: "seg-ctl", role: "tablist", "aria-label": "The prompt goes to" }, Object.entries(opts).map(([k, label]) => el("button", { type: "button", role: "tab", "aria-selected": C.goes === k ? "true" : "false", class: C.goes === k ? "on" : "",
       onclick: () => { if (C.goes === k) return; C.goes = k; C.step = 0; changed(); } }, label))),

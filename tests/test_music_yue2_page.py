@@ -25,10 +25,10 @@ def test_the_picker_starts_on_the_default_and_each_engine_shows_its_licence():
     """)
     if got is None:
         return
-    assert got["title"] == "Music · YuE2" and "CC BY-NC 4.0" in got["text"] and "writes the song's score" in got["text"]
+    assert got["title"].strip() == "Music · YuE2" and "CC BY-NC 4.0" in got["text"] and "writes the song's score" in got["text"]
     assert "[Interlude]" in got["text"] and "The studio's default here" in got["text"]
     assert got["buttons"] == [["YuE2", "on", "true"], ["MiniMax Music 3", "", "false"]]
-    assert got["title3"] == "Music · MiniMax-Music3" and "MiniMax-Music3 Community License" in got["text3"] and "This song only" in got["text3"]
+    assert got["title3"].strip() == "Music · MiniMax-Music3" and "MiniMax-Music3 Community License" in got["text3"] and "This song only" in got["text3"]
     assert got["sent3"]["engine"] == "music3" and got["sent"]["engine"] == "yue2" and "live" not in got["sent"]
     assert "Not available here." in got["off"] and "No YuE2 weights here" in got["off"] and "YuE2 (not ready)" in got["off"]
 

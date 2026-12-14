@@ -806,7 +806,8 @@ def loaded_engines() -> list:
 def guard_route(params: dict) -> str:
     """The memory guard's route for a queued song (memory_guard.music_check)."""
 
-    return getattr(engine(params.get("engine") or "music3"), "guard_route", "music")
+    one = engine(params.get("engine") or "music3")
+    return one.route_for(params) if hasattr(one, "route_for") else getattr(one, "guard_route", "music")
 
 
 def room_mb() -> int | None:
@@ -843,7 +844,12 @@ def engine_state(name: str) -> dict:
                 "licence": mod.LICENCE, "seconds": mod.SECONDS, "defaults": {}, "ranges": {}, "sections": mod.SECTIONS,
                 "caption_limit": CAPTION_LIMIT, "lyrics_limit": LYRICS_LIMIT, "rtf": one.RTF, "music_db": MUSIC_DB,
                 "duck_db": DUCK_DB, "server": one.status(), "stream": False, "stream_lead": None, "fallback": None,
-                "weights": one.weights, "rate": 48000, "installed": not one.present() if SPARK else False}
+                "weights": one.weights, "rate": 48000, "installed": not one.present() if SPARK else False,
+                # the song models installed here (music_yue2.MODELS), the default first in its own field
+                "models": [{"id": key, "label": mod.MODELS[key][1], "note": mod.MODELS[key][4], "slower": one.slower(key),
+                            "runs_on": "PyTorch CUDA, full precision" if mod.MODELS[key][5] else one.label}
+                           for key in mod.models_here(one.model)],
+                "model": one.default_model(), "ftw_licence": mod.FTW_LICENCE}
     one = engine("music3")
     why = one.check()
     return {"available": not why, "why": why, "route": one.name, "label": one.label, "credit": CREDIT, "licence": LICENCE,
@@ -982,7 +988,10 @@ def perform(job: dict) -> bool:
         take.update(plan_s=measured.get("plan_s"), semantic_s=measured.get("semantic_s"), nar_s=measured.get("nar_s"),
                     vae_s=measured.get("vae_s"), tokens=measured.get("tokens"), cot=measured.get("cot"),
                     instrumental=bool(measured.get("instrumental")), truncated=measured.get("truncated"),
-                    weights=measured.get("weights"), score=relative(Path(score)) if score and Path(score).is_file() else None)
+                    weights=measured.get("weights"), yue2_model=measured.get("model") or params.get("yue2_model") or "3b",
+                    score=relative(Path(score)) if score and Path(score).is_file() else None)
+        if take["yue2_model"] == "ftw-4.6b":
+            take["credit"] = "YuE2-RS-FTW-4.6B (goldhub), from YuE2"
     if measured.get("stream"):  # played while it was made: when the first sound came and when the player was let start
         take.update(streamed=True, first_audio_s=measured.get("first_audio_s"), play_s=measured.get("play_s"), lead_s=measured.get("lead_s"))
     if params.get("asr") and sung(params["lyrics"]) and qa.ready()["transcript"]:
@@ -1048,6 +1057,51 @@ def peak_dbfs(path: Path) -> float | None:
     if not len(wave) or not float(np.abs(wave).max()):
         return None
     return round(20 * math.log10(float(np.abs(wave).max())), 2)
+
+
+LOUDNESS = {"online": -14.0, "broadcast": -23.0}  # integrated LUFS: what the video sites play at, and EBU R 128
+LIFT_DB = 12.0  # the most a quiet film is raised: a night scene's room tone is not made as loud as a shout
+
+
+def loudness_lufs(path: Path) -> float | None:
+    """How loud a file's sound is over its whole length (integrated loudness, EBU R 128), or None for silence."""
+
+    ffmpeg = tool("ffmpeg")
+    if not ffmpeg:
+        return None
+    done = subprocess.run([ffmpeg, "-hide_banner", "-nostats", "-i", str(path), "-vn", "-af", "ebur128", "-f", "null", "-"],
+                          capture_output=True, text=True, timeout=1800)
+    found = re.findall(r"\bI:\s*(-?\d+(?:\.\d+)?) LUFS", done.stderr)
+    value = float(found[-1]) if found else None
+    return None if value is None or value <= -69 else value
+
+
+def level(video: Path, target: Path, standard: str, log=None) -> dict:
+    """``video`` into ``target`` at a delivery loudness (LOUDNESS): one gain for the whole film, so its quiet and loud
+    parts keep their distance, a quiet film raised by LIFT_DB at most, no peak over PEAK_DBFS. The picture is copied.
+    Returns {"standard", "lufs", "before_lufs", "gain_db"}; with gain_db 0 nothing was written."""
+
+    goal, before = LOUDNESS[standard], loudness_lufs(video)
+    if before is None:
+        return {"standard": standard, "lufs": None, "before_lufs": None, "gain_db": 0.0}
+    gain = round(min(goal - before, LIFT_DB), 1)
+    if abs(gain) < 0.5:
+        return {"standard": standard, "lufs": before, "before_lufs": before, "gain_db": 0.0}
+    limit = PEAK_DBFS - 0.5
+    for _ in range(3):  # AAC can overshoot what the limiter let through: lower the limit and make it again
+        chain = f"volume={gain}dB,alimiter=limit={10 ** (limit / 20):.4f}:level=disabled:attack=2:release=40,aresample=48000"
+        done = subprocess.run([tool("ffmpeg"), "-v", "error", "-y", "-i", str(video), "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy",
+                               "-af", chain, "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-movflags", "+faststart", str(target)],
+                              capture_output=True, text=True, timeout=1800)
+        if done.returncode or not target.is_file():
+            raise RuntimeError("ffmpeg could not set the export's loudness: " + done.stderr.strip()[-300:])
+        peak = peak_dbfs(target)
+        if peak is None or peak <= PEAK_DBFS:
+            break
+        if log:
+            log(f"[tensorfold] loudness: peak {peak:+.2f} dBFS after AAC, limit lowered\n")
+        limit -= 0.7
+    return {"standard": standard, "lufs": loudness_lufs(target), "before_lufs": before, "gain_db": gain}
 
 
 def mix_filter(has_sound: bool, length: float, music_db: float, duck_db: float, limit_dbfs: float) -> str:
@@ -1151,7 +1205,9 @@ def render(body: dict) -> dict:
 
     params = checked(body)
     title = params["title"] or "Music: " + (sung(params["lyrics"])[:40] or params["caption"][:40])
-    return enqueue("music", title, params, engine(params["engine"]).estimate(params["seconds"]) + (20 if params["asr"] else 0))
+    one = engine(params["engine"])
+    seconds = one.estimate(params["seconds"], params["yue2_model"]) if params.get("yue2_model") else one.estimate(params["seconds"])
+    return enqueue("music", title, params, seconds + (20 if params["asr"] else 0))
 
 
 @router.get("/api/music/takes")

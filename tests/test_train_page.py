@@ -1,4 +1,4 @@
-"""Looks → Train a LoRA (app/static/train.js), run in node with the page's helpers stood in for:
+"""Apps & Looks → Train a LoRA (app/static/train.js), run in node with the page's helpers stood in for:
 python3 -m pytest tests/test_train_page.py. Skipped where node is not installed."""
 import json
 import subprocess
@@ -23,6 +23,8 @@ globalThis.jobCard = j => el("div", { class: "job", "data-job": j.id }, j.title,
 const text = node => node == null || node === false ? "" : typeof node !== "object" ? String(node) : Array.isArray(node) ? node.map(text).join(" ") : [node.attrs && node.attrs.placeholder, node.attrs && node.attrs.title, text(node.kids)].filter(Boolean).join(" ");
 globalThis.text = text;
 globalThis.el = (tag, attrs = {}, ...kids) => { const n = { tag, attrs, kids: kids.flat(), value: attrs.value || "", textContent: "" }; return n; };
+globalThis.pickButton = (label, o, attrs = {}) => el("button", { ...attrs }, label); globalThis.actChange = o => el("button", {}, "Change");
+globalThis.undoBar = () => null; globalThis.undoPanel = () => {}; globalThis.undoPick = o => o;
 globalThis.field = (label, node) => el("div", {}, el("label", {}, label), node);
 globalThis.choice = (obj, key, options, after) => el("div", { class: "choice" }, Object.entries(options).map(([v, [title, sub]]) => el("button", { class: String(obj[key]) === v ? "on" : "", onclick: () => { obj[key] = v; if (after) after(); } }, el("b", {}, title), sub)));
 const find = (node, test) => !node || typeof node !== "object" ? null : Array.isArray(node) ? node.map(n => find(n, test)).find(Boolean) || null : test(node) ? node : find(node.kids, test);
@@ -96,7 +98,7 @@ def test_a_running_run_shows_its_card_a_stopped_one_resumes_and_a_finished_one_i
       await button(find(page, n => n.attrs && n.attrs["data-run"] === "fog"), "Resume").attrs.onclick();
       await button(find(page, n => n.attrs && n.attrs["data-run"] === "rain"), "Try it").attrs.onclick();
       out.calls = calls.filter(c => c[0] !== "/api/train" && c[0] !== "/api/library").map(c => [c[0], c[1]]);""")
-    assert out["card"] and out["start"] and "stopped at step 400 of 1000" in out["page"] and "ready in Looks" in out["page"] and out["loads"] >= 1
+    assert out["card"] and out["start"] and "stopped at step 400 of 1000" in out["page"] and "ready in My looks" in out["page"] and out["loads"] >= 1
     assert out["calls"][0] == ["/api/train/start", {"resume": "fog"}]
     path, body = out["calls"][1]
     assert path == "/api/jobs" and body["kind"] == "video" and body["params"]["loras"] == [{"id": "rain", "strength": 1, "style": "look"}] and body["params"]["prompt"]

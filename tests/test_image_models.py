@@ -579,6 +579,9 @@ def test_the_installer_adds_h3_image_by_name_and_moves_comfyui_only_then():
     assert "COMFY_COMMIT=b9b290e43f1eb379946dfeb013faf9bbefa1a618" in text  # everyone else's ComfyUI stays where it is
     assert "COMFY_H3IMAGE_COMMIT=02457b8c8cad2da1801ef69bd9c6d654c751d32c" in text
     assert '[ "$H3IMAGE" = 0 ] || COMFY_COMMIT="$COMFY_H3IMAGE_COMMIT"' in text
+    # installed once, its ComfyUI stays whatever is installed later: the checkpoint on the disk keeps the pin in any run
+    kept = '[ ! -s "$MODELS/MiniMax-H3-Image-Comfy/diffusion_models/minimax_h3_image_pruned_int8_convrot.safetensors" ] || COMFY_COMMIT="$COMFY_H3IMAGE_COMMIT"'
+    assert kept in text and text.index(kept) < text.index('say "ComfyUI @ ${COMFY_COMMIT:0:8}')
     assert "--h3-image) H3IMAGE=1;;" in text
     everything = text[text.index("    --all) "):].splitlines()[0]
     assert "H3IMAGE" not in everything  # its licence and its ComfyUI are asked for by name

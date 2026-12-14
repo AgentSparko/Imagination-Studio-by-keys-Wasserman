@@ -266,14 +266,6 @@
    "ready": true
   },
   {
-   "name": "look-equi360",
-   "file": "art/look-equi360.webp",
-   "size": "1024x1024",
-   "aspect": "1:1",
-   "purpose": "cover for the Equirectangular 360\u00b0 look card",
-   "ready": true
-  },
-  {
    "name": "look-orbit-360",
    "file": "art/look-orbit-360.webp",
    "size": "1024x1024",
@@ -511,6 +503,70 @@
    "size": "1280x720",
    "aspect": "16:9",
    "purpose": "Apps: Extend a clip from its last frame",
+   "ready": true
+  },
+  {
+   "name": "app-remake",
+   "file": "art/app-remake.webp",
+   "size": "1280x720",
+   "aspect": "16:9",
+   "purpose": "Apps: Remake, the same shot recast or changed",
+   "ready": true
+  },
+  {
+   "name": "app-layerlab",
+   "file": "art/app-layerlab.webp",
+   "size": "1280x720",
+   "aspect": "16:9",
+   "purpose": "Apps: Layer Lab, a thing in a shot cut out as a layer and moved",
+   "ready": true
+  },
+  {
+   "name": "app-faces",
+   "file": "art/app-faces.webp",
+   "size": "1280x720",
+   "aspect": "16:9",
+   "purpose": "Apps: Fix far faces, a small far face enlarged and sharp",
+   "ready": true
+  },
+  {
+   "name": "app-notes",
+   "file": "art/app-notes.webp",
+   "size": "1280x720",
+   "aspect": "16:9",
+   "purpose": "Apps: Notes for the agent, a mark drawn on a frame",
+   "ready": true
+  },
+  {
+   "name": "app-swap-lora",
+   "file": "art/app-swap-lora.webp",
+   "size": "1280x720",
+   "aspect": "16:9",
+   "purpose": "Apps: Character swap LoRA, a costume waiting for the person in a picture",
+   "ready": true
+  },
+  {
+   "name": "app-cinema-studio",
+   "file": "art/app-cinema-studio.webp",
+   "size": "1280x720",
+   "aspect": "16:9",
+   "purpose": "Apps: the Cinema Studio card",
+   "ready": true
+  },
+  {
+   "name": "app-train",
+   "file": "art/app-train.webp",
+   "size": "1280x720",
+   "aspect": "16:9",
+   "purpose": "Apps: the Train a LoRA card",
+   "ready": true
+  },
+  {
+   "name": "app-add-look",
+   "file": "art/app-add-look.webp",
+   "size": "1280x720",
+   "aspect": "16:9",
+   "purpose": "Apps: the Add your own LoRA card",
    "ready": true
   }
  ]

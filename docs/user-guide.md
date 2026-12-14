@@ -16,8 +16,8 @@ Feature reference and screenshots. Availability depends on the selected runtime,
 | **Previs** | **Sound** |
 | ![Edit: timeline, Resolve, dailies, Library](screenshots/edit.webp) | ![Nodes: a canvas over the studio's jobs](screenshots/nodes.webp) |
 | **Edit** | **Nodes** |
-| ![Looks: the LoRA hub as a style library](screenshots/looks.webp) | ![Looks: one card a look, with its licence and size](screenshots/looks-cards.webp) |
-| **Looks** | **Looks, the cards** |
+| ![Apps & Looks: every tool and every look as a one-click app](screenshots/looks.webp) | ![Apps & Looks: a look's card, with its author, its licence and Remove](screenshots/looks-cards.webp) |
+| **Apps & Looks** | **Apps & Looks, the looks** |
 | ![Wasserman's Filmmaker Suite, built in](screenshots/filmmaker-suite.webp) | ![Machine: live readings and storage on a DGX Spark](screenshots/machine.png) |
 | **Wasserman's Filmmaker Suite** | **Machine** |
 
@@ -61,8 +61,8 @@ where you trust everyone. Only private ranges are taken; a public one, or `0.0.0
 
 On the phone:
 
-- **Bottom bar**: Story, Image, Video, Previs, Sound and Edit, one tap each. **More** opens the Agent, the Library,
-  Looks, Wasserman's Filmmaker Suite, Nodes, Machine, Learn, Settings, search and updates.
+- **Bottom bar**: Story, Image, Video, Previs, Sound and Edit, one tap each. **More** opens Apps & Looks, the Agent, the
+  Library, Wasserman's Filmmaker Suite, Nodes, Machine, Learn, Settings, search and updates.
 - **Home** keeps the composer on top: pick *Clip with sound*, *Picture*, *Voice* or *Song*, describe it, *Generate*.
 - **The queue** is the line above the bar; tap the arrow to see what is rolling and what is next. Renders keep going
   on the computer when the phone sleeps or leaves.
@@ -74,30 +74,46 @@ On the phone:
 | **Home** | **More** | **An engine: Video** |
 ## Using the studio
 
-### Apps
+### Apps & Looks
 
-**Apps**, at the top of the sidebar, is every tool of the Studio as a one-click app, in nine kinds: Cinema,
-Characters, Camera, Effects, Styles, Sound, Finish, Filmmaker Suite and Studio. Search by name or pick a kind. An app
-opens the Studio's own form with its model, LoRA or start already chosen. A LoRA app that is not installed yet opens
-Looks on that LoRA (Install, then open the app again); a Library action (Character Swap, Restyle, Fix, Extend, Remove
-a person, Upscale, Captions, Turnaround) asks for the clip or picture first, from your newest takes. What this machine
-cannot run says why on its card. Every app is also in ⌘K.
+**Apps & Looks**, at the top of the sidebar, is every tool of the Studio and every look (a LoRA) as a one-click app,
+in ten kinds: Cinema, Characters, Camera, Effects, Styles, My looks, Sound, Finish, Filmmaker Suite and Studio. Search
+by name or pick a kind. An app opens the Studio's own form with its model, LoRA or start already chosen. A Library
+action (Character Swap, Restyle, Fix, Fix far faces, Extend, Remove a person, Upscale, Captions, Turnaround) asks for the clip or
+picture first, from your newest takes. What this machine cannot run says why on its card. Every app is also in ⌘K.
+
+A look is installed on its own card: a card marked **Install** asks with the LoRA's licence, downloads it and shows
+how far it is; the card then opens Create with the look on. Under each look are its author (the name opens the LoRA's
+page), its licence and **Remove**, which moves its file to the trash folder. A Library action that needs a LoRA
+(Upscale, Remove a person, Turnaround) installs it the same way. **Looks only** shows the looks alone, of every kind,
+and **Installed only** the ones on this machine. **My looks** holds **Train a LoRA**, **Add your own LoRA** (a file or
+a download address, a trigger word and a strength) and every look you trained or added.
 
 ![Create: text to video with FastH3](../samples/ui_create_fasth3.png)
 
 Step 1 of **Create** is where every choice lives. Pick one card in each row; the bar under them shows what will run
-and roughly how long it takes.
+and roughly how long it takes. Step 1 shows the length and the seed; the rest of the video settings (the engine and its
+passes, the resolution, the 2x upscale, the LoRA hub's looks, the text encoder and the **Wasserman Sharp Spec** button)
+are in the folded **Advanced** section under them, whose line reads *Advanced · engine and passes, resolution, looks
+(LoRAs), text encoder*. Click it to open it; it is already open when a look, a text encoder, a custom size or a
+number of passes is set.
+
+Where a second MiniMax H3 text encoder is installed, *Text encoder* reads *Automatic* (the Studio chooses the text
+encoder for each clip) or *Regular* (always MiniMax H3's own). A file you name is used as named, and the clip's log
+says which encoder was used. To add the second one on a DGX Spark or an RTX Pro 6000, run
+`bash oneshot-setup-spark.sh --second-encoder` or tick *Second text encoder* in the install checklist (15.7 GB, a
+third party's file, not for a Mac; see [Installation](installation.md)).
 
 | Choice | What it does |
 |---|---|
 | **The prompt goes to** | *Video with sound*; *Image only*: the picture model makes the pictures and stops there; or *Edit a picture*: it re-draws a picture you give it. |
 | **Picture model** (where more than one is installed) | *Qwen 2.1 Turbo*, *Qwen 2.1 Full*, *FLUX3-K Fast* or *FLUX3-K Full*, for images, scouts, a last frame and edits: see [Which picture model to use](performance.md#which-picture-model-to-use-the-evidence). |
 | **The clip starts from** | *Text only*; *a scout image* (step 2 makes several with the picture model, you pick one); *your own image* (step 2 uploads it); or, with `--ref2va` installed, *references* (step 2 takes up to nine pictures: who or what must look the same, in a scene the prompt describes; where the engine packs them, also up to three reference videos and three audio clips: see [Reference videos and reference audio](cli.md#reference-videos-and-reference-audio-ref2va)). |
-| **Video engine** (shown only with `--turbo` installed) | *FastH3*: fastest; text to video runs on the native Zig engine, and the bar under the cards says which engine a clip will use. *MiniMax H3*: the Turbo adapter with the sound made again by the base model, or the full 20 steps. |
-| **Passes** (FastH3) | 4 (fastest, a little softer), 8 (what it was trained for), 20 (for prompts with several actions; slowest). |
-| **Quality** (MiniMax H3, with `--turbo`) | Turbo 5 + base sound (the standard), Turbo 3, 20 steps with the fast recipe, or plain 20 steps. |
-| **Resolution** | 480p (864x480), 720p (1280x720), the fixed outputs Draft, 2K 2048x1152 (Mac) and Native 1344x768, Wasserman Sharp 1376x768, or Custom (your own width and height). |
-| **2x upscale** | For 480p and 720p: the 2x decoder turns 480p into 1728x960 and 720p into 2560x1440, for about 10 s more. |
+| **Video engine** (in **Advanced**; shown only with `--turbo` installed) | *FastH3*: fastest; text to video runs on the native Zig engine, and the bar under the cards says which engine a clip will use. *MiniMax H3*: the Turbo adapter with the sound made again by the base model, or the full 20 steps. |
+| **Passes** (in **Advanced**; FastH3) | 4 (fastest, a little softer), 8 (what it was trained for), 20 (for prompts with several actions; slowest). |
+| **Quality** (in **Advanced**; MiniMax H3, with `--turbo`) | Turbo 5 + base sound (the standard), Turbo 3, 20 steps with the fast recipe, or plain 20 steps. |
+| **Resolution** (in **Advanced**) | 480p (864x480), 720p (1280x720), the fixed outputs Draft, 2K 2048x1152 (Mac) and Native 1344x768, Wasserman Sharp 1376x768, or Custom (your own width and height). |
+| **2x upscale** (in **Advanced**) | For 480p and 720p: the 2x decoder turns 480p into 1728x960 and 720p into 2560x1440, for about 10 s more. |
 | **Length** | 5, 8, 10 or 15 s as one clip, or *Another length…* for any length the model takes (below); 30 s to 30 min as a chain of clips (further below). |
 | **Seed** | Same seed and settings give the same clip. |
 
@@ -110,6 +126,13 @@ on the right shows progress by pass, a time estimate, the log, and a cancel butt
 MiniMax H3 and FastH3 make clips of `17n + 5` frames at 24 frames a second and nothing in between. The four usual
 lengths are four of those counts, and their names are rounded: "10 s" is 243 frames, 10.125 s. *Another length…*
 in the Length box opens a slider over every count, and the page writes the frames and the exact seconds beside it.
+
+A clip of 8 seconds or more drifts from its prompt near its end: the last step does not come, or a thing changes
+shape. What holds it is a time on each step and, in each, what is seen then: "From 6 to 8 seconds the vase is at its
+tallest. From 8 to 10 seconds she lifts her hands away; the tall vase keeps spinning." For those lengths *Give the
+steps their times* under the action box writes the times onto your own steps (its sentences and its "then"s, in equal
+shares) for you to finish. Times alone on a short action did not hold a 10 second clip in our test; saying what is
+seen at each time did.
 
 | | Frames | Seconds |
 |---|---|---|
@@ -237,7 +260,9 @@ latents, and the model draws the picture again as the prompt describes it.
   **FLUX3-K Fast** and **FLUX3-K Full**. FLUX3-K edits from words, with further pictures too; BFL's upsampler looks
   at the pictures and writes the caption of the result first, so a short request is enough. It follows "switch the
   neon off" where Qwen left the signs lit, and is slower: an edit took 24 s with Qwen, 37 s with Fast and 139 s with
-  Full on a DGX Spark, and 10, 37 and 240 s on an M5 Ultra, where Full is too slow for edits (427 s with two pictures). The LoRAs, the camera ring and the 40-step choice are Qwen's and are hidden for FLUX3-K.
+  Full on a DGX Spark, and 10, 37 and 240 s on an M5 Ultra, where Full is too slow for edits (427 s with two pictures). The camera ring and the 40-step choice are Qwen's and are hidden for FLUX3-K. Image LoRAs show for the model they
+  were made for: Qwen's for Qwen 2.1 Turbo, and on a DGX Spark Akatz Labs' Character Swap (picture) for
+  MiniMax-H3-Image, which puts the character of a further picture into the picture in place of a person.
 - **Several pictures.** The model takes several pictures at once, so two references need no side-by-side montage
   made elsewhere. Under the picture, *Further pictures* adds up to nine more. The first picture is the one that is
   edited and is image 1 to the model; the others are image 2, image 3, … in the order listed. Name them that way:
@@ -311,7 +336,8 @@ untrained use that worked in our one test (see [FastH3](engine-notes.md#fasth3-n
 The model makes at most 15 s at a time, so anything longer is a **chain**: each 15 s clip opens on the last frame
 of the one before, and the clips are joined into one file (the repeated frame at each join is dropped). Pick a
 length from 30 s to 30 min. **Story beats** are optional, one line per clip, saying what happens in that part;
-without them every clip gets the same prompt. Finished clips can be watched from the queue while the rest render.
+without them every clip gets the same prompt. With fewer lines than clips the last line holds for the rest; with
+more, the lines are shared among the clips in order. Finished clips can be watched from the queue while the rest render.
 
 - Checked: an 18 s chain of two clips (FastH3, 4 passes, 480p) in 183 s; the join is not visible in stills and the
   second clip followed its own beat. **Nothing longer has been rendered.** The times shown for long lengths are
@@ -329,23 +355,66 @@ length. A segment can open on the last frame of the one before; one button rende
 ![Editor](../samples/ui_editor.png)
 
 **Editor** is a single-track timeline: order the clips, set in and out points, preview the sequence, export one file.
-Once the Music tab has a song, *Song under the export* lays it under the whole export.
+Once the Music tab has a song, *Song under the export* lays it under the whole export. *Loudness* beside the size sets
+how loud the film plays: *online* (-14 LUFS, what the video sites play at), *broadcast* (-23 LUFS) or *as mixed*
+(every clip at the level it was made at, which is often quiet). It is one level for the whole film, so quiet and loud
+scenes keep their distance; a quiet film is raised by 12 dB at most and no peak goes over -1 dBFS.
+
+**Notes** sit beside the Editor's player. Play the sequence, and at any moment that should change press **C** (or
+**+ Note here**): the player pauses there and you type what should change. Click the picture to pin the spot, or drag
+to box it; **Draw** and **Arrow** mark it freehand, and **More** makes the note about a stretch of time or the whole
+clip. **Enter** saves the note, **Shift+Enter** starts a new line, **Esc** cancels. Every note is a dot on the bar under
+the picture: click a dot to see its frame and its marks.
+
+Under the picture are the player's own buttons: **play and pause** (Space), **one frame back and on** (the left and
+right arrows), and the **bar**, which you drag to any moment of the whole sequence. They work while a note is being
+written too: drag the bar, or play and pause, and the note moves to the moment you stop on, inside its own clip.
+
+**Send notes to the agent** sends every open note at once, each with its marked frame, to one conversation in the
+Agent room that this project keeps. A few words and a fast mark are enough: an arrow or a scribble near a glass with
+"change this to apple juice" is read as the drink in that glass. The studio looks at your marked frame with your words
+and says what it understood under the note (*Read as*); if that is not what you meant, change the note and send it
+again. Write what is wrong, not how to fix it: for each note the agent judges what
+delivers it, with everything the studio has (a change inside the take, a new look, a new take with the looks that
+fit, a trim, the sound, a title), and keeps what the note does not ask to change. It puts the new versions on
+the timeline and resolves each note with what it changed; the page stays where it is and the list fills in as the
+agent works. Before a note of the agent's reads done, the studio looks at the note's own frame on the new version:
+*Checked on the frame* says what it saw there, and a change it cannot see leaves the note open with *Not done yet*
+and what it saw instead, while the agent tries another way. A note done earlier is looked at again when its clip
+changes once more, and is open again if the change was lost. The look is the studio's own vision model: where none
+can be asked, the note says it was not checked. A note that went out reads *sent*; a new or changed note makes the button count again. Untick a note to
+keep it back, **Choose where…** picks another conversation or agent, and **Notes** under any clip in the Library, or
+**Leave notes** on a finished render, opens that clip here. The first send of a project goes to an agent whose last run
+worked; one whose last run failed is offered last and says so.
+
+Where Remake is installed, a note about one thing in a clip ("make this helicopter red") is done at its own moment: the
+frame you wrote the note on is repainted, changing what your mark points at, and the clip is re-shot through that frame
+with its camera, motion, timing and sound kept. Up to four notes of one clip go into one re-shoot, each at its moment,
+so mark the thing in the frame where it is clearest. A change holds through the whole clip, not only from its note on.
+A note about where a clip starts or ends ("end the clip here") trims it on the timeline: nothing is rendered for that. A 14 second clip takes about a quarter of an hour on a DGX Spark at
+480p. **Ctrl+Enter** (⌘+Enter on a Mac) saves the note you are writing and sends at once. If the agent could not work
+(it is not signed in, say), the reason shows above the button and the notes can be sent again, to another agent if you
+like. The local agent waits for the queue: while a render has this machine's memory it starts when the render is done.
 
 ![Library](../samples/ui_library.png)
 
 **Library** lists every render, scout and export. Under a picture: *use* makes it the first frame of a new clip,
 *last frame* ends a clip on it, *edit* opens Edit a picture, and *Turnaround* makes five views. Under a clip: *continue*
-starts a new clip on its last frame, *+ timeline* sends it to the editor, *Upscale* and *Remove a person*. 🗑 moves a
+starts a new clip on its last frame, *+ timeline* sends it to the editor, *Notes* opens it in the Editor to leave
+notes on, *Upscale*, *Remove a person*, *Remake* (see [Remake](#remake)), *Fix far faces* (see
+[Fix far faces](#fix-far-faces)) and *Layer Lab* (see [Layer Lab](#layer-lab)). 🗑 moves a
 file to `~/ImaginationStudio/trash`.
 
 ![Tutorial (screenshot from 2.4; the tab now has a part for each tab of the app)](../samples/ui_tutorial.png)
 
 **Tutorial** teaches the rest of the app in short lessons, one step on screen at a time, with an example and a tip
-where they help. They are grouped in eight parts, one per tab: Create, Production, Motion Previs, Voice, Music,
-Editor, Library and Sparks. A full install shows 22 lessons on a Mac and 23 on a DGX Spark (the memory guard has a
-lesson of its own there); lessons for parts that are not installed, such as Ref2VA or the Sharp Spec, are left out.
-Every feature through 2.9 has one: the picture models, Edit a picture, references and a last frame, long videos,
-the LoRA hub, the Sharp Spec, Voice, Music, the Library actions and the Sparks setting. *Show me in the app* opens
+where they help. They are grouped in 14 parts: Start here, Create, Apps, Change a clip, Production, Motion Previs,
+Voice, Music, Sound effects, Editor, Agent, Library, Sparks and Studio. A full install shows 49 lessons on a Mac and
+50 on a DGX Spark (the memory guard has a lesson of its own there); lessons for parts that are not installed, such as
+Ref2VA or the Sharp Spec, are left out. Every room and every app has one, from a tour of the studio and a first clip
+to Remake, Layer Lab, Fix far faces, notes for the agent, the final mix and updates. At the top of the page a search
+box finds a lesson by any word in it, and **What do you want to do?** lists goals in a filmmaker's words ("Put a
+different person in a clip", "Take someone out of a shot"), each opening the lesson and the step that answers it. *Show me in the app* opens
 the tab a step is about and outlines the control; a bar at the bottom then carries the lesson forward from inside
 the app. Finished lessons are remembered in the browser.
 
@@ -389,7 +458,7 @@ bfloat16. Credit and licences: [CREDITS.md](../CREDITS.md), [THIRD_PARTY_NOTICES
 | **Turnaround** | a picture | Five views of the picture's subject, turning from where it faces now, made together so they agree. Each is a picture of its own: a first frame, or reference pictures of one character. | Turnaround LoRA by matlod; contact-sheet nodes by MATLOWAI | yes: the MLX engine packs and decodes the five views itself (`h3_generate.py --sheet`) | yes |
 | **keys-HDR LORA** (HDR finish) | a clip | The clip graded very bright and contrasty and written as real HDR (BT.2020, HLG, 10-bit HEVC) with an SDR copy; its own sound stays. A grade on the processor with no model: it adds no detail. Finish a joined film as one clip. | ITU-R BT.2100 / ARIB STD-B67 (the HLG curve), FFmpeg and x265 |
 | **Upscale** | a clip | The clip made larger and sharper: a latent upscale, then one light re-draw in tiles that the clip itself guides. Motion, mouths and the clip's own sound stay. | Video Upscaler LoRA and H3 Video Upsampler by dntpi; latent upscaler by LBH-123-AI | yes: the same nodes on the Mac's ComfyUI (`oneshot-setup.sh --upscale`) | yes |
-| **Remove a person** | a clip | One person taken out and the background drawn again. The person is found from a few words and followed through the clip; "1. Find the person" shows the mask alone first. | Person Remover LoRA and H3 Relay by Akatz Labs; SAM 3.1 by Meta | yes: SAM 3.1 and the H3 Relay nodes on the Mac's ComfyUI (`oneshot-setup.sh --remove`) | yes |
+| **Remove a person** | a clip | One person taken out and the background drawn again. The person is found from a few words and followed through the clip; "1. Find the person" shows the mask alone first. *What they hold* (a lantern, a bag) goes with them when it is named; a thin thing that moves fast, like a staff in a fight, is only partly found. | Person Remover LoRA and H3 Relay by Akatz Labs; SAM 3.1 by Meta | yes: SAM 3.1 and the H3 Relay nodes on the Mac's ComfyUI (`oneshot-setup.sh --remove`) | yes |
 
 **Turnaround.** The LoRA's own instruction, "the camera orbits the subject of `<Picture 1>` ninety degrees
 clockwise", was read as a roll of the picture on some seeds, on both engines (the model without the LoRA always reads
@@ -467,9 +536,9 @@ settings and queues ordinary jobs, so the queue, the Sparks and the QA gate trea
 
 | Button | Does | Settings | Needs |
 |---|---|---|---|
-| **Restyle** | The clip made again in a new look, in three steps. 1: the clip's first frame is redrawn in that look by the picture model. 2: Motion Previs reads the clip's motion as a depth layer. 3: the clip is made again from the depth layer and the redrawn frame, so its action, camera and timing stay and the look and the setting are the new frame's. The new clip has the clip's size (the preset of that size, else the nearest size of your own). | the new look (required), picture model, seconds (2 to 15, default the whole clip), keep the clip's sound (default on), seed | MiniMax H3 Ref2VA, Motion Previs and a picture model |
+| **Restyle** | The clip made again in a new look, in three steps. 1: the clip's first frame is redrawn in that look by the picture model. 2: Motion Previs reads the clip's motion as a depth layer. 3: the clip is made again from the depth layer and the redrawn frame, so its action, camera and timing stay and the look and the setting are the new frame's. The new clip has the clip's size (the preset of that size, else the nearest size of your own). Where Remake is installed it takes two steps instead: the frame is redrawn, then Viggle Remake re-shoots the clip from it at the clip's own size (a clip longer than 14.4 s, or than the machine's memory takes at that size, in parts that are joined by themselves), which keeps the camera, the motion, the timing and the clip's own sound and takes minutes where the three steps take far longer. A clip without sound, a new soundtrack (keep the clip's sound off) or a look LoRA goes the three-step way. | the new look (required), picture model, seconds (2 to 15, default the whole clip), keep the clip's sound (default on), seed | MiniMax H3 Ref2VA, Motion Previs and a picture model |
 | **Extend** | The clip carried on: a new clip opens on its last frame, then the two are joined into one file, `renders/<job>-extended.mp4`, with the repeated frame at the join dropped. Over 15 seconds the new part is a long take (a chain of clips). | how much longer (5 to 30 s), what happens next (default: the clip's own prompt while the studio remembers it, else "continue the shot"), join (default on), seed | ffmpeg |
-| **Fix** | One thing changed from a sentence ("change the sky to a stormy sunset"), in the same three steps: the first frame is redrawn from the instruction, Motion Previs reads the clip's motion, and the clip is made again from its depth layer and the redrawn frame, so the motion and camera are the clip's and the look the new frame's. | what to change (required), picture model (Qwen 2.1 Turbo or Full, FLUX3-K Fast or Full), keep the clip's sound, seed | MiniMax H3 Ref2VA, Motion Previs and a picture model |
+| **Fix** | One thing changed from a sentence ("change the sky to a stormy sunset"), in the same three steps: the first frame is redrawn from the instruction, Motion Previs reads the clip's motion, and the clip is made again from its depth layer and the redrawn frame, so the motion and camera are the clip's and the look the new frame's. With Remake installed, the same two steps as Restyle. | what to change (required), picture model (Qwen 2.1 Turbo or Full, FLUX3-K Fast or Full), keep the clip's sound, seed | MiniMax H3 Ref2VA, Motion Previs and a picture model |
 
 Restyle and Fix go the way the create wizard goes for a control layer
 ([Motion Previs](production-guide.md#motion-previs-a-shot-into-control-layers-and-a-camera-move)): the clip's depth map is `<Video 1>`,
@@ -561,6 +630,195 @@ MiniMax H3 Community License, which does not cover use in the EU, the UK, South 
 beside the button. Agents have it as `swap_character` (clip, picture, start, seconds, quality, direction); over the
 API it is `POST /api/jobs {kind: "swap", params: {video, image, start, seconds, quality, anchor, direction, seed}}`.
 
+### Remake
+
+*Remake* under a clip in the Library re-shoots a part of it with [Viggle Remake](https://huggingface.co/Viggle/Viggle-Remake)
+on MiniMax H3. The camera, the motion, the timing and the clip's own sound stay; what your painted pictures and the
+prompt say changes. Powered by Viggle Remake. In Apps it is **Remake**.
+
+- **Recast people** (swap): the people of the part become other characters, an invented person, an animal, a mascot.
+- **Change things** (edit): an object is removed or replaced, or the setting, the weather or the light changes, and the
+  people stay.
+
+**In one press.** Press **Remake** under a clip, choose the mode, say **who the person becomes** (or **what changes**) and
+press **Remake it**. The studio takes the clip's first frame, has the picture model repaint it from your words, and
+re-shoots the clip from that picture by itself: two jobs in the queue, the painted frame and then the remake. What cannot
+be remade is refused before anything is painted.
+
+The remake comes back whole and at the clip's own size. A clip longer than 14.4 s, or than the machine's memory takes
+at that size, is remade in parts: each part opens on the frame the part beside it made, so the change carries across,
+and the parts are joined into one clip with the clip's own sound (up to 60 s). Size **480p** in More control is the
+quick one, about three times faster than Sharp; **Upscale** brings such a clip's size back.
+
+**More control** opens the rest, for a part of the clip, pictures of your own or a prompt of your own:
+
+1. Press **Remake** under a clip, choose the mode and open **More control**.
+2. Choose **the part**: where it starts and its length (90 to 345 frames, 3.75 to 14.4 s, in the counts the model takes).
+3. Say **who the person becomes** (or **what changes**), optionally **what stays**, and **what happens** in the part, with
+   times: every wave, turn and line, because the model does what the prompt names and leaves out what it does not
+   (a recast told only to copy the person's moves walked in without the source's wave). **Describe it** fills this
+   from the Library's local vision model where one is running.
+4. Add one to four **painted pictures**: **Take** a frame of the part, press **Paint** (the picture model repaints it
+   from your words, keeping the framing and the pose), then **Use the painted frame**. A picture **pinned** at the frame
+   it was painted from is a keyframe the result passes through: pin when the composition at that frame matters; leave
+   pins out (for an edit's look, say) and the pictures set the look only. A pinned picture fixes the framing at its
+   frame, so paint it at the frame's own camera distance.
+5. **Write the prompt** fills MiniMax H3's six sections from your words (edit it as you like), or leave it empty and
+   the studio writes it when the job is queued. Either way the studio transcribes the part (the Captions action's
+   speech-to-text) and writes the lines into it, so a recast person talks with the soundtrack instead of only smiling.
+   Write a prompt of your own as the target video, not as an instruction.
+6. Choose the **size** (480p, 736p or **Sharp**, the studio's 1376x768) and the **weights**, then press **Remake it**.
+
+**Weights.** **int8**, the default, is Viggle's merged int8 transformer for the mode, which carries its LoRA. **bf16** is
+MiniMax H3's own fl2va transformer with the mode's LoRA beside it on ComfyUI's bypass loader (`--h3-base`). A hub LoRA
+on the job needs bf16, because the int8 file takes no second LoRA, so adding one switches the job to bf16 by itself.
+Measured on a DGX Spark with the same seed, int8 and bf16 make the same clip (38.9 and 40.3 dB apart at 480p for a
+recast and an edit, 36.2 dB at Sharp) at about the same speed; int8 needs about 30 GB less memory at Sharp. A look LoRA
+changes little: the look comes from the clip and the painted pictures.
+
+How long a 124-frame part (5.2 s) takes on a DGX Spark with the GPU to itself, from the measured runs (the panel shows
+the estimate for your part; the first job after a start also loads the model):
+
+| Size | int8 | bf16 | Peak memory (int8 / bf16) |
+|---|---|---|---|
+| 480p (832x480 for 16:9) | about 4 min | about 4.5 min | 57 / 85 GB |
+| 736p (1280x736) | about 11 min | about 12 min | 63 / 92 GB |
+| Sharp (1376x768) | about 12 min | about 13.5 min | 65 / 95 GB |
+
+**The sound is the clip's own.** Viggle Remake keeps the source soundtrack and makes none, so a recast person speaks
+with the original voice. A new voice for the recast person is not part of Remake yet.
+
+A longer part takes longer than in proportion (226 frames at 480p: about 7 min). Remake checks memory before it is
+queued and unloads the brain (Bolt) when the two would not fit; a change between the swap, edit and bf16 models
+unloads the one before. It runs on one Spark; the result is in the Library (`renders/<job>.mp4`) with the part's sound.
+
+Needs: a DGX Spark (or another Linux machine with an NVIDIA GPU) and `bash oneshot-setup-spark.sh --remake` (Viggle's node
+pack, the two merged int8 models and the two bf16 LoRAs from Viggle's repository at a pinned revision,
+each file checked against its SHA-256, and MiniMax H3's fp16 video decoder, linked from the training install where it is
+there, so every machine renders a remake the same way: about 55 GB with the video decoder, 50 GB where `--train` already
+has it); bf16 also needs `--h3-base`. Not on a Mac or on native Windows yet. Viggle
+Remake's weights are Model Derivatives of MiniMax H3 under the MiniMax H3 Community License, which does not cover use in
+the EU, the UK, South Korea or the US; its ComfyUI nodes are Apache-2.0. Viggle asks that it be used on footage you
+have the rights to change and on people who have agreed, and that what you publish be labelled as AI-generated.
+
+### Fix far faces
+
+A person far from the camera has a small face, and a video model draws a small face from too little: it comes out
+soft, smeared, or different from frame to frame. **Fix far faces** draws that one face again and pastes it back. The
+camera, the motion, everything around the face and the clip's own sound stay as they are, and the result is a new clip
+beside the original.
+
+Under a clip in the Library press **Actions**, then **Fix far faces** (or open it from Apps & Looks). The studio looks
+through the clip, shows a frame with every person it found outlined and numbered, and lists them with a picture of
+each, the one the fix helps most first. Choose the person and press **Fix the face**. A clip of five seconds takes
+about two minutes on a DGX Spark.
+
+- **Who it helps.** A face from about a fifteenth to a tenth of the frame's height (75 to 110 pixels on a 1080-high
+  frame, 33 to 50 on a 480 one) is drawn again whole. A larger face gets less of the fix, and from about a sixth of the frame's height none: a
+  close-up already has its detail, and stays as the clip has it. So one clip can hold a person who walks from far to
+  near: the fix is full while they are far and fades out as they come close.
+- **Who it does not.** Each person's card says so before anything is rendered: someone large in the frame all
+  through needs no fix; someone found in fewer than six frames of ten would be fixed in some frames and not in others;
+  a face under about 33 pixels high at 480 (75 on a 1080-high frame) holds too little to draw again from, and a redraw
+  would change who they are; and someone turned away from the camera for most of the clip has no face to draw. For
+  those, render the shot larger or closer.
+- **A head turned away.** While a person looks away from the camera, in profile or further, the fix leaves them as
+  the clip has them and comes back as their face shows again: drawn there, it would put a face on the back of a head.
+  The card says in how much of the clip that is.
+- **About them.** A sentence about who is in the face, as a close view: *A close view of a man in his forties with
+  short dark hair and a moustache, in a grey suit and striped tie.* **Describe them** has the studio's vision model
+  write it from the clip. Write only the person, never the scene: the redraw sees the face alone, and words about a
+  crowd or a street put a crowd or a street in it. Left empty, the face is drawn from what the clip shows.
+- **More control.** *How much is drawn again*: **Light** keeps most of the face the clip has, for one that is only
+  soft; **Normal** rebuilds the features; **Strong** draws it nearly anew, for a melted face, and the head can then
+  sit a little apart from the body. *A picture of who they are* (where MiniMax H3 Ref2VA is installed) draws the face
+  toward a character picture, the one the clip was made from. The seed changes the draw.
+
+One person a job: fix a second person on the fixed clip. A clip of up to 60 s, in one continuous shot: one longer than 345 frames (14.4 s) is fixed in parts that are joined by themselves. A face
+that is already good comes back a little softer, so fix the ones that need it. Speech keeps its timing, since the
+mouth is drawn from the clip's own frames, but on a very small face the lips are drawn anew: watch a speaking face
+once after the fix. Agents have it as `fix_faces` (video, person or a point on the face, words, picture, strength),
+and the notes agent uses it for a note about a far face.
+
+It needs `bash oneshot-setup-spark.sh --faces` (41 MB: the node pack and a face detector; it draws with the video
+model already installed, Ref2VA with its Turbo adapter where that is there, else FastH3). Not on a Mac or on native
+Windows yet. The redraw is ComfyUI-H3-FaceRefine by Carasibana (MIT), the fade by face size follows PixelAI Labs' H3
+Face Fix (MIT), and faces are found with OpenCV's YuNet (MIT). It runs on MiniMax H3, whose Community License does not
+cover use in the EU, the UK, South Korea or the US.
+
+### Layer Lab
+
+Layer Lab edits what is in a finished shot, on the picture itself. Under a clip in the Library press **Layer Lab** (or
+open it from Apps). It splits the clip into the things you name, each a layer: click one in the picture, drag it
+somewhere else, pull a corner to resize it, give it a new colour, hide it or write on it. Add fog, defocus or a warm
+key from the clip's depth, and replace a sign. Nothing here is drawn by a video model, so every change shows on the
+next frame. The way of working and its engine are [Layer Lab](https://github.com/joshdaws/layer-lab) by **Josh Daws**
+(MIT).
+
+1. **Name what to separate.** The studio looks at the shot and offers what it sees; click a name to include it or leave
+   it out, or add your own, a few words each (*yellow raincoat*, *umbrella*, *Santa Claus*, *the star*). Under
+   **Fine-tune what it looks for**, **How many** finds several of one thing (four umbrellas) and **and newcomers** keeps
+   looking for new ones as they walk in (a crowd), in a pass of its own. A layer takes what matches on the first frame:
+   say exactly what you mean when something similar is already in the picture (a parked bicycle before a cyclist rides
+   in). Press **Find the layers**.
+
+   A thing can also be picked in the picture, with no words. Press **Click on it** or **Draw round it**, move the
+   slider under the picture to a frame that shows the thing, then click it or draw a line round it. What it catches
+   lights up in a second or two. Shift and click adds more of the same thing; Option (Alt) and click takes a part
+   away. A line drawn round a thing catches the thing; a line round a patch with no thing in it (part of a wall) is
+   that patch. Each pick becomes a layer called *picked 1*, *picked 2*; rename it under **Fine-tune what it looks
+   for**. It is followed through the whole clip from the frame you picked it on.
+2. **The editor opens by itself.** The clip plays with every layer; the clip opens again as you left it, and **Undo**
+   and **Redo** step through what you did.
+   - **Click a thing** in the picture, or its name in the list, to choose it. A line is drawn round it, with its name
+     and a grip at each corner.
+   - **Drag it** to move it. **Pull a corner** to make it bigger or smaller (or use **Size**). With the picture in
+     focus the arrow keys nudge it (Shift for bigger steps), **+** and **−** resize it and Escape lets it go.
+     **Put it back** returns it to where it was.
+   - **Colour:** one tap of a swatch gives it a new colour that keeps its light, shade and texture; the last box takes
+     any colour, and **Own** gives its own colour back. **Amount** is how much of the new colour shows, from a tint to
+     the full colour. **Fine-tune the colour** has **hue** and **sat**, and **only its main colour** (the coat, not the
+     face or the buttons).
+   - **Hide** takes a thing out; **Show** brings it back. Where a hidden or moved thing was is filled in at once
+     from the clip's other frames and from what is round it: quick, and rough behind a thing that hardly moves.
+     **Fill it in properly** makes the real background, in about a minute: the picture editor takes the thing out
+     of one frame of the clip, and that frame is carried through the clip with the camera and each frame's light.
+     The shadow or reflection the thing throws beside itself goes with it, for a thing that stays in its place; behind
+     someone who walks through the shot, and before **Fill it in properly** has run, it stays.
+   - **Text on it** moves, turns and scales with the thing and takes its light and folds; **Place** puts it where you
+     click.
+   - **Depth looks:** **fog** (far things into haze), **defocus** (a lens blur away from the **focus** distance; a sharp
+     subject does not smear onto the background), **key warm** (a warm light on what is near), and **show depth pass**.
+   - **Signs:** press **Add a sign** and click a flat surface's four corners; they are followed through the clip and
+     the sign shows your words on it.
+   - **Reset** gives the chosen thing back as it was in the clip.
+3. **Render the final** draws the same edits at the clip's own size with its sound. Tick **a folder for DaVinci
+   Resolve** for each layer as ProRes 4444 with its matte as alpha, the clean plate, the text and signs on their own,
+   the depth pass and the final, zipped, with the order to stack them (each layer where it is in the clip: a move is
+   Resolve's to make again).
+
+   **A colour swatch at its full amount is drawn again in the final,** on a machine with the picture editor and
+   Remake: the picture editor recolours the first frame and Remake carries it through the clip, so the new colour
+   has the thing's own highlights, folds and reflections. Tick **quick colour only** for the colour you see in the
+   editor, in seconds. Part of an amount is always the quick colour.
+
+How long it takes on a DGX Spark with the GPU to itself, measured on a clip of 121 frames (5 s) with four layers, one of
+them a crowd (the first job after a start also loads the models):
+
+| Step | Time |
+|---|---|
+| Find the layers (832x464 or 1376x768: the finder always works at the same size) | about 1¾ min |
+| Fill it in properly (864x480, one thing) | about 1 min |
+| Render the final (1376x768) | about 8 s |
+| Render the final with a colour drawn again (864x480, 5 s) | about 5 min |
+| The folder for DaVinci Resolve (1376x768) | about 40 s more |
+
+Everything else you do in the editor is live; only these steps are jobs.
+
+Needs: a DGX Spark (or another Linux machine with an NVIDIA GPU) and `bash oneshot-setup-spark.sh --layers` (SAM 3.1,
+Depth Anything 3 Mono-Large, about 3 GB, and OpenCV in the studio's environment). Not on a Mac yet. SAM 3.1 is under
+Meta's SAM License, Depth Anything 3 under Apache-2.0.
+
 ### Clearing prompts and deleting clips
 
 From 2.6. Nothing below erases a file except *Empty trash*.
@@ -589,7 +847,7 @@ all finished, restore, two ticked Library files, and the trash emptied (25 check
 
 #### Wasserman Sharp Spec
 
-A **Wasserman Sharp Spec** button sits in Create (step 1), on the Production board and in the Slate film settings. One
+A **Wasserman Sharp Spec** button sits in Create (step 1, in the folded **Advanced** section), on the Production board and in the Slate film settings. One
 click sets Sam Wasserman's locked recipe, so every clip is made the same way: 1376x768 generated in one pass with no
 upscale and no crop, FastH3 at 8 passes (sparse attention 0.8), seed 42, and 8 or 10 seconds (192 or 243 frames at
 24 fps). The file is H.264 High yuv420p with 32 kHz stereo AAC, as for every clip here. A retake is the next seed. The

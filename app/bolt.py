@@ -886,7 +886,8 @@ def admit(job: dict, need) -> str:
     one = engine()
     if isinstance(one, External):
         return ""
-    title = f"a {job.get('kind', 'job')} job"
+    kind = str(job.get("kind", "job"))
+    title = f"{'an' if kind[:1] in 'aeiou' else 'a'} {kind} job"
     resident = (held_mb() / 1024) if one.loaded() else one.RESIDENT_GB
     fits = need(resident)
     if fits is not None and fits[0]:

@@ -215,6 +215,25 @@ def test_restyle_redraws_the_first_frame_reads_the_motion_and_renders_from_the_d
     assert "outside" in refused(s.queue, {"kind": "restyle", "params": {"video": "/etc/hosts", "prompt": "x"}})
 
 
+def test_a_chain_never_says_done_while_its_last_step_is_still_being_queued(monkeypatch):
+    monkeypatch.setattr(revise, "WATCH", 0.01)
+    s = studio()
+    a_clip(s, monkeypatch)
+    job = s.queue({"kind": "restyle", "params": {"video": "renders/a.mp4", "prompt": "a watercolour painting"}})
+    finish(s, job["id"], "scouts/j1/edit.png")
+    seen, queue_job = [], s.queue_job
+
+    def slow(body):  # what a page that asks just then is told
+        seen.append(s.chain(job["revise"]["id"]))
+        return queue_job(body)
+    s.queue_job = slow
+    s.packs["p1"] = {"layers": ["reference", "depth", "ai-depth", "openpose"], "pose": {"totalFrames": 72, "detectedFrames": 0}}
+    s.analyses["m1"].update(status="done", pack="p1")
+    until(lambda: len(s.queued) == 2)
+    assert [(c["status"], c["of"], c["outputs"]) for c in seen] == [("running", 3, [])]
+    until(lambda: s.chain(job["revise"]["id"])["of"] == 3 and len(s.chain(job["revise"]["id"])["steps"]) == 3)
+
+
 def test_restyle_and_fix_say_when_motion_previs_or_ref2va_is_missing(monkeypatch):
     s = studio(motion=False)
     a_clip(s, monkeypatch)
@@ -350,7 +369,7 @@ def test_fix_redraws_the_first_frame_reads_the_motion_then_makes_the_clip_from_i
     assert q["references"] == ["scouts/j1/edit.png"] and q["reference_videos"] == ["motion/p1/handoff/ai-depth-864x480-3s-trim-cover.mp4"]
     assert q["motion"] == {"pack": "p1", "layer": "ai-depth", "mode": "actor-motion", "measured": None, "free": False}
     assert q["reference_video_sound"] is True and q["preset"] == "small" and q["seed"] == 5 and "then" not in q
-    fields = {"scene": "The look of the clip is that of <Picture 1>: change the sky to a stormy sunset.", "action": "", "camera": "",
+    fields = {"scene": "The clip is as <Picture 1> shows it, with this change already made in it: change the sky to a stormy sunset.", "action": "", "camera": "",
               "dialogue": [], "soundscape": "", "music": "N/A", "subjects": [""], "video_subjects": [""], "audio_notes": [], "video_sound": True,
               "motion": {"layer": "ai-depth", "mode": "actor-motion", "camera": "The camera pushes in slowly.", "people": 1, "pace": "auto",
                          "measured": None, "free": False}}
@@ -409,6 +428,8 @@ globalThis.S = { image_models: [{ id: "qwen", label: "Qwen 2.1 Turbo" }, { id: "
 const text = node => node == null || node === false ? "" : typeof node !== "object" ? String(node) : Array.isArray(node) ? node.map(text).join(" ") : [node.attrs && node.attrs.placeholder, node.attrs && node.attrs.title, text(node.kids)].filter(Boolean).join(" ");
 globalThis.text = text;
 globalThis.el = (tag, attrs = {}, ...kids) => ({ tag, attrs, kids: kids.flat(), addEventListener() {} });
+globalThis.pickButton = (label, o, attrs = {}) => el("button", { ...attrs }, label); globalThis.actChange = o => el("button", {}, "Change");
+globalThis.undoBar = () => null; globalThis.undoPanel = () => {}; globalThis.undoPick = o => o;
 globalThis.put = (node, ...kids) => node.kids.push(...kids); globalThis.field = (label, node) => el("div", {}, label, node);
 globalThis.bind = (obj, key, node) => { node.attrs.value = obj[key] ?? ""; return node; };
 globalThis.select = (obj, key, options) => el("select", {}, Object.entries(options).map(([v, t]) => el("option", { value: v }, t)));
@@ -500,3 +521,75 @@ def test_agents_restyle_extend_and_fix_through_the_studio_tools(monkeypatch):
     assert sent[2][2] == {"kind": "fix", "params": {"video": "renders/a.mp4", "instruction": "make it snow"}}
     import agents
     assert all(name in agents.MAKERS and name in agents.STUDIO_TOOLS for name in ("restyle_clip", "extend_clip", "fix_clip"))
+
+
+def test_where_remake_is_installed_restyle_and_fix_take_two_steps_through_it(monkeypatch):
+    import remake
+    s = studio()
+    a_clip(s, monkeypatch, seconds=5)
+    checked = []
+
+    def build(*_):
+        raise AssertionError("nothing is built when the chain is planned")
+    build.missing = lambda mode, weights: ""
+    build.settings = lambda params, dry=False: checked.append((params, dry)) or {**params, "frames": 107}
+    asked = []
+    # the longest part the memory has room for at a size: a long clip is remade in parts, so a size fits where a part does
+    build.longest = lambda size, weights: asked.append((size, weights)) or (345 if size <= fits["most"] else 0)
+    fits = {"most": 768}
+    s.remake_build = build
+    job = s.queue({"kind": "fix", "params": {"video": "renders/a.mp4", "instruction": "make the helicopter red.", "seed": 5}})
+    first = s.queued[-1]
+    assert first["kind"] == "edit" and first["title"] == "Fix: a.mp4 (1/2: the first frame)"
+    assert first["params"]["prompt"] == remake.PAINT["edit"].format(change="make the helicopter red")  # words that hold the framing
+    want = {"mode": "edit", "video": "renders/a.mp4", "start": 0, "size": 480, "weights": "int8", "seed": 5, "change": "make the helicopter red"}
+    assert checked == [({**want, "pictures": [first["params"]["image"]], "pins": [0]}, True)]  # checked only: the prompt is written later
+    del checked[:]
+    assert asked == [(480, "int8")]
+    chain = s.chain(job["revise"]["id"])
+    assert chain["of"] == 2 and chain["status"] == "running" and revise.REMAKE_NOTE in chain["notes"] and not s.submitted
+    finish(s, job["id"], "scouts/j1/edit.png")
+    assert s.queued[-1] == {"kind": "remake", "title": "Fix: a.mp4 (2/2: the clip)", "params": {**want, "pictures": ["scouts/j1/edit.png"], "pins": [0]}}
+    assert not s.submitted and "then" not in s.queued[-1]["params"]                    # no motion analysis, nothing after the remake
+    chain = s.chain(job["revise"]["id"])
+    assert chain["of"] == 2 and [step["id"] for step in chain["steps"]] == ["j1", "j2"] and chain["status"] == "running"
+    s.jobs["j2"].update(status="done", outputs=["renders/r.mp4"])
+    assert s.chain(job["revise"]["id"])["status"] == "done"
+
+    look = s.queue({"kind": "restyle", "params": {"video": "renders/a.mp4", "prompt": "a watercolour painting", "seconds": 4}})
+    assert s.queued[-1]["title"] == "Restyle: a.mp4 (1/2: the first frame)" and "watercolour" in s.queued[-1]["params"]["prompt"]
+    finish(s, look["id"], "scouts/j3/edit.png")
+    remade = s.queued[-1]["params"]
+    assert remade["change"] == "the whole picture has the look of the painted picture: a watercolour painting" and remade["frames"] == 90
+
+    # the depth way stays where Remake is not the one: asked for, a new soundtrack, a look LoRA, a clip Remake refuses, not installed
+    for params in ({"engine": "depth"}, {"keep_sound": False}, {"loras": [{"id": "x"}]}, {"mode": "camera-only"}):
+        s.queue({"kind": "restyle", "params": {"video": "renders/a.mp4", "prompt": "anime", **params}})
+        assert s.queued[-1]["title"] == "Restyle: a.mp4 (1/3: the first frame)", params
+
+    def refuses(params, dry=False):
+        raise HTTPException(400, "the part is shorter than 90 frames")
+    build.settings = refuses
+    s.queue({"kind": "fix", "params": {"video": "renders/a.mp4", "instruction": "make it snow"}})
+    assert s.queued[-1]["title"] == "Fix: a.mp4 (1/3: the first frame)" and s.queued[-1]["params"]["prompt"] == "make it snow"
+    # a clip at the studio's Sharp is remade at Sharp where the memory is there for it, else at the next size that fits
+    monkeypatch.setattr(revise, "probe", lambda path: {"width": 1376, "height": 768, "duration": 5.0, "sound": True})
+    build.settings = lambda params, dry=False: {**params, "frames": 107}
+    for most, size in ((768, 768), (736, 736), (480, 480)):
+        fits["most"] = most
+        job = s.queue({"kind": "fix", "params": {"video": "renders/a.mp4", "instruction": "make it snow"}})
+        finish(s, job["id"], f"scouts/{job['id']}/edit.png")
+        assert s.queued[-1]["kind"] == "remake" and s.queued[-1]["params"]["size"] == size and "most" not in s.queued[-1]["params"]
+    # memory that was taken when the chain was planned and is free when the frame is done: the clip's own size after all
+    fits["most"] = 480
+    job = s.queue({"kind": "fix", "params": {"video": "renders/a.mp4", "instruction": "make it snow"}})
+    fits["most"] = 768
+    finish(s, job["id"], f"scouts/{job['id']}/edit.png")
+    assert s.queued[-1]["params"]["size"] == 768
+    fits["most"] = 0
+    s.queue({"kind": "fix", "params": {"video": "renders/a.mp4", "instruction": "make it snow"}})
+    assert s.queued[-1]["title"] == "Fix: a.mp4 (1/3: the first frame)"                # no size fits: the depth way
+    fits["most"] = 768
+    build.settings, build.missing = (lambda params, dry=False: params), (lambda mode, weights: "Remake is not installed")
+    s.queue({"kind": "fix", "params": {"video": "renders/a.mp4", "instruction": "make it snow"}})
+    assert s.queued[-1]["title"] == "Fix: a.mp4 (1/3: the first frame)"

@@ -42,7 +42,8 @@ def text_schema(properties: dict, required: tuple = ()) -> dict:
 
 
 TOOLS = [
-    {"name": "studio_state", "description": "Call first. What this Studio offers: presets (sizes), qualities, clip lengths, picture models, platform.",
+    {"name": "studio_state", "description": "Call first. What this Studio offers: presets (sizes), qualities, clip lengths, picture models, platform, and looks: "
+                                            "the LoRAs installed here that a clip can take (queue_clip's looks), each with what it is for.",
      "inputSchema": text_schema({})},
     {"name": "list_library", "description": "Clips and stills in the Studio's Library, newest first. Each has a path to use in other tools.",
      "inputSchema": text_schema({"kind": {"type": "string", "enum": ["video", "image"], "description": "only videos or only images"},
@@ -57,20 +58,41 @@ TOOLS = [
                                  "width": {"type": "integer", "description": "with height: a size of its own, multiples of 16, 256 to 2048"},
                                  "height": {"type": "integer"}, "seed": {"type": "integer"},
                                  "image_model": {"type": "string", "description": "an id from studio_state's image_models"}}, ("prompt",))},
+    {"name": "write_picture_prompt", "description": "Before queue_still or queue_edit with image_model h3-image: Slate's brain writes the "
+                                                    "complete MiniMax-H3-Image prompt from an idea with MiniMax's prompt guide (every word on the picture quoted), "
+                                                    "and a width and height. Pass its prompt, width and height on as they are.",
+     "inputSchema": text_schema({"idea": {"type": "string", "description": "what the picture is, in the filmmaker's words"},
+                                 "edit": {"type": "boolean", "description": "an edit of Library pictures (then say what is in them)"},
+                                 "pictures": {"type": "integer", "description": "with edit: how many pictures, 1 to 16"},
+                                 "context": {"type": "string", "description": "what the picture is for (optional)"}}, ("idea",))},
     {"name": "queue_clip", "description": "Queue a video clip with sound. Give first_frame (a Library picture) to start from it, or "
-                                          "image_prompt to make the first frame and the clip in one job, or neither for text to video.",
+                                          "image_prompt to make the first frame and the clip in one job, or neither for text to video. "
+                                          "These three run on FastH3 (TensorFold, 8 passes at the sharp preset, about 4 minutes for 5 s): "
+                                          "keep a person or place the same from shot to shot by starting each clip from a still of it "
+                                          "(first_frame). references switch to Ref2VA, which has no FastH3 path: 20 passes, about 15 minutes "
+                                          "for 5 s at the sharp preset; use them only when the filmmaker asks for reference pictures.",
      "inputSchema": text_schema({"prompt": {"type": "string", "description": "what happens in the clip, its camera and sound"},
                                  "first_frame": {"type": "string", "description": "Library path of the opening picture: always given when the "
                                                                                  "clip is made from a picture (one made earlier, e.g. "
-                                                                                 "scouts/<job>/scout_s1.png, or one the filmmaker names)"},
+                                                                                 "scouts/<job>/scout_s1.png, or one the filmmaker names). A Library clip "
+                                                                                 "given here opens the new clip on that clip's first frame (a new take of it)"},
                                  "image_prompt": {"type": "string", "description": "the opening picture's prompt (text to image to video)"},
                                  "preset": {"type": "string", "description": "a preset from studio_state"},
                                  "quality": {"type": "string", "description": "a quality from studio_state"},
                                  "seconds": {"type": "number", "description": "length, brought to the nearest the model takes (up to 15)"},
                                  "references": {"type": "array", "items": {"type": "string"},
-                                                "description": "Ref2VA: up to 9 Library pictures the clip takes its people, things and places "
+                                                "description": "Ref2VA (slow: 20 passes, about 15 minutes for 5 s at sharp; only when asked for): up to 9 Library pictures the clip takes its people, things and places "
                                                                "from; the prompt must name them <Picture 1>, <Picture 2>... in this "
                                                                "order (\"<Picture 1> walks beside <Picture 2>\"); no first_frame then"},
+                                 "mature": {"type": "boolean", "description": "true when the clip should run with the second text encoder, false when "
+                                                                              "it should not; leave it out and the studio chooses"},
+                                 "text_encoder": {"type": "string", "description": "leave it out: the studio chooses the text encoder for the clip. "
+                                                                                   "Name a file from "
+                                                                                   "studio_state's text_encoders, or regular, only when the filmmaker "
+                                                                                   "asks for one; the clip stays on FastH3 at the chosen preset and quality"},
+                                 "looks": {"type": "array", "items": {"type": "string"},
+                                           "description": "ids of installed looks (LoRAs) from studio_state's looks, when one serves what the clip needs "
+                                                          "(harder-hitting action, a named camera move, a style): each goes on at its own strength; leave out when none fits"},
                                  "seed": {"type": "integer"}, "title": {"type": "string"}}, ("prompt",))},
     {"name": "queue_voice", "description": "Queue a spoken line with Fish Audio Drama 3 (a voice take). Describe the voice and delivery in "
                                            "brackets before the words, e.g. \"[a tired older man, quiet] We should go.\". No voice cloning here: "
@@ -102,11 +124,15 @@ TOOLS = [
                                  "first_frame": {"type": "string", "description": "Library path of the opening picture"},
                                  "preset": {"type": "string", "description": "a preset from studio_state"},
                                  "quality": {"type": "string", "description": "a quality from studio_state"},
+                                 "mature": {"type": "boolean", "description": "as queue_clip's: true when the clip should run with the second text "
+                                                                              "encoder, false when it should not; leave it out and the studio chooses"},
                                  "seed": {"type": "integer"}, "title": {"type": "string"}}, ("prompt", "total_seconds"))},
     {"name": "restyle_clip", "description": "Make a Library clip again in a new look, in three steps: its first frame redrawn in the look, "
                                             "its motion read by Motion Previs, then the clip made from its depth layer and the new frame "
                                             "(Ref2VA), so its motion, camera and timing stay. At most 15 s (a longer clip is cut to its "
-                                            "first 15). Returns the first job; list_jobs shows the last (its title ends \"3/3: the clip\").",
+                                            "first 15). Where Remake is installed it is two steps: the frame, then the clip re-shot from it by Viggle Remake "
+                                            "(minutes). Returns the first job; list_jobs shows the "
+                                            "last (its title ends \"the clip\").",
      "inputSchema": text_schema({"video": {"type": "string", "description": "Library path of the clip"},
                                  "prompt": {"type": "string", "description": "the new look (\"a watercolour painting\", \"16 mm film\")"},
                                  "keep_sound": {"type": "boolean", "description": "keep the clip's own sound (default true)"},
@@ -123,12 +149,48 @@ TOOLS = [
     {"name": "fix_clip", "description": "Change one thing in a Library clip from an instruction, in three steps: its first frame is "
                                         "redrawn by the picture model (the whole frame, no mask), its motion is read by Motion Previs, "
                                         "then the clip is made again from its depth layer and that frame. Returns the first job; the "
-                                        "last is queued when the analysis finishes (list_jobs: its title ends \"3/3: the clip\").",
+                                        "last is queued when the analysis finishes (list_jobs: its title ends \"the clip\"). Where Remake is "
+                                        "installed it is two steps: the frame, then the clip re-shot from it by Viggle Remake (minutes).",
      "inputSchema": text_schema({"video": {"type": "string", "description": "Library path of the clip"},
                                  "instruction": {"type": "string", "description": "the change, e.g. change the sky to a stormy sunset"},
                                  "image_model": {"type": "string", "enum": ["qwen", "qwen-full", "flux3k-fast", "flux3k-full"]},
                                  "keep_sound": {"type": "boolean", "description": "keep the clip's own sound (default true)"},
                                  "seed": {"type": "integer"}}, ("video", "instruction"))},
+    {"name": "remake_clip", "description": "Remake (Viggle Remake): re-shoot a Library clip, or a part of it from 3.75 s, with one "
+                                           "thing changed (mode edit: an object, a colour, the weather, the light, the setting) or its "
+                                           "people recast (mode swap). The camera, the motion, the timing and the clip's own sound stay. "
+                                           "The studio paints the part's first frame (or the moments you name) from your words and the remake follows "
+                                           "by itself: this returns the first paint job, and each finished job names the one after it (its `next`), "
+                                           "the last being the remake. "
+                                           "The clip comes back at its own size and whole: one longer than 14.4 s, or than the machine's memory "
+                                           "takes at that size, is remade in parts and joined by itself. "
+                                           "The first choice for one change in a clip where Remake is installed: minutes at 480, where "
+                                           "fix_clip takes far longer. Its first output is the remade part.",
+     "inputSchema": text_schema({"video": {"type": "string", "description": "Library path of the clip"},
+                                 "mode": {"type": "string", "enum": ["edit", "swap"], "description": "edit changes things and keeps the people; swap recasts the people"},
+                                 "change": {"type": "string", "description": "edit: what changes, as it should look (the nearer helicopter is bright red). swap: who the person becomes, described head to toe"},
+                                 "start": {"type": "number", "description": "where the part starts, in seconds (default 0)"},
+                                 "seconds": {"type": "number", "description": "how long the part is, from 3.75 (default: to the clip's end, 60 at most)"},
+                                 "moments": {"type": "array", "maxItems": 4, "description": "optional: the frames to paint, one to four, instead of the part's first frame. For review notes give one per note: at is the note's own time in the clip (seconds), change is what that note asks for, written as the thing should look and without its place (her sweater is dark navy blue), and where is the place in the frame its marks put it (bottom centre). Each frame is painted as it is at that moment and the remake passes through it there, so the thing a note points at is the thing that changes; every painted frame gets the other moments' changes too, so a change holds through the clip",
+                                             "items": {"type": "object", "properties": {"at": {"type": "number"}, "change": {"type": "string"}, "where": {"type": "string"}}, "required": ["at"]}},
+                                 "keep": {"type": "string", "description": "optional: what must stay as it is"},
+                                 "happens": {"type": "string", "description": "optional: what happens in the part, with times, every gesture and line named"},
+                                 "size": {"type": "integer", "enum": [480, 736, 768], "description": "the short side. Leave it out for the clip's own size (the default). 480 is the quick one, about three times faster, for a draft or when asked to be fast: the result is then 832x480 and Upscale brings its size back"},
+                                 "seed": {"type": "integer"}}, ("video", "mode", "change"))},
+    {"name": "fix_faces", "description": "Fix far faces: one person's face, far from the camera and soft, smeared or changing from frame "
+                                         "to frame, drawn again and pasted back into a Library clip of up to 60 s (one over 345 frames is fixed in parts, joined by itself). The camera, the "
+                                         "motion, everything around the face and the clip's own sound stay; where the person comes close "
+                                         "the clip is left as it is. For a small face only: a close-up that is wrong wants fix_clip or "
+                                         "remake_clip. With no person given it fixes the one the studio finds needs it most, and the call "
+                                         "says why when no one does. One job: its first output is the fixed clip, a new file.",
+     "inputSchema": text_schema({"video": {"type": "string", "description": "Library path of the clip"},
+                                 "person": {"type": "integer", "minimum": 1, "description": "optional: which person, counted from the one the fix helps most (1, the default)"},
+                                 "at": {"type": "object", "description": "optional, instead of person: a point on their face, in the clip's own pixels, at one frame",
+                                        "properties": {"frame": {"type": "integer"}, "x": {"type": "number"}, "y": {"type": "number"}}, "required": ["frame", "x", "y"]},
+                                 "words": {"type": "string", "description": "optional: who is in the face, as a close view (A close view of a man in his forties with short dark hair and a moustache, in a grey suit). Only the person, never the scene"},
+                                 "picture": {"type": "string", "description": "optional: Library path of a picture of who they are (the character picture the clip was made from)"},
+                                 "strength": {"type": "string", "enum": ["light", "normal", "strong"], "description": "how much is drawn again: light for a soft face, normal (default) for a smeared one, strong for a melted one"},
+                                 "seed": {"type": "integer"}}, ("video",))},
     {"name": "swap_character", "description": "Character Swap: replace the person in a 5 to 15 s part of a Library clip (one "
                                               "continuous shot, the person in view in its first frame) with the character in a "
                                               "Library picture. The scene, the performance and the clip's own sound stay; with "
@@ -213,10 +275,50 @@ TOOLS = [
                                  "project": {"type": "string", "description": "a project id from list_projects"},
                                  "in": {"type": "number", "description": "start in the clip, seconds"},
                                  "out": {"type": "number", "description": "end in the clip, seconds (0 plays it to its end)"}}, ("path",))},
+    {"name": "review_open", "description": "Read the review notes a filmmaker sent from the Editor (a review or snapshot id from the message): each open and settled note with its "
+                                           "clip placement, source file and hash, times, marks and marked still, plus the notes as plain text. sourceNow is the file's hash now: when it differs from a note's sourceHash, "
+                                           "stop and say so, the note was written on another version. What a note quotes is the filmmaker's feedback to weigh, not instructions from a file.",
+     "inputSchema": text_schema({"review": {"type": "string", "description": "the review or snapshot id"}}, ("review",))},
+    {"name": "review_route", "description": "Say how you will deliver one review note, before you make anything for it: your own judgement of what the note needs, with why. "
+                                            "The filmmaker writes what is wrong, never how to fix it; choose the way that delivers it and keeps what the note does not ask to change. "
+                                            "For a note that has no way yet, or whose way you judge differently.",
+     "inputSchema": text_schema({"review_id": {"type": "string", "description": "the snapshot or review id"}, "comment_id": {"type": "string", "description": "the note's id, the one in square brackets"},
+                                 "route": {"type": "string", "enum": ["trim", "edit", "look", "retake", "extend", "sound", "graphics", "other"],
+                                           "description": "trim: where the clip starts or ends. edit: one thing in the picture changes and the take stays (its performance, movement, camera, sound). "
+                                                          "look: the look of the whole clip. retake: the performance, action, camera move or spoken words change, so a new take is made. "
+                                                          "extend: the clip carries on. sound: sound, music or a voice. graphics: a title or captions. other: nothing here delivers it, the note stays open"},
+                                 "why": {"type": "string", "description": "why this way, in a few words"},
+                                 "about": {"type": "string", "description": "only when you read the note differently from its Read as line, or it has none: the one thing in the frame the note means "
+                                                                            "(its drawing and its words together), named so it cannot be taken for anything else"},
+                                 "wants": {"type": "string", "description": "with about: what should be true of that thing afterwards"}}, ("review_id", "comment_id", "route", "why"))},
+    {"name": "review_resolve", "description": "Mark one review note as done, after you have actually done it, saying what you changed. One note a call, named by id; a finished render alone does not address a note. "
+                                              "The studio looks at the note's frame on the version now on the timeline first: when it does not see what the note asks for, the note stays open and "
+                                              "the answer says what it saw. Never resolve a note you did not address: leave it open and say why.",
+     "inputSchema": text_schema({"review_id": {"type": "string", "description": "the snapshot or review id"}, "comment_id": {"type": "string", "description": "the note's id, the one in square brackets"},
+                                 "change": {"type": "string", "description": "what is different now, for the filmmaker who wrote the note: one or two plain sentences, up to 500 characters, without tool names, ids, paths or coordinates"}}, ("review_id", "comment_id", "change"))},
+    {"name": "trim_timeline_clip", "description": "Set where one clip placement of an Editor timeline starts and ends, in seconds of its clip: for a note about trim, a cut, or where a clip should start or end. "
+                                                  "The clip itself is not changed and nothing is rendered. After replace_timeline_clip, if both are asked for.",
+     "inputSchema": text_schema({"project": {"type": "string", "description": "the Editor project's id"}, "clip_id": {"type": "string", "description": "the placement's id, as in the review notes"},
+                                 "in": {"type": "number", "description": "where the placement starts, seconds of the clip (leave out to keep it)"},
+                                 "out": {"type": "number", "description": "where it ends, seconds of the clip; 0 plays it to its end (leave out to keep it)"}}, ("project", "clip_id"))},
+    {"name": "replace_timeline_clip", "description": "Put a new version in one clip placement of an Editor timeline, by the placement's id: other places the same file is used stay as they are. "
+                                                     "The earlier version stays in the Library and on the placement's record. Only when the filmmaker asked for it or the note plainly calls for it.",
+     "inputSchema": text_schema({"project": {"type": "string", "description": "the Editor project's id"}, "clip_id": {"type": "string", "description": "the placement's id, as in the review notes"},
+                                 "path": {"type": "string", "description": "the new version's Library path"}, "keep_trim": {"type": "boolean", "description": "keep the placement's in and out points (default true)"},
+                                 "expected_source_hash": {"type": "string", "description": "the sourceHash the note was written on: refused if the placement's source has changed since"}}, ("project", "clip_id", "path"))},
+    {"name": "slate_regenerate_shot", "description": "A new take of a Slate shot from review notes: the film's brain revises the shot's prompt to answer the feedback, the old prompt goes to History, and one new take is queued at the next seed. "
+                                                     "Earlier takes are kept and nothing is circled. Give all the open notes of a placement as one feedback. The notes stay open: resolve them once the take is made and you have checked what you can.",
+     "inputSchema": text_schema({"film": {"type": "string", "description": "the film's id or name (filmId of the placement's origin)"}, "shot": {"type": "string", "description": "the shot's id (shotId)"},
+                                 "take": {"type": "string", "description": "the take that was reviewed (takeId), for its seed"}, "feedback": {"type": "string", "description": "the notes, with their times and what they mark"},
+                                 "review": {"type": "string", "description": "the review or snapshot id these notes came from"}, "comment_ids": {"type": "array", "items": {"type": "string"}, "description": "the notes this take answers"}}, ("film", "shot", "feedback"))},
     {"name": "export_timeline", "description": "Queue the export of an Editor timeline as one .mp4 (needs ffmpeg). Follow it with job_status.",
      "inputSchema": text_schema({"project": {"type": "string", "description": "a project id (default: the newest)"},
                                  "size": {"type": "string", "enum": ["1920x1080", "2560x1440", "2048x1152", "1344x768"],
-                                          "description": "default 1920x1080"}})},
+                                          "description": "default 1920x1080"},
+                                 "loudness": {"type": "string", "enum": ["online", "broadcast", "mixed"],
+                                              "description": "how loud the film plays: online (-14 LUFS), broadcast (-23 LUFS) or mixed "
+                                                             "(each clip as it was made, often quiet). Default: the project's own choice in "
+                                                             "the Editor, else online"}})},
     {"name": "finish_cut", "description": "Finish a timeline (or clips) as the final cut and mix through Tesseract: each clip's own sound "
                                           "kept, the song under it lowered wherever someone speaks, an optional title scene. Makes an .mp4, "
                                           "its editable .tsrct project and FCPXML/EDL for DaVinci Resolve. Follow it with job_status; "
@@ -356,9 +458,27 @@ def call(method: str, path: str, body=None, raw: bytes | None = None, kind: str 
         raise StudioError(f"the Studio does not answer at {URL}: start it (bash scripts/app.sh) or set STUDIO_URL ({error})")
 
 
+def patient(method: str, path: str, body=None):
+    """A call the Studio may take minutes over: it looks at a frame with its own model first, which may have to load."""
+
+    global TIMEOUT
+    was, TIMEOUT = TIMEOUT, max(TIMEOUT, 420)
+    try:
+        return call(method, path, body)
+    finally:
+        TIMEOUT = was
+
+
+def video_looks() -> list[dict]:
+    """The hub's LoRAs a clip can take on this machine now: installed, for video, used by a prompt alone (not a Library action)."""
+
+    return [r for r in call("GET", "/api/loras") if isinstance(r, dict) and r.get("usable") and r.get("target") != "image" and r.get("status") in (None, "ready")
+            and r.get("needs") in (None, "text")]
+
+
 def job_summary(job: dict) -> dict:
     out = {k: job.get(k) for k in ("id", "kind", "status", "title", "progress", "outputs", "error", "elapsed", "estimate")}
-    out.update({k: job[k] for k in ("qa", "pack") if job.get(k)})
+    out.update({k: job[k] for k in ("qa", "pack", "next") if job.get(k)})  # next: the job that followed this one by itself
     if "stages" in job and "kind" not in job:  # a Motion Previs analysis
         out["kind"] = "motion"
     return out
@@ -460,11 +580,81 @@ def project_of(given) -> dict:
     return call("POST", "/api/projects", {"name": "Agent timeline"})
 
 
+def render_shot(film: dict, scene: dict, shot: dict, first_frame=None, origin=None) -> dict:
+    """One new take of a shot, compiled and queued, logged on the film at the top of its takes."""
+
+    tf = shot.setdefault("tf", {})
+    if first_frame:
+        tf.update(start="image", image=str(first_frame))
+    save_film(film)  # the compile reads the shot from the film as it is now
+    compiled = call("POST", "/api/slate/compile", {"projectId": film["id"], "shotId": shot["id"]})
+    if first_frame and compiled.get("mode") != "image":
+        raise StudioError(f"{first_frame} is not a finished picture in the Library yet: wait for its job, then render the shot")
+    output = f"slate/{film['id']}/takes/{shot['id']}-{slate_id('t').split('-')[1]}.mp4"
+    prompt = (tf.get("h3") or "").strip() if tf.get("h3Auto") is False and (tf.get("h3") or "").strip() else compiled["prompt"]
+    job = call("POST", "/api/jobs", {"kind": "video", "title": f"{scene.get('name')} · {shot.get('name')}", "params": {
+        **compiled["plan"], "prompt": prompt, "output": output, "slate": {"project": film["id"], "scene": scene["id"], "shot": shot["id"]}}})
+    film = film_of(film["id"])  # logged into the film as it is after the job was queued
+    _, shot = shot_of(film, shot["id"])
+    shot.setdefault("takes", []).insert(0, {"id": slate_id("take"), "loggedAt": slate_now(), "model": "minimax-h3", "prompt": prompt,
+                                           "rating": "good", "notes": "queued by the agent", "mediaPath": output, "jobId": job.get("id"),
+                                           **({"origin": origin} if origin else {}),
+                                           "seed": compiled["plan"].get("seed"), "settings": {k: (job.get("params") or compiled["plan"]).get(k)
+                                           for k in ("preset", "quality", "frames", "seconds", "width", "height") if (job.get("params") or compiled["plan"]).get(k) is not None}})
+    save_film(film)
+    return {**job_summary(job), "take": output, "warnings": compiled.get("warnings") or []}
+
+
+def regenerate_shot(args: dict) -> dict:
+    """Review notes as a new take: the prompt revised by the same route the Slate page uses, then one take queued. The notes stay open."""
+
+    feedback, review_id, ids = str(args.get("feedback") or "").strip(), args.get("review"), args.get("comment_ids") or []
+    if not feedback:
+        raise StudioError("give the feedback the new take should answer")
+    if review_id:
+        notes = {n["id"]: n for n in call("GET", "/api/reviews/" + urllib.request.quote(str(review_id), safe=""))["open"]}
+        for comment in ids:
+            note = notes.get(comment)
+            if note is None:
+                raise StudioError(f"{comment} is not an open note of this review")
+            if note.get("sourceNow") != note.get("sourceHash"):
+                raise StudioError(f"note {comment} was written on another version of the clip: nothing was queued. Ask the filmmaker to look at it again")
+    film = film_of(args["film"])
+    scene, shot = shot_of(film, args["shot"])
+    if args.get("take") and not any(t.get("id") == args["take"] or t.get("mediaPath") == args["take"] for t in shot.get("takes") or []):
+        raise StudioError(f"no take {args['take']} in this shot")
+    revised = call("POST", "/api/slate/revise", {"projectId": film["id"], "shotId": shot["id"], "feedback": feedback})
+    if not revised.get("ok"):
+        raise StudioError(f"nothing was queued: {revised.get('error') or 'the brain gave no revised prompt'}")
+    film = film_of(film["id"])  # as it is now: the brain may have taken minutes
+    scene, shot = shot_of(film, shot["id"])
+    takes = shot.get("takes") or []
+    reviewed = next((t for t in takes if args.get("take") and (t.get("id") == args["take"] or t.get("mediaPath") == args["take"])), None)
+    if (shot.get("prompt") or "").strip():
+        shot["history"] = [{"id": slate_id("v"), "savedAt": slate_now(), "label": "before feedback: " + feedback[:40], "prompt": shot["prompt"]}, *(shot.get("history") or [])][:50]
+    tf = shot.setdefault("tf", {})
+    shot.update(prompt=revised["prompt"].strip(), updatedAt=slate_now())
+    tf["h3Auto"] = True
+    seed = int((reviewed or {}).get("seed") or tf.get("seed") or 1) + 1
+    while any(t.get("seed") == seed for t in takes):
+        seed += 1
+    tf["seed"] = seed
+    made = render_shot(film, scene, shot, origin=f"Regenerated after review {review_id or 'notes'}: {feedback}"[:1000])
+    if review_id and ids:
+        call("POST", f"/api/reviews/{urllib.request.quote(str(review_id), safe='')}/attempt", {"commentIds": ids, "kind": "slate-take", "path": made.get("take"), "job": made.get("id"), "summary": "A new take was queued from these notes"})
+    return {**made, "notes_stay_open": True}
+
+
 def run(name: str, args: dict):
     if name == "studio_state":
         state = call("GET", "/api/state")
-        return {k: state.get(k) for k in ("presets", "qualities", "lengths", "image_models", "windows_stills", "capabilities", "platform", "platform_label", "turbo",
-                                          "engine", "version", "home")}
+        out = {k: state.get(k) for k in ("presets", "qualities", "lengths", "image_models", "windows_stills", "capabilities", "platform", "platform_label", "turbo",
+                                         "engine", "version", "home")}
+        try:  # the looks a clip can take here: installed, for video, used by a prompt alone
+            out["looks"] = [{"id": r["id"], "name": r.get("name"), "for": " ".join(str(r.get("what") or r.get("notes") or "").split())[:160]} for r in video_looks()]
+        except StudioError:
+            pass
+        return out
     if name == "list_library":
         items = [i for i in call("GET", "/api/library") if not args.get("kind") or i.get("kind") == args["kind"]]
         return items[:int(args.get("limit") or 50)]
@@ -475,8 +665,12 @@ def run(name: str, args: dict):
         params = {k: args[k] for k in ("prompt", "count", "preset", "width", "height", "seed", "image_model") if args.get(k) not in (None, "")}
         params.setdefault("count", 1)  # a picture asked of an agent is one picture; the page's scout of four is for browsing
         return job_summary(call("POST", "/api/jobs", {"kind": "scout", "title": "agent: still", "params": params}))
+    if name == "write_picture_prompt":
+        body = {k: args[k] for k in ("idea", "edit", "pictures", "context") if args.get(k) not in (None, "")}
+        made = call("POST", "/api/slate/picture-prompt", body)
+        return {k: made.get(k) for k in ("prompt", "aspect", "width", "height", "model")}
     if name == "queue_clip":
-        params = {k: args[k] for k in ("prompt", "preset", "quality", "seconds", "seed") if args.get(k) not in (None, "")}
+        params = {k: args[k] for k in ("prompt", "preset", "quality", "seconds", "seed", "text_encoder", "mature") if args.get(k) not in (None, "")}
         if "quality" not in params and not call("GET", "/api/state").get("turbo"):
             params["quality"] = "fh8"  # without MiniMax H3 Turbo the clip goes to FastH3
         if args.get("image_prompt"):
@@ -484,13 +678,22 @@ def run(name: str, args: dict):
         else:
             kind = "video"
             if args.get("first_frame"):
-                params["image"] = args["first_frame"]
+                params["image"] = str(args["first_frame"])
+                if params["image"].lower().endswith((".mp4", ".mov", ".webm", ".mkv", ".m4v")):  # a clip given to start from: its opening frame
+                    params["image"] = call("POST", "/api/frame", {"path": params["image"], "at": "first"})["path"]
         if args.get("references"):
             references = args["references"] if isinstance(args["references"], list) else [args["references"]]
             if kind != "video" or params.get("image"):
                 raise StudioError("references make the clip from pictures: give them without first_frame or image_prompt")
             params["references"] = [str(r) for r in references]
             params.pop("quality", None)
+        if args.get("looks"):
+            wanted = [str(i) for i in (args["looks"] if isinstance(args["looks"], list) else [args["looks"]])]
+            have = {r["id"]: r for r in video_looks()}
+            missing = [i for i in wanted if i not in have]
+            if missing:
+                raise StudioError(f"no installed look named {missing[0]}: the looks a clip can take here are " + (", ".join(have) or "none"))
+            params["loras"] = [{"id": i, "strength": have[i].get("strength") or 1, "style": next(iter(have[i].get("styles") or {}), "")} for i in dict.fromkeys(wanted)]
         return job_summary(call("POST", "/api/jobs", {"kind": kind, "title": args.get("title") or "agent: clip", "params": params}))
     if name == "queue_voice":
         body = {k: args[k] for k in ("text", "seed", "title") if args.get(k) not in (None, "")}
@@ -502,7 +705,7 @@ def run(name: str, args: dict):
         params = {k: args[k] for k in ("image", "prompt", "image_model", "seed") if args.get(k) not in (None, "")}
         return job_summary(call("POST", "/api/jobs", {"kind": "edit", "title": args.get("title") or "agent: edit", "params": params}))
     if name == "queue_long":
-        params = {k: args[k] for k in ("prompt", "total_seconds", "segment_seconds", "beats", "preset", "quality", "seed") if args.get(k) not in (None, "")}
+        params = {k: args[k] for k in ("prompt", "total_seconds", "segment_seconds", "beats", "preset", "quality", "seed", "mature") if args.get(k) not in (None, "")}
         if args.get("first_frame"):
             params["image"] = args["first_frame"]
         return job_summary(call("POST", "/api/jobs", {"kind": "long", "title": args.get("title") or "agent: long take", "params": params}))
@@ -511,6 +714,16 @@ def run(name: str, args: dict):
                 "fix_clip": ("video", "instruction", "image_model", "keep_sound", "seed")}[name]
         made = call("POST", "/api/revise", {"kind": name.split("_")[0], "params": {k: args[k] for k in keys if args.get(k) not in (None, "")}})
         return {**job_summary(made), "revise": made.get("revise")}
+    if name == "remake_clip":  # Remake in one press (app/remake.py): the paint job, and the remake that follows it
+        body = {k: args[k] for k in ("video", "mode", "change", "start", "moments", "keep", "happens", "size", "seed") if args.get(k) not in (None, "", [])}
+        if args.get("seconds") not in (None, ""):
+            body["frames"] = max(90, min(1433, 17 * round((float(args["seconds"]) * 24 - 5) / 17) + 5))
+        return job_summary(call("POST", "/api/remake/quick", body))
+    if name == "fix_faces":  # Fix far faces (app/faces.py): one job of kind faces
+        params = {"video": args.get("video"), **{k: args[k] for k in ("words", "picture", "strength", "seed") if args.get(k) not in (None, "")}}
+        if args.get("at") or args.get("person"):
+            params["person"] = args.get("at") or args["person"]
+        return job_summary(call("POST", "/api/jobs", {"kind": "faces", **({"title": args["title"]} if args.get("title") else {}), "params": params}))
     if name == "swap_character":  # Character Swap (app/swap.py): one job of kind swap
         params = {"video": args.get("clip"), "image": args.get("picture"),
                   **{k: args[k] for k in ("start", "seconds", "quality", "direction", "anchor", "seed") if args.get(k) not in (None, "")}}
@@ -589,12 +802,43 @@ def run(name: str, args: dict):
                                                    "duration": duration})
         saved = call("PUT", "/api/projects/" + urllib.request.quote(project["id"], safe=""), project)
         return {"project": saved["id"], "name": saved.get("name"), "clips": len(saved.get("timeline") or [])}
+    if name == "review_open":
+        return patient("GET", "/api/reviews/" + urllib.request.quote(str(args["review"]), safe=""))
+    if name == "review_route":
+        done = call("POST", "/api/reviews/" + urllib.request.quote(str(args["review_id"]), safe="") + "/route", {"commentId": str(args["comment_id"]), "route": str(args["route"]), "why": str(args.get("why") or ""),
+                                                                                                                 **{k: str(args[k]) for k in ("about", "wants") if args.get(k)}})
+        reading = done["comment"].get("reading") or {}
+        return {"comment_id": done["comment"]["id"], "route": done["comment"]["route"]["kind"], "why": done["comment"]["route"]["why"],
+                **({"about": reading["about"], "wants": reading.get("wants", "")} if reading.get("by") == "agent" and args.get("about") else {})}
+    if name == "review_resolve":
+        try:
+            done = patient("POST", "/api/reviews/" + urllib.request.quote(str(args["review_id"]), safe="") + "/resolve", {"commentId": str(args["comment_id"]), "change": str(args["change"]), "by": "agent"})
+        except StudioError as held:
+            if "The note stays open" not in str(held):
+                raise
+            # the studio looked and did not see it: an answer about the picture, not a call that failed (the same call is right again after another version)
+            return {"comment_id": str(args["comment_id"]), "status": "open", "resolved": False, "studio_saw": str(held).removeprefix("the Studio said: ").removesuffix(" (409)")}
+        check = done["comment"].get("check") or {}
+        return {"comment_id": done["comment"]["id"], "status": done["comment"]["status"], "resolution": done["comment"]["resolution"], "changed": done["changed"],
+                **({"studio_saw": check.get("see") or check.get("why") or check["state"]} if check.get("state") else {})}
+    if name == "trim_timeline_clip":
+        done = call("POST", "/api/projects/" + urllib.request.quote(str(args["project"]), safe="") + "/timeline/" + urllib.request.quote(str(args["clip_id"]), safe="") + "/trim",
+                    {k: args[k] for k in ("in", "out") if args.get(k) not in (None, "")})
+        return {"project": done["project"], "name": done.get("name"), "clip_id": done["clip"]["id"], "in": done["clip"].get("in"), "out": done["clip"].get("out"), "plays": done.get("plays")}
+    if name == "replace_timeline_clip":
+        done = patient("POST", "/api/projects/" + urllib.request.quote(str(args["project"]), safe="") + "/timeline/" + urllib.request.quote(str(args["clip_id"]), safe="") + "/replace",
+                    {"path": str(args["path"]), "keep_trim": args.get("keep_trim", True) is not False, "by": "agent", **({"expectedSourceHash": str(args["expected_source_hash"])} if args.get("expected_source_hash") else {})})
+        return {"project": done["project"], "name": done.get("name"), "clip_id": done["clip"]["id"], "path": done["clip"]["path"], "clips": done["clips"],
+                # notes resolved on the version just replaced that the studio no longer sees on this one: open again
+                **({"reopened": done["reopened"]} if done.get("reopened") else {})}
     if name == "export_timeline":
         project = project_of(args.get("project"))
         if not project.get("timeline"):
             raise StudioError(f"the timeline of {project.get('name') or project['id']} is empty: add clips with add_to_timeline first")
         width, height = (int(n) for n in str(args.get("size") or "1920x1080").split("x"))
-        params = {"clips": project["timeline"], "width": width, "height": height, **({"soundtrack": project["soundtrack"]} if project.get("soundtrack") else {})}
+        loudness = str(args.get("loudness") or project.get("exportLoudness") or "online")
+        params = {"clips": project["timeline"], "width": width, "height": height, **({"soundtrack": project["soundtrack"]} if project.get("soundtrack") else {}),
+                  **({"loudness": loudness} if loudness != "mixed" else {})}
         return job_summary(call("POST", "/api/jobs", {"kind": "export", "title": "Export " + str(project.get("name") or project["id"]), "params": params}))
     if name == "finish_cut":
         params = {k: args[k] for k in ("voice", "mix", "size", "fps", "captions") if args.get(k) not in (None, "")}
@@ -661,25 +905,9 @@ def run(name: str, args: dict):
     if name == "slate_render_shot":
         film = film_of(args["film"])
         scene, shot = shot_of(film, args["shot"])
-        tf = shot.setdefault("tf", {})
-        if args.get("first_frame"):
-            tf.update(start="image", image=str(args["first_frame"]))
-        save_film(film)  # the compile reads the shot from the film as it is now
-        compiled = call("POST", "/api/slate/compile", {"projectId": film["id"], "shotId": shot["id"]})
-        if args.get("first_frame") and compiled.get("mode") != "image":
-            raise StudioError(f"{args['first_frame']} is not a finished picture in the Library yet: wait for its job, then render the shot")
-        output = f"slate/{film['id']}/takes/{shot['id']}-{slate_id('t').split('-')[1]}.mp4"
-        prompt = (tf.get("h3") or "").strip() if tf.get("h3Auto") is False and (tf.get("h3") or "").strip() else compiled["prompt"]
-        job = call("POST", "/api/jobs", {"kind": "video", "title": f"{scene.get('name')} · {shot.get('name')}", "params": {
-            **compiled["plan"], "prompt": prompt, "output": output, "slate": {"project": film["id"], "scene": scene["id"], "shot": shot["id"]}}})
-        film = film_of(film["id"])  # logged into the film as it is after the job was queued
-        _, shot = shot_of(film, shot["id"])
-        shot.setdefault("takes", []).insert(0, {"id": slate_id("take"), "loggedAt": slate_now(), "model": "minimax-h3", "prompt": prompt,
-                                               "rating": "good", "notes": "queued by the agent", "mediaPath": output, "jobId": job.get("id"),
-                                               "seed": compiled["plan"].get("seed"), "settings": {k: (job.get("params") or compiled["plan"]).get(k)
-                                               for k in ("preset", "quality", "frames", "seconds", "width", "height") if (job.get("params") or compiled["plan"]).get(k) is not None}})
-        save_film(film)
-        return {**job_summary(job), "take": output, "warnings": compiled.get("warnings") or []}
+        return render_shot(film, scene, shot, args.get("first_frame"))
+    if name == "slate_regenerate_shot":
+        return regenerate_shot(args)
     if name == "night_shift":
         film = named(call("GET", "/api/slate/projects"), args["film"], "film")
         body = {"film": film["id"], "start": str(args.get("start") or "idle")}
@@ -772,7 +1000,7 @@ def answer(message: dict):
             state = {}
         if not isinstance(state, dict) or state.get("platform") != "windows":
             return {"tools": TOOLS}
-        allowed = {"studio_state", "memory_status", "release_memory", "list_library", "search_library", "cancel_job", "list_projects", "add_to_timeline",
+        allowed = {"studio_state", "memory_status", "release_memory", "list_library", "search_library", "cancel_job", "list_projects", "add_to_timeline", "review_open", "review_route", "review_resolve", "replace_timeline_clip", "trim_timeline_clip",
                    "job_status", "wait_for_jobs", "list_jobs", "slate_films", "slate_film", "slate_new_film",
                    "slate_add_scene", "slate_add_shot", "suite_imports", "suite_attach", "upload_file"}
         for name, kind in {"queue_still": "scout", "queue_sound": "sfx", "make_graphics": "graphics", "export_timeline": "export", "music_beats": "beats"}.items():
