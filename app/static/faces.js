@@ -3,7 +3,8 @@
    cropped large, drawn again by MiniMax H3 and pasted back; the camera, the motion, everything around the face and the
    clip's own sound stay, and a close-up is left as it is. The studio finds the people itself (POST /api/faces/people)
    and says of each whether the fix has something to do. It opens in the Library's action panel (actions.js: actOpen,
-   ACT.open, actQueue, actShow) and queues one job of kind "faces". Credit: ComfyUI-H3-FaceRefine by Carasibana. */
+   ACT.open, actQueue, actShow) and queues one job of kind "faces"; a clip too long for one redraw is fixed in parts in
+   that job, and the panel says how many. Credit: ComfyUI-H3-FaceRefine by Carasibana. */
 const FACES = { state: null, for: null, seen: null, looking: false, why: "", describing: false, more: false,
   f: { person: 0, words: "", strength: "normal", picture: "", seed: 0 } };
 async function facesLoad() { try { FACES.state = await api("/api/faces"); } catch { FACES.state = { ready: false, why: "" }; } }
@@ -47,6 +48,7 @@ function facesPanel(o) { const f = FACES.f, st = FACES.state || {}, redraw = () 
       : !seen ? null : el("div", {},
         seen.picture ? el("img", { class: "faces-frame", src: seen.picture, alt: "A frame of the clip with each person outlined and numbered" }) : null,
         seen.note ? el("div", { class: "note", style: "color:var(--warn)" }, seen.note) : null,
+        seen.parts > 1 ? el("div", { class: "note" }, "A clip this long is fixed in " + seen.parts + " parts, joined into one clip.") : null,
         folk.length ? field("Whose face", el("div", { class: "faces-row", role: "radiogroup", "aria-label": "Whose face" }, folk.map(card))) : null,
         who ? el("div", { class: "note" }, who.why) : null,
         who ? field("About them (optional)", el("div", {}, bind(f, "words", el("textarea", { rows: 2, maxlength: st.words_most || 600,

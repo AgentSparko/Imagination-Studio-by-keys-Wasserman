@@ -6,6 +6,7 @@ Run: python3 -m pytest tests/test_faces.py."""
 
 import importlib.util
 import json
+import types
 import math
 import os
 import re
@@ -347,11 +348,13 @@ def test_what_a_fix_refuses(tmp_path, change, said):
     assert refused.value.status_code == 400 and said in refused.value.detail
 
 
-def test_a_clip_of_more_than_345_frames_is_refused_and_345_is_not(tmp_path):
+def test_a_clip_of_more_than_60_s_is_refused_and_one_of_60_s_is_fixed_in_parts(tmp_path):
     with pytest.raises(HTTPException) as refused:
-        stand_in(tmp_path / "long", frames=346, people=[(0, 345, FAR)]).build("faces", dict(GOOD), "job")
-    assert "up to 345 frames" in refused.value.detail and "shorter cut" in refused.value.detail
-    assert stand_in(tmp_path / "most", frames=345, people=[(0, 344, FAR)]).build("faces", dict(GOOD), "job")[0]
+        stand_in(tmp_path / "long", frames=1441, people=[(0, 1440, FAR)]).build("faces", dict(GOOD), "job")
+    assert refused.value.detail == "The fix takes a clip of up to 60 s: fix a shorter cut of this one."
+    assert stand_in(tmp_path / "most", frames=1440, people=[(0, 1439, FAR)]).build("faces", dict(GOOD), "job")[0]
+    assert stand_in(tmp_path / "over", frames=346, people=[(0, 345, FAR)]).build("faces", dict(GOOD), "job")[0]  # one frame past one part
+    assert stand_in(tmp_path / "part", frames=345, people=[(0, 344, FAR)]).build("faces", dict(GOOD), "job")[0]
 
 
 def test_nobody_to_fix_is_said_with_the_reason(tmp_path):
@@ -898,3 +901,269 @@ def test_a_person_is_shown_on_a_frame_where_their_face_is_toward_the_camera():
     assert one["frame"] == 29  # the largest of the frames their face shows in, not the last, where they look away
     (plain,) = faces_core.people(found_of([(0, 59, grows)], frames=60))
     assert plain["frame"] == 59
+
+
+# ---------- a clip longer than one redraw: fixed in parts and joined ----------
+
+def test_a_clip_of_345_frames_or_fewer_is_one_part_whole():
+    assert faces_core.parts(345) == [(0, 345)] and faces_core.parts(124) == [(0, 124)] and faces_core.parts(30) == [(0, 30)]
+
+
+@pytest.mark.parametrize("frames", [346, 400, 500, 689, 690, 700, 1000, 1001, 1234, 1439, 1440, 1800])
+def test_a_longer_clip_is_parts_the_model_takes_that_overlap_cover_it_and_are_about_equal(frames):
+    plan = faces_core.parts(frames)
+    lengths = [end - first for first, end in plan]
+    shared = [plan[i][1] - plan[i + 1][0] for i in range(len(plan) - 1)]
+    assert len(plan) >= 2 and plan[0][0] == 0 and plan[-1][1] == frames  # every frame, from the first to the last
+    assert all(n <= 345 and (n - 5) % 17 == 0 for n in lengths)  # each a count MiniMax H3 takes (17n + 5), at most its longest
+    assert max(lengths) - min(lengths) <= 17  # about one length, not a long part and a short one
+    assert all(faces_core.OVERLAP <= n <= faces_core.OVERLAP + 16 for n in shared)  # neighbours share a few frames
+    assert all(plan[i][0] < plan[i + 1][0] and plan[i][1] < plan[i + 1][1] for i in range(len(plan) - 1))
+    assert len(plan) == -(-(frames - faces_core.OVERLAP) // (345 - faces_core.OVERLAP))  # no more parts than the length needs
+
+
+def test_the_parts_of_a_few_clips():
+    assert faces_core.parts(346) == [(0, 192), (171, 346)]
+    assert faces_core.parts(700) == [(0, 243), (228, 471), (457, 700)]
+    assert [end - first for first, end in faces_core.parts(1440)] == [311, 311, 294, 294, 294]  # 60 s at 24 fps: five parts
+
+
+def test_the_face_is_crossfaded_over_the_frames_two_parts_share():
+    assert faces_core.blend(3) == [0.25, 0.5, 0.75] and faces_core.blend(1) == [0.5] and faces_core.blend(0) == []
+    steps = faces_core.blend(faces_core.OVERLAP)
+    assert len(steps) == faces_core.OVERLAP and steps == sorted(steps) and 0 < steps[0] < steps[-1] < 1
+    assert all(b - a == pytest.approx(1 / (faces_core.OVERLAP + 1)) for a, b in zip(steps, steps[1:]))  # linear
+    plan = [(0, 10), (7, 20)]
+    weave = faces_core.weave(plan)
+    assert len(weave) == 20 and weave[:7] == [[(0, 1.0)]] * 7 and weave[10:] == [[(1, 1.0)]] * 10
+    assert [w[1][1] for w in weave[7:10]] == [0.25, 0.5, 0.75] and all(sum(s for _, s in w) == pytest.approx(1.0) for w in weave)
+    long = faces_core.parts(1000)
+    taken = [i for frame in faces_core.weave(long) for i, _ in frame]
+    assert [taken.count(i) for i in range(len(long))] == [end - first for first, end in long]  # each part's frames each once
+
+
+def test_a_part_has_the_persons_boxes_of_its_own_frames_only():
+    found = turned_of(found_of([(0, 99, FAR)], frames=100), lambda f: 0.4)
+    track = faces_core.follow(found)[0]
+    part, mine = faces_core.within(found, track, 40, 70)
+    assert part["frames"] == 30 and part["boxes"] == found["boxes"][40:70] and part["turns"] == found["turns"][40:70] and part["size"] == SIZE
+    assert sorted(mine["at"]) == list(range(30))
+    pick = faces_core.pick(part, mine)
+    assert pick["frames"] == 30 and pick["boxes"][0] == [list(found["boxes"][40][0])]
+
+
+def test_a_part_with_no_face_to_fix_is_left_as_it_is_and_says_why():
+    found = found_of([(0, 49, FAR)], frames=200)
+    track = faces_core.follow(found)[0]
+    turned = faces_core.facing(found, track)
+    assert faces_core.needed(found, track, turned, 0, 100) == ""
+    assert faces_core.needed(found, track, turned, 100, 200) == "they are not in the picture there"
+    away = turned_of(found_of([(0, 199, FAR)], frames=200), lambda f: 0.4 if f < 100 else 0.0)
+    track = faces_core.follow(away)[0]
+    turned = faces_core.facing(away, track)
+    assert faces_core.needed(away, track, turned, 0, 100) == "" and faces_core.needed(away, track, turned, 110, 200) == "they are turned away there"
+    close = found_of([(0, 199, FAR), (0, 199, LARGE)], frames=200)
+    track = next(t for t in faces_core.follow(close) if close["boxes"][0][t["at"][0]][0] > 300)
+    assert faces_core.needed(close, track, faces_core.facing(close, track), 0, 200) == "their face is large in the frame there"
+
+
+def test_a_long_clip_is_the_same_command_the_script_cuts_it_in_parts_itself(tmp_path):
+    short = stand_in(tmp_path / "short").build("faces", dict(GOOD), "job")[0]
+    long = stand_in(tmp_path / "long", frames=700, people=[(0, 699, FAR)]).build("faces", dict(GOOD), "job")[0]
+    assert [c for c in long if c.startswith("-")] == [c for c in short if c.startswith("-")] and "--parts" not in long
+
+
+def test_the_command_for_a_clip_of_one_part_is_as_it_was(tmp_path):
+    s = stand_in(tmp_path, frames=345, people=[(0, 344, FAR)])
+    command, _, outputs = s.build("faces", dict(GOOD), "job7")
+    frame, x, y = s.build.settings(dict(GOOD))["at"]
+    models = s.models
+    assert command == [str(s.prefix / "venv/bin/python"), str(ROOT / "spark/spark_faces.py"), "--video", str(s.home / "uploads/clip.mp4"),
+                       "--at", f"{frame:d}:{x:.1f}:{y:.1f}", "--strength", "0.4", "--detector", str(models / faces.DETECTOR),
+                       "--unet", str(models / faces.ROUTES[0][1]), "--steps", "4", "--sampler", "er_sde", "--crop", "3", "--full", "110",
+                       "--none", "180", "--seed", "0", "--work", str(s.home / "renders/.faces-job7"), "-o", outputs[0],
+                       "--lora", str(models / faces.ROUTES[0][2]), "--words=" + faces.WORDS]
+
+
+def test_the_memory_guard_is_asked_for_the_longest_part_not_the_whole_clip(tmp_path, monkeypatch):
+    import memory_guard
+
+    asked, check = [], memory_guard.faces_check
+    monkeypatch.setattr(memory_guard, "faces_check", lambda frames, *a, **k: asked.append(frames) or check(frames, *a, **k))
+    stand_in(tmp_path / "long", frames=700, people=[(0, 699, FAR)]).build("faces", dict(GOOD), "job")
+    stand_in(tmp_path / "short").build("faces", dict(GOOD), "job")
+    assert asked == [243, 124]
+
+
+def test_the_estimate_covers_every_part_and_the_weights_are_loaded_once(tmp_path):
+    s = stand_in(tmp_path, frames=700, people=[(0, 699, FAR)])
+    each = faces.SECONDS[4] - faces.LOAD
+    assert s.guess(GOOD) == round(faces.LOAD + each * (243 + 243 + 243) / 124)
+    one = stand_in(tmp_path / "one", frames=345, people=[(0, 344, FAR)]).guess(GOOD)
+    assert one == round(faces.LOAD + each * 345 / 124) and s.guess(GOOD) > 2 * one - faces.LOAD  # three parts, one load
+    assert s.guess(GOOD) < 3 * one
+
+
+def test_the_panel_says_a_long_clip_is_fixed_in_parts_and_refuses_one_past_60_s(tmp_path):
+    cv2 = pytest.importorskip("cv2")
+    np = pytest.importorskip("numpy")
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    def listed(frames):
+        s = stand_in(tmp_path / str(frames), frames=frames, people=[(0, frames - 1, FAR)])
+        writer = cv2.VideoWriter(str(s.home / "uploads/clip.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 24.0, SIZE)
+        for n in range(10):
+            writer.write(np.full((SIZE[1], SIZE[0], 3), 40 + n, np.uint8))
+        writer.release()
+        app = FastAPI()
+        app.include_router(s.router)
+        return TestClient(app).post("/api/faces/people", json=dict(GOOD)).json(), s
+
+    body, s = listed(700)
+    assert not body["too_long"] and body["parts"] == 3 and body["note"] == "" and body["seconds"] == s.guess(GOOD)
+    body, _ = listed(1441)
+    assert body["too_long"] and body["parts"] == 0 and body["seconds"] is None and body["note"] == "The fix takes a clip of up to 60 s: fix a shorter cut of this one."
+    body, _ = listed(124)
+    assert body["parts"] == 1 and not body["too_long"]
+
+
+def test_the_panel_says_in_how_many_parts_a_long_clip_is_fixed(monkeypatch):
+    import test_apps_page
+
+    monkeypatch.setattr(test_apps_page, "APPS_FILES", test_apps_page.APPS_FILES + ["faces.js"])
+    out = page("""FACES.state = { ready: true, words_most: 600, runs_on: "FastH3", picture: false, describe: false, licence: "" };
+      ACT.open = { kind: "faces", path: "renders/a.mp4" }; FACES.for = "renders/a.mp4"; FACES.f.person = 1;
+      FACES.seen = { people: PEOPLE, picture: "", note: "", seconds: 400, parts: 3 }; out.long = text(actPanel());
+      FACES.seen = { people: PEOPLE, picture: "", note: "", seconds: 100, parts: 1 }; out.short = text(actPanel());""")
+    assert "A clip this long is fixed in 3 parts, joined into one clip." in out["long"] and "parts" not in out["short"]
+
+
+def test_the_script_cuts_a_part_losslessly_with_its_sound(tmp_path, monkeypatch):
+    sent = []
+    monkeypatch.setattr(spark_faces, "tool", lambda name: name)
+    monkeypatch.setattr(spark_faces.subprocess, "run", lambda command, **_: sent.append(command) or SimpleNamespace(returncode=0, stderr=""))
+    spark_faces.cut(tmp_path / "clip.mp4", 228, 471, 24.0, tmp_path / "part2.mov", True)
+    (command,) = sent
+    assert command[command.index("-vf") + 1] == "trim=start_frame=228:end_frame=471,setpts=PTS-STARTPTS"
+    assert command[command.index("-c:v") + 1] == "libx264" and command[command.index("-qp") + 1] == "0"  # lossless
+    assert command[command.index("-af") + 1] == "atrim=start=9.500000:end=19.625000,asetpts=PTS-STARTPTS" and command[command.index("-c:a") + 1] == "pcm_s16le"
+    sent.clear()
+    spark_faces.cut(tmp_path / "clip.mp4", 0, 243, 24.0, tmp_path / "part1.mov", False)
+    assert "-an" in sent[0] and "-af" not in sent[0]
+
+
+def test_two_frames_are_mixed_at_their_shares_and_one_alone_is_kept_as_it_is():
+    np = pytest.importorskip("numpy")
+    a, b = np.full(8, 300, "<u2").tobytes(), np.full(8, 900, "<u2").tobytes()
+    assert spark_faces.mixed([(a, 1.0)]) is a
+    assert np.frombuffer(spark_faces.mixed([(a, 0.75), (b, 0.25)]), "<u2").tolist() == [450] * 8
+    assert spark_faces.frame_bytes(864, 480) == 864 * 480 * 4 and spark_faces.frame_bytes(3, 2) == 2 * (6 + 2 * 2 * 2)
+
+
+class FakeProcess:
+    """A stand-in for ffmpeg: a reader gives the frames of its file, the encoder keeps what it is given."""
+
+    frames: dict = {}
+    made: list = []
+
+    def __init__(self, command, stdin=None, stdout=None, stderr=None):
+        import io
+
+        self.command, self.returncode = command, 0
+        FakeProcess.made.append(self)
+        if "-" == command[command.index("-i") + 1]:
+            self.kept = bytearray()
+            self.stdin = SimpleNamespace(write=self.kept.extend, close=lambda: None)
+        else:
+            self.stdout = io.BytesIO(FakeProcess.frames[command[command.index("-i") + 1]])
+
+    def wait(self):
+        return 0
+
+    def kill(self):
+        pass
+
+
+def test_the_parts_are_joined_frame_by_frame_crossfaded_where_they_overlap_and_encoded_once(tmp_path, monkeypatch):
+    np = pytest.importorskip("numpy")
+    monkeypatch.setattr(spark_faces, "faces_core", faces_core, raising=False)
+    monkeypatch.setattr(spark_faces, "tool", lambda name: name)
+    monkeypatch.setattr(spark_faces.subprocess, "Popen", FakeProcess)
+    monkeypatch.setattr(spark_faces, "colours", lambda path: ["-colorspace", "bt709", "-color_range", "tv"])
+    FakeProcess.made = []
+    size = spark_faces.frame_bytes(2, 2)
+    frame = lambda value: np.full(size // 2, value, "<u2").tobytes()  # noqa: E731
+    pieces = [tmp_path / "fixed1.mov", tmp_path / "fixed2.mov"]
+    FakeProcess.frames = {str(pieces[0]): frame(300) * 5, str(pieces[1]): frame(900) * 5}
+    info = {"width": 2, "height": 2, "rate": "24000/1001"}
+    written = spark_faces.join(pieces, [(0, 5), (3, 8)], info, tmp_path / "out.mp4", tmp_path / "join.log")
+    encoder = FakeProcess.made[0]
+    got = np.frombuffer(bytes(encoder.kept), "<u2").reshape(8, -1)[:, 0].tolist()
+    assert written == 8 and got == [300, 300, 300, 500, 700, 900, 900, 900]  # 2 frames shared: a third, then two thirds of the next
+    assert encoder.command[encoder.command.index("-pix_fmt") + 1] == spark_faces.JOIN and encoder.command[encoder.command.index("-r") + 1] == "24000/1001"
+    assert encoder.command[encoder.command.index("-c:v") + 1] == "libx264" and encoder.command[encoder.command.index("-crf") + 1] == "12"
+    assert sum(1 for p in FakeProcess.made if "libx264" in p.command) == 1  # one encode, not one a part
+    # the pipe carries no word about colours: the parts' own are said for the frames read and for the clip written
+    assert encoder.command.count("-colorspace") == 2 and encoder.command.index("-colorspace") < encoder.command.index("-i") < len(encoder.command) - 1 - encoder.command[::-1].index("-colorspace")
+    FakeProcess.made = []
+    FakeProcess.frames = {str(pieces[0]): frame(300) * 5, str(pieces[1]): frame(900) * 4}  # the last part came back a frame short
+    assert spark_faces.join(pieces, [(0, 5), (3, 8)], info, tmp_path / "out.mp4", tmp_path / "join.log") == 7
+
+
+def test_a_saved_parts_colours_are_read_as_ffmpeg_options_and_what_it_does_not_say_is_left_out(tmp_path, monkeypatch):
+    monkeypatch.setattr(spark_faces, "tool", lambda name: name)
+    said = {"streams": [{"color_space": "bt709", "color_primaries": "bt709", "color_transfer": "iec61966-2-1", "color_range": "tv"}]}
+    monkeypatch.setattr(spark_faces.subprocess, "run", lambda command, **_: types.SimpleNamespace(stdout=json.dumps(said), returncode=0))
+    assert spark_faces.colours(tmp_path / "fixed1.mov") == ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "iec61966-2-1",
+                                                           "-color_range", "tv"]
+    said["streams"][0] = {"color_space": "unknown", "color_range": "tv", "color_transfer": "x; rm -rf"}
+    assert spark_faces.colours(tmp_path / "fixed1.mov") == ["-color_range", "tv"]
+    monkeypatch.setattr(spark_faces.subprocess, "run", lambda command, **_: types.SimpleNamespace(stdout="", returncode=1))
+    assert spark_faces.colours(tmp_path / "fixed1.mov") == []
+
+
+def test_after_the_join_the_sound_is_copied_in_and_the_picture_is_not_encoded_again(tmp_path, monkeypatch):
+    sent = []
+    monkeypatch.setattr(spark_faces, "tool", lambda name: name)
+    monkeypatch.setattr(spark_faces.subprocess, "run", lambda command, **_: sent.append(command) or SimpleNamespace(returncode=0, stderr=""))
+    spark_faces.with_sound(tmp_path / "joined.mp4", tmp_path / "clip.mp4", tmp_path / "out.mp4", True, encode=False)
+    (command,) = sent
+    assert command[command.index("-c:v") + 1] == "copy" and "-crf" not in command and command[command.index("-c:a") + 1] == "copy" and "1:a:0" in command
+
+
+def test_a_long_clip_is_redrawn_part_by_part_in_one_job_and_a_part_without_the_person_is_copied(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(spark_faces, "faces_core", faces_core, raising=False)
+    monkeypatch.setattr(spark_faces, "sg", FakeComfy(), raising=False)
+    monkeypatch.setattr(spark_faces, "input_root", lambda: tmp_path / "input")
+    ran, cuts, joined, sounds, prepared = [], [], [], [], []
+    monkeypatch.setattr(spark_faces, "prepare", lambda *a: prepared.append(1) or ("unet.safetensors", None, None, "vae.safetensors"))
+    monkeypatch.setattr(spark_faces, "cut", lambda source, first, end, fps, target, sound: cuts.append((first, end, sound)) or target.write_bytes(b"x"))
+    monkeypatch.setattr(spark_faces, "put", lambda path: "in_" + Path(path).name)
+    monkeypatch.setattr(spark_faces, "run_graph", lambda workflow: ran.append(workflow) or f"p{len(ran)}")
+    monkeypatch.setattr(spark_faces, "saved", lambda prompt_id: ({"filename": prompt_id + ".mov"}, "tracked"))
+    monkeypatch.setattr(spark_faces, "fetched", lambda item, target: target.write_bytes(b"prores"))
+    monkeypatch.setattr(spark_faces, "join", lambda pieces, plan, info, target, log: joined.append((pieces, plan, target)) or plan[-1][1])
+    monkeypatch.setattr(spark_faces, "with_sound", lambda *a, **k: sounds.append((a, k)))
+    found = found_of([(0, 400, FAR)], frames=700)  # in the first 401 frames only: not in the third part
+    track = faces_core.follow(found)[0]
+    plan = faces_core.parts(700)
+    args = SimpleNamespace(detector_name="face_yolov8m.pt", crop=3.0, words="A close view of a man.", full=110.0, none=180.0, sampler="er_sde",
+                           seed=7, steps=4, strength=0.4, video=str(tmp_path / "clip.mp4"), unet="/m/unet.safetensors")
+    info = {"width": 864, "height": 480, "fps": 24.0, "rate": "24/1", "sound": True}
+    took = {}
+    spark_faces.many(args, info, found, track, faces_core.facing(found, track), plan, 401, 401, tmp_path, tmp_path / "out.mp4", 0.0, took)
+    lines = [line for line in capsys.readouterr().out.splitlines() if " stage " in line]
+    assert lines == ["[tensorfold] stage 2/5 redrawing the face, part 1 of 3", "[tensorfold] stage 3/5 redrawing the face, part 2 of 3",
+                     "[tensorfold] stage 4/5 copying part 3 of 3 as it is: they are not in the picture there", "[tensorfold] stage 5/5 saving the clip"]
+    assert prepared == [1] and cuts == [(0, 243, True), (228, 471, True), (457, 700, True)]  # ComfyUI made ready once for all the parts
+    first, second, third = ran
+    assert json.loads(first["12"]["inputs"]["pick"])["frames"] == 243 and json.loads(second["12"]["inputs"]["pick"])["frames"] == 243
+    assert first["7"]["inputs"]["noise_seed"] == second["7"]["inputs"]["noise_seed"] == 7 and second["14"]["inputs"]["prompt"] == "A close view of a man."
+    assert second["24"]["inputs"]["denoise"] == 0.4 and second["16"]["inputs"]["audio"] == ["11", 1] and second["10"]["inputs"]["file"] == "in_part2.mov"
+    assert "1" not in third and third[spark_faces.SAVED]["inputs"]["codec"] == "prores" and third["10"]["inputs"]["file"] == "in_part3.mov"  # copied, not redrawn
+    (pieces, joined_plan, target), = joined
+    assert joined_plan == plan and [p.name for p in pieces] == ["fixed1.mov", "fixed2.mov", "fixed3.mov"] and target == tmp_path / "joined.mp4"
+    ((picture, source, out, sound), keys), = sounds
+    assert picture == tmp_path / "joined.mp4" and out == tmp_path / "out.mp4" and sound and keys == {"encode": False}
+    assert not any(tmp_path.glob("part*.mov")) and not any(tmp_path.glob("fixed*.mov"))  # the parts are not kept

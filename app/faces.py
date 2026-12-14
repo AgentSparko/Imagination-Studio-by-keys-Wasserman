@@ -10,7 +10,8 @@ The studio finds and follows the faces itself (spark/faces_core.py, OpenCV's YuN
 whether the fix has something to do: someone large in the frame all through, someone too small to follow, or someone
 found in too few frames or turned away for most of the clip is named as such and not fixed. While a head is turned
 away the face is left as it is: a redraw there would put a face on the back of a head. One person a job; a clip of up
-to 345 frames.
+to 60 s. A clip longer than 345 frames (MiniMax H3's longest) is fixed in overlapping parts in the same job and joined
+into one clip (faces_core.parts): the memory check is for its longest part, and the time for all of them.
 
 One job of the queue (kind ``faces``) runs spark/spark_faces.py on the studio's ComfyUI: the crop, the start from
 real frames and the paste are ComfyUI-H3-FaceRefine's nodes (Carasibana, MIT), the fade by face size follows PixelAI
@@ -36,7 +37,7 @@ KINDS = ("faces",)
 TITLE = "Fix far faces"
 CLIPS = (".mp4", ".mov", ".webm", ".mkv")
 PICTURES = (".png", ".jpg", ".jpeg", ".webp")
-FRAMES_MOST = 345  # MiniMax H3's longest clip
+FRAMES_MOST = 345  # MiniMax H3's longest clip: one part of the fix
 STRENGTHS = {"light": 0.3, "normal": 0.4, "strong": 0.5}
 STRENGTH = "normal"
 # no word of eyes or of a face toward the camera: the redraw then draws one, whichever way the head is turned
@@ -146,7 +147,8 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds,
                 return seen[key]
         fc = core()
         try:
-            found = fc.detect(clip, models() / DETECTOR, most=FRAMES_MOST + 1)
+            # one frame past the longest clip the fix takes, so a longer one is known as such without reading it all
+            found = fc.detect(clip, models() / DETECTOR, most=fc.longest(fc.rate(clip) or 60.0) + 1)
         except ValueError as error:
             raise HTTPException(400, str(error)) from None
         tracks = fc.follow(found)
@@ -184,14 +186,25 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds,
             raise HTTPException(400, chosen["why"])
         return chosen
 
+    def too_long(found: dict) -> bool:
+        return found["frames"] > core().longest(found.get("fps") or 0.0)
+
+    def longer() -> str:
+        return f"The fix takes a clip of up to {core().LONGEST:g} s: fix a shorter cut of this one."
+
+    def parts(frames: int) -> list[tuple[int, int]]:
+        """The parts a clip of ``frames`` is fixed in: one, whole, up to FRAMES_MOST."""
+
+        return core().parts(frames, FRAMES_MOST)
+
     def settings(params: dict) -> dict:
         """The job's settings checked, with the defaults filled in; 400 with the reason for what cannot be done."""
 
         clip = clip_of(params.get("video"))
         scanned = scan(clip)
         frames = scanned["found"]["frames"]
-        if frames > FRAMES_MOST:
-            raise HTTPException(400, f"The fix takes a clip of up to {FRAMES_MOST} frames ({FRAMES_MOST / 24:.0f} s at 24 fps): fix a shorter cut of this one.")
+        if too_long(scanned["found"]):
+            raise HTTPException(400, longer())
         who = person_of(params, scanned)
         strength = params.get("strength", STRENGTH)
         if strength not in STRENGTHS:
@@ -224,7 +237,8 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds,
         if why:
             raise HTTPException(400, why)
         chosen = settings(params)
-        found = guard(chosen["frames"], bool(chosen["picture"]))
+        # a clip in parts holds one part at a time: the longest is what has to fit
+        found = guard(max(end - first for first, end in parts(chosen["frames"])), bool(chosen["picture"]))
         if not found["fits"]:
             raise HTTPException(400, found["reason"])
         _, unet, lora, passes, sampler, _, _ = route(bool(chosen["picture"]))
@@ -246,9 +260,11 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds,
         return command, env, [str(target)]
 
     def estimate(frames: int) -> int:
+        """Seconds for a clip of ``frames``: every part's, the weights loaded once (the model stays loaded between parts)."""
+
         passes = (route() or ROUTES[-1])[3]
         whole = SECONDS.get(passes, 130.0)
-        return int(round(LOAD + (whole - LOAD) * max(22, frames) / 124))
+        return int(round(LOAD + sum((whole - LOAD) * max(22, end - first) / 124 for first, end in parts(frames))))
 
     def title(params: dict) -> str:
         name = Path(str(params.get("video") or "")).name
@@ -326,7 +342,7 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds,
         why = missing()
         one = route()
         return {"title": TITLE, "ready": not why, "why": why, "strengths": list(STRENGTHS), "strength": STRENGTH,
-                "frames_most": FRAMES_MOST, "words": WORDS, "words_most": WORDS_MOST, "seed": SEED,
+                "frames_most": FRAMES_MOST, "seconds_most": core().LONGEST, "words": WORDS, "words_most": WORDS_MOST, "seed": SEED,
                 "runs_on": one[0] if one else None, "picture": route(True) is not None, "describe": look is not None, "licence": LICENCE}
 
     @router.post("/api/faces/people")
@@ -343,10 +359,10 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds,
         folk = [{"number": n, "fix": p["fix"], "why": p["why"], "seen": p["seen"], "facing": p.get("facing"), "height": p["height"], "frame": p["frame"],
                  "x": round((p["box"][0] + p["box"][2]) / 2, 1), "y": round((p["box"][1] + p["box"][3]) / 2, 1), "picture": faces[n - 1]}
                 for n, p in enumerate(scanned["people"], 1)]
-        long = found["frames"] > FRAMES_MOST
+        long = too_long(found)
         return {"video": relative(clip), "frames": found["frames"], "size": list(found["size"]), "people": folk, "picture": whole,
-                "too_long": long, "seconds": None if long else estimate(found["frames"]),
-                "note": (f"The fix takes a clip of up to {FRAMES_MOST} frames: fix a shorter cut of this one." if long else
+                "too_long": long, "parts": 0 if long else len(parts(found["frames"])), "seconds": None if long else estimate(found["frames"]),
+                "note": (longer() if long else
                          "No face was found in this clip." if not folk else
                          "" if any(p["fix"] for p in folk) else "The fix has no one to help in this clip: each card says why.")}
 
@@ -384,6 +400,7 @@ def attach(home: Path, pack: Path, spark: bool, inside, relative, media_seconds,
     build.settings = settings
     build.missing = missing
     build.guard = guard
+    build.parts = parts
     build.scan = scan
     build.route = route
     build.weights = lambda picture=False: (route(picture) or ROUTES[-1])[5]  # the memory guard's name for the weights

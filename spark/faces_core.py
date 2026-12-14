@@ -9,6 +9,8 @@ so the studio first has to know who is in the clip, where, and how large.
 - ``follow``: the boxes joined into people, one track each, by where a face was a moment before.
 - ``people``: each person's size, how much of the clip they are in, and whether the fix has anything to do for them.
 - ``pick``: one person's boxes in the form the redraw's tracker takes instead of running a detector of its own.
+- ``parts``: a clip longer than one redraw takes, as the overlapping parts it is redrawn in; ``weave``: how the parts'
+  frames are joined back into one clip, crossfaded where two share frames.
 
 Nothing here needs a GPU or ComfyUI. Sizes are face heights in pixels of the clip; the rules are written for a frame
 1080 high and scale with the clip's own height (``at_1080``).
@@ -41,6 +43,10 @@ CROP = 3.0        # the redrawn square is this many face heights wide
 TURN_NONE, TURN_FULL = 0.10, 0.20
 TURN_SMOOTH = 9   # frames the turn is averaged over, so the fix comes and goes without a flicker
 FACING = 0.3      # a person the fix helps shows their face in at least this share of their frames
+PART = 345        # the most frames one redraw takes: MiniMax H3's longest clip (17n + 5)
+OVERLAP = 12      # frames two parts of a long clip share at least: the face is crossfaded over them (half a second at 24 fps)
+LONGEST = 60.0    # seconds: the longest clip the fix takes, in parts
+NOTHING = 0.02    # a part where the paste would be at most this much of the redrawn face all through is left as it is
 
 
 def at_1080(height: float, frame_height: int) -> float:
@@ -238,3 +244,101 @@ def fade(height: float, frame_height: int, full: float = FULL, none: float = NON
     low, high = full * frame_height / 1080.0, none * frame_height / 1080.0
     t = max(0.0, min(1.0, (height - low) / max(1e-6, high - low)))
     return 1.0 - t * t * (3.0 - 2.0 * t)
+
+
+def rate(path) -> float:
+    """The clip's frames a second as its container says, or 0.0 when it cannot be read (nothing is raised)."""
+
+    try:
+        import cv2
+    except ImportError:
+        return 0.0
+    reader = cv2.VideoCapture(str(path))
+    try:
+        return float(reader.get(cv2.CAP_PROP_FPS) or 0.0) if reader.isOpened() else 0.0
+    finally:
+        reader.release()
+
+
+def longest(fps: float) -> int:
+    """The most frames of a clip the fix takes at ``fps`` (LONGEST seconds; 24 frames a second when it is not known)."""
+
+    return int(round(LONGEST * (fps if fps and fps > 0 else 24.0)))
+
+
+def parts(frames: int, most: int = PART, overlap: int = OVERLAP) -> list[tuple[int, int]]:
+    """A clip of ``frames`` as the parts it is redrawn in: (first frame, end frame) of each, the end not included, in
+    the clip's order. A clip of ``most`` frames or fewer is one part, whole. A longer one is cut into parts that cover
+    every frame, each 17n + 5 frames (the counts MiniMax H3 takes, as a whole clip of 345 is), of about one length
+    (they differ by 17 frames at most), two neighbours sharing at least ``overlap`` frames (at most 16 more, which is
+    where the counts leave room)."""
+
+    if frames <= most:
+        return [(0, frames)]
+    top = 17 * ((most - 5) // 17) + 5
+    count = -(-(frames - overlap) // (top - overlap))
+    units = -(-(frames + (count - 1) * overlap - 5 * count) // 17)
+    each, more = divmod(units, count)
+    lengths = [17 * (each + (1 if index < more else 0)) + 5 for index in range(count)]
+    spare = sum(lengths) - (count - 1) * overlap - frames  # 0 to 16 frames: the joins share them out
+    out, first = [], 0
+    for index, length in enumerate(lengths):
+        out.append((first, first + length))
+        first += length - overlap - spare // (count - 1) - (1 if index < spare % (count - 1) else 0)
+    return out
+
+
+def blend(shared: int) -> list[float]:
+    """The next part's share of each frame two parts share, rising in even steps from the first to the last, so the
+    face crosses from one redraw to the next without a jump and neither part is dropped at once (3 frames shared:
+    0.25, 0.5, 0.75)."""
+
+    return [(index + 1) / (shared + 1) for index in range(shared)]
+
+
+def weave(plan: list[tuple[int, int]]) -> list[list[tuple[int, float]]]:
+    """For each frame of the clip, the parts it is made of and the share of each: one part, whole, where only it has
+    the frame; two where they overlap, the later one crossfaded in by ``blend``. Each part's frames are taken in their
+    order, every one once."""
+
+    out = []
+    for frame in range(plan[-1][1]):
+        here = [index for index, (first, end) in enumerate(plan) if first <= frame < end]
+        if len(here) == 1:
+            out.append([(here[0], 1.0)])
+            continue
+        before, after = here[0], here[-1]  # neighbours only: an overlap is far shorter than a part
+        share = blend(plan[before][1] - plan[after][0])[frame - plan[after][0]]
+        out.append([(before, 1.0 - share), (after, share)])
+    return out
+
+
+def within(found: dict, track: dict, first: int, end: int) -> tuple[dict, dict]:
+    """The faces of frames first..end (end not included) as a clip of their own, and one person's track in it: what a
+    part's pick is made from."""
+
+    part = {"size": found["size"], "frames": end - first, "fps": found.get("fps", 0.0),
+            "boxes": found["boxes"][first:end], "confs": found["confs"][first:end]}
+    if found.get("turns"):
+        part["turns"] = found["turns"][first:end]
+    return part, {"at": {f - first: index for f, index in track["at"].items() if first <= f < end}}
+
+
+def needed(found: dict, track: dict, turned: list[float], first: int, end: int, full: float = FULL, none: float = NONE) -> str:
+    """Why the fix has nothing to do for one person in frames first..end of the clip, or '' when it has: they are not
+    in the picture there, or turned away or close to the camera all through it, so the paste would show nothing of
+    the redrawn face (``turned``: ``facing`` of the whole clip)."""
+
+    at = [f for f in sorted(track["at"]) if first <= f < end]
+    if len(at) < 3:
+        return "they are not in the picture there"
+    tall = found["size"][1]
+    sizes = [fade(found["boxes"][f][track["at"][f]][3] - found["boxes"][f][track["at"][f]][1], tall, full, none) for f in at]
+    toward = [turned[f] for f in at]
+    if max(s * t for s, t in zip(sizes, toward)) > NOTHING:
+        return ""
+    if max(toward) <= NOTHING:
+        return "they are turned away there"
+    if max(sizes) <= NOTHING:
+        return "their face is large in the frame there"
+    return "they are turned away or close to the camera there"
