@@ -243,6 +243,11 @@ def copy(pack: Path, address: str, folder: str, timeout: float = 900, via: str |
     command = ["rsync", "-a", "--exclude", ".git", "--exclude", "samples", "--exclude", "outputs", "--exclude", "payload",
                "--exclude", "__pycache__", "--exclude", "*.pyc", "--exclude", ".DS_Store",
                "-e", " ".join([*SSH, via, *SSH] if via else SSH), f"{pack}/", f"{address}:{folder}/"]
+    above = folder.strip("/").rpartition("/")[0]
+    if above:
+        # rsync makes the last folder of the path, not the ones above it: a Studio kept in src/studio here went to a
+        # worker without a src and the copy failed. The folders above are made there first, by the same ssh.
+        command[1:1] = ["--rsync-path", f"mkdir -p {shlex.quote(above)} && rsync"]
     try:
         done = subprocess.run(command, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:

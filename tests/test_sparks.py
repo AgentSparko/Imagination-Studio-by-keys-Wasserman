@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -868,3 +869,19 @@ def test_two_saves_of_the_list_at_once_do_not_move_each_others_file():
     assert not errors and json.loads(hub.book.read_text())["sparks"] in (1, 2, 3, 4)
     assert not list(hub.book.parent.glob("*.part"))
     hub.keep({"workers": [], "sparks": 1})
+
+
+def test_the_copy_makes_the_folders_above_a_nested_studio_folder_on_the_worker(monkeypatch):
+    """rsync makes only the last folder of its target: a Studio in src/studio on the head needs src on the worker."""
+    ran = []
+
+    def run(command, **_):
+        ran.append(command)
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(sparks.subprocess, "run", run)
+    assert sparks.copy(Path("/home/me/src/studio"), "me@worker", "src/deep/studio") == (0, "")
+    assert ran[0][ran[0].index("--rsync-path") + 1] == "mkdir -p src/deep && rsync" and ran[0][-1] == "me@worker:src/deep/studio/"
+    assert sparks.copy(Path("/home/me/studio"), "me@worker", "studio") == (0, "")
+    assert "--rsync-path" not in ran[1]  # nothing above it to make: the words rsync was always given
+
