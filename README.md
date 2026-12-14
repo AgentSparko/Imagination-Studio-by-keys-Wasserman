@@ -41,6 +41,19 @@ clips made in the studio on a DGX Spark, before and after.
 <img src="app/static/art/app-faces.webp" width="24%" alt="Fix far faces">
 </p>
 
+<p>
+<img src="docs/screenshots/nodes-three-clips.webp" alt="Frames of three clips: a bird over the surf, loaves coming out of a brick oven, a sailboat on a misty lake"><br>
+<b>Nodes on several machines.</b> Cards that do not wait on each other render side by side. These three clips were made at once on three DGX Sparks in 80 s; one Spark took 220 s.
+</p>
+
+<p>
+<img src="docs/screenshots/nodes-side-by-side.webp" alt="The Nodes canvas: three text cards, each wired to a Clip card with its size, quality, length, look and text encoder">
+</p>
+
+- **Long clips stay whole:** Remake, Restyle, Fix one thing and Fix far faces take a clip of up to 60 s and give it
+  back at its own size. A clip longer than one take is worked on in parts that are joined by themselves.
+- **Nodes** is a canvas over the studio's own jobs: words to pictures to clips to a timeline. A Clip card has the same
+  choices as the Create page, and with more than one machine the cards that are ready run together.
 - **Apps & Looks** is one room with a card for every tool and every look. Rest the pointer on a card to read what it
   does, what you give it and what comes back.
 - **Layer Lab** (the way of working and its engine are Josh Daws's Layer Lab): click a thing in a finished shot, then
