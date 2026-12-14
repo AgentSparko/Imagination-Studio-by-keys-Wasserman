@@ -84,12 +84,10 @@ TOOLS = [
                                                 "description": "Ref2VA (slow: 20 passes, about 15 minutes for 5 s at sharp; only when asked for): up to 9 Library pictures the clip takes its people, things and places "
                                                                "from; the prompt must name them <Picture 1>, <Picture 2>... in this "
                                                                "order (\"<Picture 1> walks beside <Picture 2>\"); no first_frame then"},
-                                 "mature": {"type": "boolean", "description": "true when what the filmmaker asked for is violent, gory, sexual between adults or "
-                                                                              "otherwise adult in meaning, even where the prompt's own words are mild; false when it "
-                                                                              "plainly is not (a blood orange, a photo shoot). The studio chooses the text encoder from "
-                                                                              "it. Leave it out when unsure: the studio then reads the prompt itself"},
-                                 "text_encoder": {"type": "string", "description": "leave it out: the studio chooses (the heretic encoder for violent "
-                                                                                   "or adult content, the regular one otherwise). Name a file from "
+                                 "mature": {"type": "boolean", "description": "true when the clip should run with the second text encoder, false when "
+                                                                              "it should not; leave it out and the studio chooses"},
+                                 "text_encoder": {"type": "string", "description": "leave it out: the studio chooses the text encoder for the clip. "
+                                                                                   "Name a file from "
                                                                                    "studio_state's text_encoders, or regular, only when the filmmaker "
                                                                                    "asks for one; the clip stays on FastH3 at the chosen preset and quality"},
                                  "looks": {"type": "array", "items": {"type": "string"},
@@ -126,8 +124,8 @@ TOOLS = [
                                  "first_frame": {"type": "string", "description": "Library path of the opening picture"},
                                  "preset": {"type": "string", "description": "a preset from studio_state"},
                                  "quality": {"type": "string", "description": "a quality from studio_state"},
-                                 "mature": {"type": "boolean", "description": "as queue_clip's: true when what was asked for is violent, gory, sexual between "
-                                                                              "adults or otherwise adult in meaning, false when it plainly is not; leave out when unsure"},
+                                 "mature": {"type": "boolean", "description": "as queue_clip's: true when the clip should run with the second text "
+                                                                              "encoder, false when it should not; leave it out and the studio chooses"},
                                  "seed": {"type": "integer"}, "title": {"type": "string"}}, ("prompt", "total_seconds"))},
     {"name": "restyle_clip", "description": "Make a Library clip again in a new look, in three steps: its first frame redrawn in the look, "
                                             "its motion read by Motion Previs, then the clip made from its depth layer and the new frame "
@@ -158,27 +156,29 @@ TOOLS = [
                                  "image_model": {"type": "string", "enum": ["qwen", "qwen-full", "flux3k-fast", "flux3k-full"]},
                                  "keep_sound": {"type": "boolean", "description": "keep the clip's own sound (default true)"},
                                  "seed": {"type": "integer"}}, ("video", "instruction"))},
-    {"name": "remake_clip", "description": "Remake (Viggle Remake): re-shoot a Library clip, or a 3.75 to 14.4 s part of it, with one "
+    {"name": "remake_clip", "description": "Remake (Viggle Remake): re-shoot a Library clip, or a part of it from 3.75 s, with one "
                                            "thing changed (mode edit: an object, a colour, the weather, the light, the setting) or its "
                                            "people recast (mode swap). The camera, the motion, the timing and the clip's own sound stay. "
                                            "The studio paints the part's first frame (or the moments you name) from your words and the remake follows "
                                            "by itself: this returns the first paint job, and each finished job names the one after it (its `next`), "
                                            "the last being the remake. "
+                                           "The clip comes back at its own size and whole: one longer than 14.4 s, or than the machine's memory "
+                                           "takes at that size, is remade in parts and joined by itself. "
                                            "The first choice for one change in a clip where Remake is installed: minutes at 480, where "
                                            "fix_clip takes far longer. Its first output is the remade part.",
      "inputSchema": text_schema({"video": {"type": "string", "description": "Library path of the clip"},
                                  "mode": {"type": "string", "enum": ["edit", "swap"], "description": "edit changes things and keeps the people; swap recasts the people"},
                                  "change": {"type": "string", "description": "edit: what changes, as it should look (the nearer helicopter is bright red). swap: who the person becomes, described head to toe"},
                                  "start": {"type": "number", "description": "where the part starts, in seconds (default 0)"},
-                                 "seconds": {"type": "number", "description": "how long the part is, 3.75 to 14.4 (default: to the clip's end, 14.4 at most)"},
+                                 "seconds": {"type": "number", "description": "how long the part is, from 3.75 (default: to the clip's end, 60 at most)"},
                                  "moments": {"type": "array", "maxItems": 4, "description": "optional: the frames to paint, one to four, instead of the part's first frame. For review notes give one per note: at is the note's own time in the clip (seconds), change is what that note asks for, written as the thing should look and without its place (her sweater is dark navy blue), and where is the place in the frame its marks put it (bottom centre). Each frame is painted as it is at that moment and the remake passes through it there, so the thing a note points at is the thing that changes; every painted frame gets the other moments' changes too, so a change holds through the clip",
                                              "items": {"type": "object", "properties": {"at": {"type": "number"}, "change": {"type": "string"}, "where": {"type": "string"}}, "required": ["at"]}},
                                  "keep": {"type": "string", "description": "optional: what must stay as it is"},
                                  "happens": {"type": "string", "description": "optional: what happens in the part, with times, every gesture and line named"},
-                                 "size": {"type": "integer", "enum": [480, 736, 768], "description": "the short side: 480 (default, fastest, fits any length), 736, or 768 (the studio's Sharp); a long part at 736 or 768 can be more than the machine's memory, and the call then says what fits"},
+                                 "size": {"type": "integer", "enum": [480, 736, 768], "description": "the short side. Leave it out for the clip's own size (the default). 480 is the quick one, about three times faster, for a draft or when asked to be fast: the result is then 832x480 and Upscale brings its size back"},
                                  "seed": {"type": "integer"}}, ("video", "mode", "change"))},
     {"name": "fix_faces", "description": "Fix far faces: one person's face, far from the camera and soft, smeared or changing from frame "
-                                         "to frame, drawn again and pasted back into a Library clip of up to 345 frames. The camera, the "
+                                         "to frame, drawn again and pasted back into a Library clip of up to 60 s (one over 345 frames is fixed in parts, joined by itself). The camera, the "
                                          "motion, everything around the face and the clip's own sound stay; where the person comes close "
                                          "the clip is left as it is. For a small face only: a close-up that is wrong wants fix_clip or "
                                          "remake_clip. With no person given it fixes the one the studio finds needs it most, and the call "
@@ -717,7 +717,7 @@ def run(name: str, args: dict):
     if name == "remake_clip":  # Remake in one press (app/remake.py): the paint job, and the remake that follows it
         body = {k: args[k] for k in ("video", "mode", "change", "start", "moments", "keep", "happens", "size", "seed") if args.get(k) not in (None, "", [])}
         if args.get("seconds") not in (None, ""):
-            body["frames"] = max(90, min(345, 17 * round((float(args["seconds"]) * 24 - 5) / 17) + 5))
+            body["frames"] = max(90, min(1433, 17 * round((float(args["seconds"]) * 24 - 5) / 17) + 5))
         return job_summary(call("POST", "/api/remake/quick", body))
     if name == "fix_faces":  # Fix far faces (app/faces.py): one job of kind faces
         params = {"video": args.get("video"), **{k: args[k] for k in ("words", "picture", "strength", "seed") if args.get(k) not in (None, "")}}

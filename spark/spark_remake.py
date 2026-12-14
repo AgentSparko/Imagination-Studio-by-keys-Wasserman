@@ -11,6 +11,11 @@ Weights: ``--weights int8`` loads Viggle's merged int8 transformer for the mode 
 ComfyUI's bypass loader, which keeps the LoRA as a branch of its own (merged into the bf16 weights, much of it rounds
 away: Viggle's COMFYUI.md). Hub LoRAs (``--lora PATH:STRENGTH``) go on after it, bf16 only.
 
+A stretch longer than one part is given as ``--part`` (one a part, in the order they are made, app/remake.py's
+``shared``): each is remade by itself at the same size, with its own pictures and prompt, and opens or ends on the frame
+its neighbour made at the join (``carry``), pinned, so the change holds across it. The parts share OVERLAP frames, which
+are faded from one into the next, and the joined clip has the clip's own sound.
+
 Prints ``[tensorfold] stage i/n ...`` and ``[tensorfold] step i/n`` for the job card, and a JSON line at the end.
 """
 
@@ -27,6 +32,7 @@ import uuid
 from pathlib import Path
 
 FPS = 24
+OVERLAP = 5  # frames two parts of a long remake share (app/remake.py)
 SIGMAS = {"swap": "1.0, 0.990476, 0.965243, 0.923077, 0.8, 0.631579, 0.0",
           "edit": "1.0, 0.983607, 0.96, 0.923077, 0.857143, 0.705882, 0.0"}
 KEYFRAME_UNTIL = 0.9
@@ -60,13 +66,13 @@ def probe(path: Path) -> dict:
         sys.exit(f"{path.name} could not be read as a video")
 
 
-def cut(video: Path, start: float, frames: int, work: Path) -> tuple[Path, dict]:
+def cut(video: Path, start: float, frames: int, work: Path, name: str = "part.mp4") -> tuple[Path, dict]:
     """The part as <Video 1>: ``frames`` frames at 24 fps from ``start``, with the clip's sound (or none)."""
 
     info = probe(video)
     if start + frames / FPS > info["seconds"] + 0.05:
         sys.exit(f"the clip is {info['seconds']:.2f} s long: {frames} frames from {start:g} s run past its end")
-    part = work / "part.mp4"
+    part = work / name
     sound = ["-c:a", "aac", "-b:a", "256k", "-ar", str(SOUND_RATE)] if info["sound"] else ["-an"]
     done = subprocess.run([tool("ffmpeg"), "-v", "error", "-y", "-ss", f"{start:.3f}", "-i", str(video), "-vf", f"fps={FPS}",
                            "-frames:v", str(frames), "-t", f"{frames / FPS:.6f}", "-c:v", "libx264", "-crf", "12", "-preset", "fast",
@@ -74,6 +80,61 @@ def cut(video: Path, start: float, frames: int, work: Path) -> tuple[Path, dict]
     if done.returncode:
         sys.exit(f"ffmpeg could not cut the part: {done.stderr.strip()[-300:]}")
     return part, info
+
+
+def still(clip: Path, frame: int, target: Path) -> Path:
+    """One frame of a made part as a picture: what the part beside it is pinned to at the join."""
+
+    done = subprocess.run([tool("ffmpeg"), "-v", "error", "-y", "-i", str(clip), "-vf", f"select=eq(n\\,{frame})", "-vsync", "0",
+                           "-frames:v", "1", str(target)], capture_output=True, text=True)
+    if done.returncode or not target.is_file():
+        sys.exit(f"ffmpeg could not take frame {frame} of a made part: {done.stderr.strip()[-300:]}")
+    return target
+
+
+def frames_of(clip: Path) -> int:
+    done = subprocess.run([tool("ffprobe"), "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries",
+                           "stream=nb_read_packets", "-of", "csv=p=0", str(clip)], capture_output=True, text=True)
+    try:
+        return int(done.stdout.strip().split(",")[0])
+    except (ValueError, IndexError):
+        sys.exit(f"{clip.name} could not be read as a video")
+
+
+def join_filter(lengths: list[int], overlap: int = OVERLAP) -> tuple[str, int]:
+    """The ffmpeg filter that joins made parts of ``lengths`` frames, each fading into the next over the ``overlap``
+    frames they share, and the frames of the result. A fade starts on the join's first frame, which the later part
+    was pinned to, so it opens on the earlier part's own picture."""
+
+    steps = [f"[{i}:v]fps={FPS},settb=AVTB,setpts=PTS-STARTPTS,format=yuv420p[v{i}]" for i in range(len(lengths))]
+    last, total = "v0", lengths[0]
+    for index in range(1, len(lengths)):
+        # a millisecond before the frame's own time: the fade then starts on that frame and not on the one after
+        at = (total - overlap) / FPS - 0.001
+        steps.append(f"[{last}][v{index}]xfade=transition=fade:duration={overlap / FPS:.6f}:offset={at:.6f}[x{index}]")
+        last, total = f"x{index}", total + lengths[index] - overlap
+    return ";".join(steps) + f";[{last}]null[out]", total
+
+
+def join(made: list[Path], video: Path, start: float, sound: bool, target: Path) -> int:
+    """The made parts as one clip, with the clip's own sound over the stretch (the parts' sound is not joined: the
+    clip's is the same sound, whole)."""
+
+    script, total = join_filter([frames_of(one) for one in made])
+    command = [tool("ffmpeg"), "-v", "error", "-y"]
+    for one in made:
+        command += ["-i", str(one)]
+    if sound:
+        command += ["-ss", f"{start:.3f}", "-t", f"{total / FPS:.6f}", "-i", str(video)]
+    command += ["-filter_complex", script, "-map", "[out]"]
+    if sound:
+        command += ["-map", f"{len(made)}:a:0", "-c:a", "aac", "-b:a", "256k", "-ar", str(SOUND_RATE)]
+    command += ["-frames:v", str(total), "-c:v", "libx264", "-crf", "12", "-preset", "medium", "-pix_fmt", "yuv420p",
+                "-movflags", "+faststart", str(target)]
+    done = subprocess.run(command, capture_output=True, text=True)
+    if done.returncode or not target.is_file():
+        sys.exit(f"ffmpeg could not join the parts: {done.stderr.strip()[-300:]}")
+    return total
 
 
 def input_root() -> Path:
@@ -180,7 +241,8 @@ def main() -> None:
     parser.add_argument("--mode", choices=("swap", "edit"), required=True)
     parser.add_argument("--video", required=True)
     parser.add_argument("--start", type=float, default=0.0)
-    parser.add_argument("--frames", type=int, required=True, help="17n + 5, from 90 to 345")
+    parser.add_argument("--frames", type=int, required=True, help="17n + 5, from 90 to 345; with --part, the whole stretch")
+    parser.add_argument("--part", action="append", default=[], help="a part of a longer stretch, as JSON: index, first, frames, pictures, pins, carry, prompt")
     parser.add_argument("--size", type=int, choices=(480, 736, 768), default=480, help="the short edge")
     parser.add_argument("--picture", action="append", default=[], help="a painted frame, one to four")
     parser.add_argument("--pin", action="append", type=int, default=[], help="the frame of the part each picture was painted from")
@@ -193,7 +255,16 @@ def main() -> None:
     parser.add_argument("--work", default="")
     parser.add_argument("-o", "--output", required=True)
     args = parser.parse_args()
-    if not 90 <= args.frames <= 345 or (args.frames - 5) % 17:
+    try:
+        parts = [json.loads(one) for one in args.part]
+    except ValueError:
+        sys.exit("a part is a JSON object")
+    for one in parts:
+        if not 90 <= one["frames"] <= 345 or (one["frames"] - 5) % 17 or not 1 <= len(one["pictures"]) <= 4 \
+                or (one["pins"] and len(one["pins"]) != len(one["pictures"])) or any(not 0 <= p < one["frames"] for p in one["pins"]) \
+                or any(k != "carry" and not 0 <= k < len(args.picture) for k in one["pictures"]):
+            sys.exit(f"part {one.get('index')} is not one a remake takes")
+    if not parts and (not 90 <= args.frames <= 345 or (args.frames - 5) % 17):
         sys.exit("frames is 17n + 5, from 90 to 345")
     if not 1 <= len(args.picture) <= 4:
         sys.exit("give one to four painted pictures")
@@ -214,12 +285,18 @@ def main() -> None:
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
     started, took = time.time(), {}
+    stages = len(parts) + 2 if parts else 3
     try:
-        say("stage 1/3 cutting the part")
-        part, info = cut(Path(args.video), args.start, args.frames, work)
+        say(f"stage 1/{stages} cutting the part")
+        if parts:
+            info = probe(Path(args.video))
+            if args.start + args.frames / FPS > info["seconds"] + 0.05:
+                sys.exit(f"the clip is {info['seconds']:.2f} s long: {args.frames} frames from {args.start:g} s run past its end")
+        else:
+            part, info = cut(Path(args.video), args.start, args.frames, work)
         took["the part"] = round(time.time() - started, 1)
 
-        say("stage 2/3 remaking the part")
+        say(f"stage 2/{stages} remaking " + (f"part 1 of {len(parts)}" if parts else "the part"))
         since = time.time()
         # one kind per transformer: the swap and edit int8 files and bf16 are each about 21 to 40 GB, and two of them
         # held at once leave no room for the render (measured: ComfyUI kept both int8 files and a bf16 job reached the
@@ -243,18 +320,48 @@ def main() -> None:
             + (f", {len(loras)} hub LoRA{'s' if len(loras) != 1 else ''}" if loras else "")
             + f"), six passes of euler, {args.frames} frames, short edge {args.size}, {len(args.picture)} picture"
             + ("s" if len(args.picture) != 1 else "") + (f" pinned at {', '.join(map(str, args.pin))}" if args.pin else ""))
-        workflow = graph(args, put(part), pictures, unet, remake_lora, loras, vae)
-        prompt_id = run_graph(workflow)
-        item = saved(prompt_id)
-        took["remaking"] = round(time.time() - since, 1)
-
-        say("stage 3/3 saving the clip")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        sg.fetch(item, target)
         root = Path(os.environ.get("SPARK_COMFY_OUTPUT") or sg.PREFIX / "ComfyUI" / "output")
-        (root / item.get("subfolder", "") / item["filename"]).unlink(missing_ok=True)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if parts:
+            made: dict[int, Path] = {}
+            for number, one in enumerate(parts, 1):
+                if number > 1:
+                    say(f"stage {number + 1}/{stages} remaking part {number} of {len(parts)}")
+                    since = time.time()
+                cut_part, _ = cut(Path(args.video), args.start + one["first"] / FPS, one["frames"], work, f"part{number}.mp4")
+                names = []
+                for which in one["pictures"]:
+                    if which == "carry":  # the frame the part beside this one made at the join
+                        beside = one["carry"]
+                        names.append(sg.upload(str(still(made[beside["part"]], beside["frame"], work / f"carry{number}.png"))))
+                    else:
+                        names.append(pictures[which])
+                say(f"part {number} of {len(parts)}: {one['frames']} frames from frame {one['first']}, {len(names)} picture"
+                    + ("s" if len(names) != 1 else "") + (f" pinned at {', '.join(map(str, one['pins']))}" if one["pins"] else "")
+                    + (", one of them the frame the part beside it made at the join" if one.get("carry") else ""))
+                own = argparse.Namespace(**{**vars(args), "prompt": one["prompt"], "pin": one["pins"], "frames": one["frames"]})
+                item = saved(run_graph(graph(own, put(cut_part), names, unet, remake_lora, loras, vae)))
+                made[one["index"]] = work / f"made{one['index']}.mp4"
+                sg.fetch(item, made[one["index"]])
+                (root / item.get("subfolder", "") / item["filename"]).unlink(missing_ok=True)
+                cut_part.unlink(missing_ok=True)
+                took[f"part {number}"] = round(time.time() - since, 1)
+            say(f"stage {stages}/{stages} joining the parts")
+            since = time.time()
+            joined = join([made[index] for index in sorted(made)], Path(args.video), args.start, info["sound"], target)
+            took["joining"] = round(time.time() - since, 1)
+        else:
+            workflow = graph(args, put(part), pictures, unet, remake_lora, loras, vae)
+            prompt_id = run_graph(workflow)
+            item = saved(prompt_id)
+            took["remaking"] = round(time.time() - since, 1)
+
+            say("stage 3/3 saving the clip")
+            sg.fetch(item, target)
+            (root / item.get("subfolder", "") / item["filename"]).unlink(missing_ok=True)
         say(json.dumps({"output": str(target), "engine": "cuda", "model": f"viggle-remake-{args.mode}", "weights": args.weights,
-                        "frames": args.frames, "short_edge": args.size, "pictures": len(args.picture), "pins": args.pin,
+                        "frames": joined if parts else args.frames, "short_edge": args.size, "pictures": len(args.picture), "pins": args.pin,
+                        **({"parts": [one["frames"] for one in sorted(parts, key=lambda one: one["index"])], "overlap": OVERLAP} if parts else {}),
                         "loras": [n for n, _ in loras], "seed": args.seed, "sound": info["sound"], "stages": took,
                         "total_s": round(time.time() - started, 1)}))
     finally:

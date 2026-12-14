@@ -98,21 +98,11 @@ are in the folded **Advanced** section under them, whose line reads *Advanced ·
 (LoRAs), text encoder*. Click it to open it; it is already open when a look, a text encoder, a custom size or a
 number of passes is set.
 
-When the text encoder is left on *Automatic*, the Studio chooses one for each FastH3 clip from text or a first frame:
-a clip with violent action, nudity or sex between adults, hard drug use or self-harm runs with the second MiniMax H3
-text encoder, where it is installed, and every other clip keeps the regular one. It reads the prompt's words first.
-Where the words say nothing it reads the meaning with the local model, so "she fires at him and he goes down" is
-caught as well as "gunfire"; nothing leaves this machine. That takes under a second on a DGX Spark while the model is
-loaded. When it is not, the model is loaded for a prompt with a word that could go either way (fires, a blade, a bed,
-a needle), which holds the clip in *queueing* for about half a minute; an everyday prompt is not held up, and a prompt
-queued while a render holds the model's memory is read by its words alone. `STUDIO_ENCODER_READ` changes this:
-`always` loads the model for every prompt, `loaded` never loads it, `words` asks no model. The agent says what a clip
-is when it queues one, from what you asked it for. The clip's log
-says how the encoder was chosen. *Regular* keeps MiniMax H3's own encoder for every clip. The second encoder is never
-chosen for sexual content when the prompt names a child or a teenager. No installer adds that file unless you ask for it: on a DGX Spark or an RTX
-Pro 6000 run `bash oneshot-setup-spark.sh --uncensored-encoder`, or tick *Uncensored text encoder* in the install
-checklist (15.7 GB, a third party's file; see [Installation](installation.md)). It needs an NVIDIA Blackwell GPU, so
-a Mac keeps the regular encoder for every clip.
+Where a second MiniMax H3 text encoder is installed, *Text encoder* reads *Automatic* (the Studio chooses the text
+encoder for each clip) or *Regular* (always MiniMax H3's own). A file you name is used as named, and the clip's log
+says which encoder was used. To add the second one on a DGX Spark or an RTX Pro 6000, run
+`bash oneshot-setup-spark.sh --second-encoder` or tick *Second text encoder* in the install checklist (15.7 GB, a
+third party's file, not for a Mac; see [Installation](installation.md)).
 
 | Choice | What it does |
 |---|---|
@@ -546,7 +536,7 @@ settings and queues ordinary jobs, so the queue, the Sparks and the QA gate trea
 
 | Button | Does | Settings | Needs |
 |---|---|---|---|
-| **Restyle** | The clip made again in a new look, in three steps. 1: the clip's first frame is redrawn in that look by the picture model. 2: Motion Previs reads the clip's motion as a depth layer. 3: the clip is made again from the depth layer and the redrawn frame, so its action, camera and timing stay and the look and the setting are the new frame's. The new clip has the clip's size (the preset of that size, else the nearest size of your own). Where Remake is installed it takes two steps instead: the frame is redrawn, then Viggle Remake re-shoots the clip from it (up to 14.4 s), which keeps the camera, the motion, the timing and the clip's own sound and takes minutes where the three steps take far longer. A clip without sound, a new soundtrack (keep the clip's sound off) or a look LoRA goes the three-step way. | the new look (required), picture model, seconds (2 to 15, default the whole clip), keep the clip's sound (default on), seed | MiniMax H3 Ref2VA, Motion Previs and a picture model |
+| **Restyle** | The clip made again in a new look, in three steps. 1: the clip's first frame is redrawn in that look by the picture model. 2: Motion Previs reads the clip's motion as a depth layer. 3: the clip is made again from the depth layer and the redrawn frame, so its action, camera and timing stay and the look and the setting are the new frame's. The new clip has the clip's size (the preset of that size, else the nearest size of your own). Where Remake is installed it takes two steps instead: the frame is redrawn, then Viggle Remake re-shoots the clip from it at the clip's own size (a clip longer than 14.4 s, or than the machine's memory takes at that size, in parts that are joined by themselves), which keeps the camera, the motion, the timing and the clip's own sound and takes minutes where the three steps take far longer. A clip without sound, a new soundtrack (keep the clip's sound off) or a look LoRA goes the three-step way. | the new look (required), picture model, seconds (2 to 15, default the whole clip), keep the clip's sound (default on), seed | MiniMax H3 Ref2VA, Motion Previs and a picture model |
 | **Extend** | The clip carried on: a new clip opens on its last frame, then the two are joined into one file, `renders/<job>-extended.mp4`, with the repeated frame at the join dropped. Over 15 seconds the new part is a long take (a chain of clips). | how much longer (5 to 30 s), what happens next (default: the clip's own prompt while the studio remembers it, else "continue the shot"), join (default on), seed | ffmpeg |
 | **Fix** | One thing changed from a sentence ("change the sky to a stormy sunset"), in the same three steps: the first frame is redrawn from the instruction, Motion Previs reads the clip's motion, and the clip is made again from its depth layer and the redrawn frame, so the motion and camera are the clip's and the look the new frame's. With Remake installed, the same two steps as Restyle. | what to change (required), picture model (Qwen 2.1 Turbo or Full, FLUX3-K Fast or Full), keep the clip's sound, seed | MiniMax H3 Ref2VA, Motion Previs and a picture model |
 
@@ -655,6 +645,11 @@ press **Remake it**. The studio takes the clip's first frame, has the picture mo
 re-shoots the clip from that picture by itself: two jobs in the queue, the painted frame and then the remake. What cannot
 be remade is refused before anything is painted.
 
+The remake comes back whole and at the clip's own size. A clip longer than 14.4 s, or than the machine's memory takes
+at that size, is remade in parts: each part opens on the frame the part beside it made, so the change carries across,
+and the parts are joined into one clip with the clip's own sound (up to 60 s). Size **480p** in More control is the
+quick one, about three times faster than Sharp; **Upscale** brings such a clip's size back.
+
 **More control** opens the rest, for a part of the clip, pictures of your own or a prompt of your own:
 
 1. Press **Remake** under a clip, choose the mode and open **More control**.
@@ -739,7 +734,7 @@ about two minutes on a DGX Spark.
   sit a little apart from the body. *A picture of who they are* (where MiniMax H3 Ref2VA is installed) draws the face
   toward a character picture, the one the clip was made from. The seed changes the draw.
 
-One person a job: fix a second person on the fixed clip. A clip of up to 345 frames, in one continuous shot. A face
+One person a job: fix a second person on the fixed clip. A clip of up to 60 s, in one continuous shot: one longer than 345 frames (14.4 s) is fixed in parts that are joined by themselves. A face
 that is already good comes back a little softer, so fix the ones that need it. Speech keeps its timing, since the
 mouth is drawn from the clip's own frames, but on a very small face the lips are drawn anew: watch a speaking face
 once after the fix. Agents have it as `fix_faces` (video, person or a point on the face, words, picture, strength),

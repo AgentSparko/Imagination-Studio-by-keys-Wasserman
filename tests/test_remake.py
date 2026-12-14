@@ -1,6 +1,6 @@
 """Remake (app/remake.py, spark/spark_remake.py, spark/studio_remake, spark/setup-remake.sh, app/static/remake.js): the
 settings a remake takes and refuses, int8 by default and bf16 by itself with a hub LoRA, the prompt it writes, the graph
-it sends to ComfyUI for each kind of weights, the memory check and the installer. Nothing is rendered: ComfyUI and the
+it sends to ComfyUI for each kind of weights, the memory check, a long stretch remade in parts and the installer. Nothing is rendered: ComfyUI and the
 studio around the action are stood in for.
 Run: python3 -m pytest tests/test_remake.py."""
 
@@ -551,3 +551,232 @@ def test_an_agent_remakes_a_clip_in_one_call_and_is_told_what_followed(monkeypat
     import review
     assert "remake_clip" in agents.MAKERS and "remake_clip" in agents.STUDIO_TOOLS
     assert "remake_clip" in (ROOT / "app/review.py").read_text() and review is not None
+
+
+# ---------------------------------------------------------------- a stretch longer than one part
+
+def test_a_long_stretch_is_shared_out_in_parts_of_about_one_length_that_overlap():
+    assert remake.parts_of(345) == [(0, 345)] and remake.parts_of(124, 294) == [(0, 124)]
+    for frames, most in ((379, 345), (379, 294), (719, 345), (1433, 345), (345, 294), (1042, 158)):
+        parts = remake.parts_of(frames, most)
+        assert len(parts) > 1 and parts[0][0] == 0 and parts[-1][0] + parts[-1][1] == frames, (frames, most)   # the whole stretch
+        assert all(remake.frames_valid(n) and n <= most for _, n in parts)                                       # each one a remake takes
+        assert all(b[0] == a[0] + a[1] - remake.OVERLAP for a, b in zip(parts, parts[1:]))                       # neighbours share the overlap
+        assert max(n for _, n in parts) - min(n for _, n in parts) <= 17                                         # about one length
+    assert remake.parts_of(379, 345) == [(0, 192), (187, 192)]
+    # memory for hardly more than the shortest part: what cannot be shared out is left off the end
+    assert remake.parts_of(107, 90) == [(0, 90)]
+    assert remake.frames_long(16.0) == 379 and remake.frames_long(500) == remake.frames_long(remake.LONGEST) == 1433
+    assert remake.frames_take(379) and remake.frames_take(124) and not remake.frames_take(380) and not remake.frames_take(1450)
+    assert [remake.size_for(*size) for size in ((1376, 768), (1920, 1080), (1280, 720), (832, 480), (720, 1280))] == [768, 768, 736, 480, 736]
+
+
+def test_each_part_is_given_its_pictures_and_the_frame_its_neighbour_made_at_the_join():
+    parts = [(0, 192), (187, 192), (374, 192)]
+    # one picture pinned at the very start: the first part is made first, each one after opens on the frame before it
+    first, second, third = remake.shared(parts, [0], 1)
+    assert first == {"index": 0, "first": 0, "frames": 192, "pictures": [0], "pins": [0], "carry": None}
+    assert second == {"index": 1, "first": 187, "frames": 192, "pictures": ["carry"], "pins": [0], "carry": {"part": 0, "frame": 187}}
+    assert third["carry"] == {"part": 1, "frame": 187} and third["pictures"] == ["carry"]
+    # a note late in the clip: its part is made first, and the parts before it end on the frame the next one made
+    made = remake.shared(parts, [400], 1)
+    assert [one["index"] for one in made] == [2, 1, 0] and made[0]["pins"] == [26] and made[0]["carry"] is None
+    assert made[1] == {"index": 1, "first": 187, "frames": 192, "pictures": ["carry"], "pins": [187], "carry": {"part": 2, "frame": 0}}
+    assert made[2]["carry"] == {"part": 1, "frame": 0} and made[2]["pins"] == [187]
+    # pictures in two parts, in the order of their frames, the carried frame among them
+    made = remake.shared(parts, [300, 10, 500], 3)
+    assert [one["index"] for one in made] == [0, 1, 2]
+    assert made[1]["pictures"] == ["carry", 0] and made[1]["pins"] == [0, 113] and made[2]["pictures"] == ["carry", 2] and made[2]["pins"] == [0, 126]
+    # a picture pinned on the join's own frame stands in for the carried one; one in the overlap is both parts'
+    made = remake.shared(parts, [5, 187, 190], 3)
+    assert made[0]["pictures"] == [0, 1, 2] and made[0]["pins"] == [5, 187, 190]
+    assert made[1]["pictures"] == [1, 2] and made[1]["pins"] == [0, 3] and made[1]["carry"] is None
+    # four pictures of its own leave a part no room for the carried frame
+    made = remake.shared(parts, [1, 200, 210, 220, 230][:1] + [200, 210, 220], 4)
+    assert made[1]["pictures"] == ["carry", 1, 2, 3] and len(remake.shared(parts, [200, 210, 220, 230], 4)[0]["pictures"]) == 4
+    crowded = remake.shared([(0, 192), (187, 192)], [3, 200, 210, 220], 4)
+    assert crowded[1]["pictures"] == ["carry", 1, 2, 3]
+    full = remake.shared([(0, 192), (187, 192)], [200, 210, 220, 230], 4)
+    assert full[0]["index"] == 1 and full[0]["pictures"] == [0, 1, 2, 3] and full[1]["pictures"] == ["carry"]
+    # pictures without pins are the look of the whole stretch: all of them to every part, nothing carried
+    loose = remake.shared(parts, [], 2)
+    assert [one["pictures"] for one in loose] == [[0, 1]] * 3 and all(one["carry"] is None and one["pins"] == [] for one in loose)
+
+
+def test_a_clip_longer_than_one_part_is_remade_whole_in_parts(tmp_path, monkeypatch):
+    import graphics
+    import json
+
+    monkeypatch.setattr(graphics, "transcribe", lambda clip: [{"word": "Ahoy!", "start": 1.0, "end": 1.4}, {"word": "Land!", "start": 12.0, "end": 12.5}])
+    s = stand_in(tmp_path, length=16.0)
+    params = {"mode": "edit", "video": "uploads/clip.mp4", "pictures": ["uploads/a.png", "uploads/b.png"], "pins": [0, 300],
+              "change": "the nearer helicopter is bright red", "size": 480}
+    command, _, _ = s.build("remake", params, "job")
+    assert arg(command, "--frames") == "379"                                       # the whole clip, not its first 14.4 s
+    parts = [json.loads(c[len("--part="):]) for c in command if c.startswith("--part=")]
+    assert [(one["index"], one["first"], one["frames"]) for one in parts] == [(0, 0, 192), (1, 187, 192)]
+    assert parts[0]["pictures"] == [0] and parts[1]["pictures"] == ["carry", 1] and parts[1]["pins"] == [0, 113]
+    assert parts[1]["carry"] == {"part": 0, "frame": 187}
+    # a prompt a part: its own length, its own pictures at their frames, the lines said in it at its own times
+    assert "From 00:00.000 to 00:07.958" in parts[0]["prompt"] and "<Picture 2>" not in parts[0]["prompt"]
+    assert 'at 00:01.000 the person says: "Ahoy!"' in parts[0]["prompt"] and "Land!" not in parts[0]["prompt"]
+    assert "at 00:00.000 the frame matches <Picture 1>, at 00:04.708 the frame matches <Picture 2>" in parts[1]["prompt"]
+    assert 'at 00:04.208 the person says: "Land!"' in parts[1]["prompt"] and "Ahoy!" not in parts[1]["prompt"]
+    assert [command[i + 1] for i, c in enumerate(command) if c == "--pin"] == ["0", "300"]
+    assert next(c for c in command if c.startswith("--prompt="))[len("--prompt="):] == parts[0]["prompt"]
+    assert s.guess({k: v for k, v in params.items()}) == 2 * remake.estimate(192, 480)
+    # frames of one's own asking, past one part: taken as 17n + 5, refused otherwise and past a minute
+    assert arg(s.build("remake", {**params, "frames": 362}, "job")[0], "--frames") == "362"
+    for frames in (360, 1450):
+        with pytest.raises(HTTPException) as refused:
+            s.build("remake", {**params, "frames": frames}, "job")
+        assert "17n + 5" in refused.value.detail and "in parts" in refused.value.detail
+    # a prompt of one's own is the prompt of one part: the clip's first 14.4 s, as before
+    command, _, _ = s.build("remake", {**params, "pins": [0, 300], "prompt": "the six sections, my own"}, "job")
+    assert arg(command, "--frames") == "345" and not any(c.startswith("--part=") for c in command)
+    with pytest.raises(HTTPException) as refused:
+        s.build("remake", {**params, "frames": 379, "prompt": "the six sections, my own"}, "job")
+    assert "remade in parts, with the prompt the studio writes" in refused.value.detail
+
+
+def test_a_part_too_long_for_the_memory_at_its_size_is_remade_in_shorter_parts(tmp_path, monkeypatch):
+    import json
+    import memory_guard
+
+    s = stand_in(tmp_path, length=14.5)
+    params = {"mode": "edit", "video": "uploads/clip.mp4", "pictures": ["uploads/a.png"], "pins": [0], "change": "snow falls", "size": 768}
+    most = s.build.longest(768, "int8")
+    assert not memory_guard.remake_check(768, 345, "int8")["fits"] and 175 <= most < 345 and remake.frames_valid(most)  # an idle Spark
+    command, _, _ = s.build("remake", params, "job")
+    parts = [json.loads(c[len("--part="):]) for c in command if c.startswith("--part=")]
+    assert arg(command, "--frames") == "345" and arg(command, "--size") == "768"       # the clip's own size, not a smaller one
+    assert [(one["first"], one["frames"]) for one in parts] == [(0, 175), (170, 175)]
+    assert s.build.longest(480, "int8") == 345
+    # a prompt of one's own cannot be shared out: refused as before, with what fits
+    with pytest.raises(HTTPException) as refused:
+        s.build("remake", {**params, "prompt": "my own six sections", "frames": 345}, "job")
+    assert "needs about" in refused.value.detail
+    # no room for the shortest part at this size: refused with the guard's words
+    monkeypatch.setattr(memory_guard, "meminfo", lambda text=None: {"MemTotal": 124_500, "MemAvailable": 60_000, "MemFree": 60_000})
+    with pytest.raises(HTTPException) as refused:
+        s.build("remake", params, "job")
+    assert "needs about" in refused.value.detail and s.build.longest(768, "int8") == 0
+
+
+def test_one_press_remakes_at_the_clips_own_size_and_a_note_late_in_a_long_clip_is_in_it(tmp_path, monkeypatch):
+    import json
+    import memory_guard
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    queued = []
+    s = stand_in(tmp_path, length=16.0, queue=lambda body: queued.append(body) or {"id": f"job-{len(queued)}", **body},
+                 frame=lambda body: {"path": "uploads/a.png"})
+    probed = {"width": 1376, "height": 768}
+    monkeypatch.setattr(remake.shutil, "which", lambda name: "/usr/bin/" + name)
+    monkeypatch.setattr(remake.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=json.dumps({"streams": [probed]}), returncode=0))
+    app = FastAPI()
+    app.include_router(s.router)
+    client = TestClient(app)
+    body = {"mode": "edit", "video": "uploads/clip.mp4", "change": "the helicopter is red"}
+    assert client.post("/api/remake/quick", json={**body, "at": 15.2}).status_code == 200
+    want = queued[-1]["params"]["remake"]
+    assert want["size"] == 768 and "frames" not in want                              # the clip's own size, the whole clip
+    assert queued[-1]["params"]["remake_plan"]["moments"][0]["pin"] == 365           # 15.2 s, past one part's 14.4 s
+    (s.home / "scouts").mkdir()
+    (s.home / "scouts/painted.png").write_bytes(b"png")
+    s.build.follow({"id": "job-1", "status": "done", "outputs": ["scouts/painted.png"], "params": queued[-1]["params"], "log": ""})
+    command, _, _ = s.build("remake", queued[-1]["params"], "job")
+    parts = [json.loads(c[len("--part="):]) for c in command if c.startswith("--part=")]
+    assert arg(command, "--frames") == "379" and arg(command, "--size") == "768" and [one["index"] for one in parts] == [1, 0]
+    assert parts[0]["pins"] == [365 - parts[0]["first"]] and parts[1]["carry"] == {"part": 1, "frame": 0}
+    # a note in the clip's last moments, past the last frame the parts reach: painted on that frame
+    client.post("/api/remake/quick", json={**body, "at": 15.99})
+    assert queued[-1]["params"]["remake_plan"]["moments"][0]["pin"] == 378
+    # 480 asked for is the quick one: taken as asked
+    client.post("/api/remake/quick", json={**body, "size": 480})
+    assert queued[-1]["params"]["remake"]["size"] == 480
+    # the studio's own choice gives way to the next size a part fits at; a clip that cannot be read is remade at 480
+    monkeypatch.setattr(memory_guard, "meminfo", lambda text=None: {"MemTotal": 124_500, "MemAvailable": 80_000, "MemFree": 80_000})
+    assert s.build.longest(768, "int8") == 0 and s.build.longest(480, "int8")
+    client.post("/api/remake/quick", json=body)
+    assert queued[-1]["params"]["remake"]["size"] == 480
+    monkeypatch.setattr(memory_guard, "meminfo", lambda text=None: dict(IDLE_SPARK))
+    monkeypatch.setattr(remake.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout="", returncode=1))
+    client.post("/api/remake/quick", json=body)
+    assert queued[-1]["params"]["remake"]["size"] == 480
+
+
+def test_the_script_joins_made_parts_with_a_fade_over_the_frames_they_share():
+    script, total = spark_remake.join_filter([192, 192])
+    assert total == 379 and spark_remake.OVERLAP == remake.OVERLAP
+    assert "[v0][v1]xfade=transition=fade:duration=0.208333:offset=7.790667[x1]" in script and script.endswith("[x1]null[out]")
+    script, total = spark_remake.join_filter([192, 192, 175])
+    assert total == 192 + 187 + 170 and "[x1][v2]xfade=transition=fade:duration=0.208333:offset=15.582333[x2]" in script
+    assert spark_remake.join_filter([124])[1] == 124
+
+
+def test_the_script_makes_the_parts_in_order_each_pinned_to_its_neighbours_frame(tmp_path, monkeypatch):
+    import json
+
+    for one in ("clip.mp4", "a.png", "unet.safetensors"):
+        (tmp_path / one).write_bytes(b"x")
+    ran, cuts, stills, joined, said = [], [], [], [], []
+
+    class Comfy(FakeComfy):
+        def __init__(self):
+            super().__init__()
+            self.PREFIX = tmp_path
+
+        def ensure_server(self, kind): pass
+        def call(self, path, body=None): return {n: {} for n in spark_remake.NODES} if path == "/object_info" else {}
+        def installed(self, kind, name): return True
+        def hub_loras(self, given): return []
+        def upload(self, path): return "up_" + Path(path).name
+        def fetch(self, item, target): Path(target).write_bytes(b"made")
+        def side(self, name): return "log"
+
+    monkeypatch.setattr(spark_remake, "sg", Comfy(), raising=False)
+    monkeypatch.setattr(spark_remake, "probe", lambda path: {"width": 1376, "height": 768, "seconds": 17.0, "sound": True})
+
+    def cut(video, start, frames, work, name="part.mp4"):
+        cuts.append((round(start, 3), frames, name))
+        (work / name).write_bytes(b"cut")
+        return work / name, {"sound": True}
+
+    monkeypatch.setattr(spark_remake, "cut", cut)
+    monkeypatch.setattr(spark_remake, "put", lambda path: "in_" + Path(path).name)
+    monkeypatch.setattr(spark_remake, "vae_name", lambda: "vae16.safetensors")
+    monkeypatch.setattr(spark_remake, "still", lambda clip, frame, target: stills.append((Path(clip).name, frame)) or target)
+    monkeypatch.setattr(spark_remake, "run_graph", lambda workflow: ran.append(workflow) or f"id{len(ran)}")
+    monkeypatch.setattr(spark_remake, "saved", lambda prompt_id: {"filename": prompt_id + ".mp4", "subfolder": "studio"})
+    monkeypatch.setattr(spark_remake, "join", lambda made, video, start, sound, target: joined.append(([m.name for m in made], start, sound)) or 379)
+    monkeypatch.setattr(spark_remake, "say", said.append)
+    parts = remake.shared([(0, 192), (187, 192)], [300], 1)                         # the note's part first, the one before it after
+    for one in parts:
+        one["prompt"] = f"prompt of part {one['index']}"
+    monkeypatch.setattr(sys, "argv", ["spark_remake.py", "--mode", "edit", "--video", str(tmp_path / "clip.mp4"), "--start", "1", "--frames", "379",
+                                      "--size", "768", "--picture", str(tmp_path / "a.png"), "--pin", "300", "--prompt", "p",
+                                      "--unet", str(tmp_path / "unet.safetensors"), "--work", str(tmp_path / "work"), "-o", str(tmp_path / "out.mp4"),
+                                      *["--part=" + json.dumps(one) for one in parts]])
+    spark_remake.main()
+    assert cuts == [(1 + 187 / 24, 192, "part1.mp4"), (1.0, 192, "part2.mp4")] or [c[1:] for c in cuts] == [(192, "part1.mp4"), (192, "part2.mp4")]
+    assert [round(c[0], 3) for c in cuts] == [round(1 + 187 / 24, 3), 1.0]
+    assert stills == [("made1.mp4", 0)]                                              # the later part's first frame, for the part before it
+    first, second = (w["11"]["inputs"] for w in ran)
+    assert first["prompt"] == "prompt of part 1" and first["pins"] == "113" and first["frames"] == 192 and first["short_edge"] == 768
+    assert second["prompt"] == "prompt of part 0" and second["pins"] == "187" and ran[1]["30"]["inputs"]["image"] == "up_carry2.png"
+    assert ran[0]["30"]["inputs"]["image"] == "up_a.png"
+    assert joined == [(["made0.mp4", "made1.mp4"], 1.0, True)]                       # joined in the clip's order, with the clip's sound
+    assert "stage 1/4 cutting the part" in said and "stage 2/4 remaking part 1 of 2" in said and "stage 3/4 remaking part 2 of 2" in said
+    assert "stage 4/4 joining the parts" in said
+    done = json.loads(said[-1])
+    assert done["frames"] == 379 and done["parts"] == [192, 192] and done["overlap"] == 5
+    # a part that is not one a remake takes is refused before anything runs
+    bad = dict(parts[0], frames=200)
+    monkeypatch.setattr(sys, "argv", ["spark_remake.py", "--mode", "edit", "--video", str(tmp_path / "clip.mp4"), "--frames", "379",
+                                      "--picture", str(tmp_path / "a.png"), "--prompt", "p", "--unet", str(tmp_path / "unet.safetensors"),
+                                      "-o", str(tmp_path / "out.mp4"), "--part=" + json.dumps(bad)])
+    with pytest.raises(SystemExit) as stopped:
+        spark_remake.main()
+    assert "not one a remake takes" in str(stopped.value)

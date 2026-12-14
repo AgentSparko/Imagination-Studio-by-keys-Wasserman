@@ -297,18 +297,18 @@ def attach(studio):
         build = getattr(studio, "remake_build", None)
         if build is None or params.get("engine") == "depth" or mode or not keep or (loras and kind == "restyle"):
             return None
-        short = min(info["width"], info["height"])
-        chosen = params.get("size") if params.get("size") in remake.SIZES else 768 if short >= 760 else 736 if short >= 700 else 480
+        chosen = params.get("size") if params.get("size") in remake.SIZES else remake.size_for(info["width"], info["height"])
         want = {"mode": "edit", "video": studio.relative(clip), "start": 0, "size": chosen, "weights": "int8", "seed": seed,
                 "change": REMADE[kind].format(look=look.rstrip("."))}
         if kind == "restyle" and params.get("seconds") not in (None, ""):
-            want["frames"] = remake.frames_for(number(params, "seconds", 5))
+            want["frames"] = remake.frames_long(number(params, "seconds", 5))
         try:
             if build.missing("edit", "int8"):
                 return None
-            checked = build.settings({**want, "pictures": [studio.relative(frame)], "pins": [0], "prompt": "written when the frame is redrawn"})
-            # the clip's own size where this machine has the memory for it over that many frames, else the next smaller
-            fitting = [one for one in sorted(remake.SIZES, reverse=True) if one <= chosen and build.guard(one, checked["frames"], "int8")["fits"]]
+            build.settings({**want, "pictures": [studio.relative(frame)], "pins": [0]}, dry=True)
+            # the clip's own size where this machine has the memory for a part of it (a long clip is remade in parts),
+            # else the next smaller
+            fitting = [one for one in sorted(remake.SIZES, reverse=True) if one <= chosen and build.longest(one, "int8")]
             if not fitting:
                 return None
             want["size"], want["most"] = fitting[0], chosen  # most: the clip's own size, asked again when the frame is done
@@ -513,9 +513,8 @@ def attach(studio):
                 params = {k: v for k, v in step["params"].items() if k != "most"}
                 params.update(pictures=[job["outputs"][0]], pins=[0])
                 try:  # the size again, now that the frame is done: what was in memory when the chain was planned may be gone
-                    frames = studio.remake_build.settings({**params, "prompt": "written when the remake is queued"})["frames"]
                     larger = [one for one in sorted(remake.SIZES, reverse=True)
-                              if params["size"] < one <= step["params"].get("most", 0) and studio.remake_build.guard(one, frames, "int8")["fits"]]
+                              if params["size"] < one <= step["params"].get("most", 0) and studio.remake_build.longest(one, "int8")]
                     if larger:
                         params["size"] = larger[0]
                 except Exception:  # noqa: BLE001 - the planned size stands
