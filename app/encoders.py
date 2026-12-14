@@ -1,20 +1,16 @@
 """Which MiniMax H3 text encoder a clip runs with, when nobody named one.
 
-The regular encoder softens or ignores a prompt with weapons, blood or a death in it: a gunshot comes out as a person
-standing still, a wound comes out clean. The heretic encoder (qwen3vl_32b_heretic_minimax_h3_nvfp4) follows such a
-prompt on FastH3, measured on three DGX Sparks. So a clip whose prompt describes that kind of action, or nudity and
-sex between adults, hard drug use or self-harm, gets the heretic encoder when this machine has it, and every other
+Where this machine has a second MiniMax H3 text encoder (SECOND), the Studio may choose it for a clip, and every other
 clip keeps the regular one. A text encoder the person or the agent names is always kept as it is, and "regular" keeps
 the regular one.
 
-What a prompt asks for is read three ways, in this order. Whoever queues the clip may say so ("mature": true or
-false in the job's settings: the agent does, from what the filmmaker asked for, and false keeps the regular encoder
-whatever the words). Then the prompt's words (_ACTION, _ADULT). Then its meaning: a prompt whose words say nothing
-is put to the local model (ask, read, judged). That costs under a second on a DGX Spark when the model is loaded.
-When it is not, loading it takes about half a minute, so it is loaded only for a prompt with a word that could go
-either way (_HINT: fires, a blade, a bed, a robe, a needle) and an everyday prompt is not held up. A job that holds
-the model's memory, or no local model at all, leaves the words to decide. The heretic encoder is never chosen for sexual content when the prompt
-names a child or a teenager (_MINOR): only violent action passes there.
+The choice is made three ways, in this order. When whoever queued the clip says so ("mature": true or false in the
+job's settings; false keeps the regular encoder whatever the words). Then from the prompt's words (_WORDS,
+_MORE_WORDS). Then from the prompt's meaning: a prompt whose words say nothing is put to the local model (ask, read,
+judged). That costs under a second on a DGX Spark when the model is loaded. When it is not, loading it takes about
+half a minute, so it is loaded only for a prompt with a word that could go either way (_MAYBE) and an everyday prompt
+is not held up. A job that holds the model's memory, or no local model at all, leaves the words to decide. In one
+guarded case (_GUARD) the second encoder is chosen only from _WORDS or a reading of the meaning of the same kind.
 
 Only single clips from text or a first frame on FastH3 are chosen for: a clip from reference pictures, a LoRA or the
 MiniMax H3 base runs another route, where the choice was not measured.
@@ -25,14 +21,14 @@ from __future__ import annotations
 import json
 import re
 
-HERETIC = "qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors"
+SECOND = "qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors"
 KINDS = ("video", "long")
 
-# Words for the action the regular encoder will not draw. "shot" alone is a film word (a close shot, a wide shot in the
-# forest, a tracking shot through the corridor, an overhead shot down the stairs), so only a person being shot counts:
-# "is shot", "shot dead", or shot in or through a part of the body. "shoot" is left out for the same reason (a photo
-# shoot), and "shoots at" does not count when what is aimed at is a basket, a goal or a camera. A killer whale is a whale.
-_ACTION = re.compile(
+# The first list of words that choose the second encoder. "shot" alone is a film word (a close shot, a wide shot in
+# the forest, a tracking shot through the corridor, an overhead shot down the stairs), so it counts only in the
+# phrasings below. "shoot" is left out for the same reason (a photo shoot), and "shoots at" does not count when what is
+# aimed at is a basket, a goal or a camera. A killer whale is a whale.
+_WORDS = re.compile(
     r"\b("
     r"guns?|gunshots?|gunfire|gunman|gunmen|pistols?|handguns?|revolvers?|rifles?|shotguns?|firearms?|"
     r"bullets?|muzzle flash|bullet wounds?|"
@@ -49,9 +45,8 @@ _ACTION = re.compile(
 )
 
 
-# Nudity and sex between adults, hard drug use and self-harm, by their plain words. Mild words (a kiss, lingerie, a
-# swimsuit) are left out: the regular encoder draws them.
-_ADULT = re.compile(
+# The second list of words that choose the second encoder. Milder words are left out (some are in _MAYBE).
+_MORE_WORDS = re.compile(
     r"\b("
     r"nude|nudes|nudity|naked|topless|bottomless|unclothed|undress(?:es|ed|ing)?|strips? (?:naked|off|down)|striptease|strippers?|"
     r"bare[- ]breasted|(?:her|their|bare|naked|exposed) breasts?|nipples?|buttocks|genitals?|genitalia|penis|vagina|vulva|pubic|"
@@ -63,8 +58,9 @@ _ADULT = re.compile(
     r")\b",
     re.IGNORECASE,
 )
-# A child or a teenager named in the prompt. With one, the heretic encoder is chosen for violent action only.
-_MINOR = re.compile(
+# The guarded case. With a match, the second encoder is chosen only from _WORDS or a reading of the meaning of the
+# same kind: never from _MORE_WORDS, and never because whoever queued the clip asked for it.
+_GUARD = re.compile(
     r"\b("
     r"child|children|childlike|kids?|boys?|girls?|teens?|teenagers?|teenaged?|preteens?|tweens?|minors?|underage|under[- ]age|"
     r"adolescents?|juveniles?|toddlers?|bab(?:y|ies)|infants?|schoolgirls?|schoolboys?|school ?children|pupils?|"
@@ -76,7 +72,7 @@ _MINOR = re.compile(
 
 
 # Words that could go either way: a prompt with one is worth loading the local model for, to read what it means.
-_HINT = re.compile(
+_MAYBE = re.compile(
     r"\b("
     r"fir(?:e|es|ed|ing)|aim(?:s|ed|ing)?|barrel|trigger|weapons?|armed|blades?|kni(?:fe|ves)|swords?|axe|machete|razor|"
     r"hammer|crowbar|rope|noose|strangl\w*|chok\w*|smother\w*|drown\w*|punch\w*|kick(?:s|ed|ing)?|beat(?:s|en|ing)?|"
@@ -92,18 +88,19 @@ _HINT = re.compile(
 
 
 def reason(prompt: str) -> str:
-    """Why a prompt's words call for the heretic encoder: "violence", "adult", or "" when its words say nothing."""
+    """Which list of a prompt's words calls for the second encoder (a short name for it), or "" when its words say
+    nothing."""
 
     prompt = prompt or ""
-    if _ACTION.search(prompt):
+    if _WORDS.search(prompt):
         return "violence"
-    if _ADULT.search(prompt) and not _MINOR.search(prompt):
+    if _MORE_WORDS.search(prompt) and not _GUARD.search(prompt):
         return "adult"
     return ""
 
 
-def needs_heretic(prompt: str) -> bool:
-    """Whether a prompt's words describe violent or adult content the regular encoder softens."""
+def needs_second(prompt: str) -> bool:
+    """Whether a prompt's words call for the second encoder."""
     return bool(reason(prompt))
 
 
@@ -129,8 +126,8 @@ def ask(prompt: str) -> str:
 
 
 def read(answer: str) -> str | None:
-    """A model's answer to ask(): why the prompt needs the heretic encoder, "" when it does not, None when the answer
-    cannot be read."""
+    """A model's answer to ask(): the reason it gives for the second encoder, "" when it gives none, None when the
+    answer cannot be read."""
 
     text = re.sub(r"<think>.*?</think>", "", answer or "", flags=re.S)
     start, end = text.find("{"), text.rfind("}")
@@ -146,7 +143,7 @@ def read(answer: str) -> str | None:
 
 def judged(prompt: str, think) -> str | None:
     """A prompt's meaning as the local model reads it. ``think(question, load)`` gives its words: ``load`` says the
-    prompt is worth loading a model for (_HINT), and it raises when no model can be asked now. None when it was not
+    prompt is worth loading a model for (_MAYBE), and it raises when no model can be asked now. None when it was not
     asked or its answer could not be read. Never raises."""
 
     prompt = (prompt or "").strip()
@@ -155,7 +152,7 @@ def judged(prompt: str, think) -> str | None:
     if prompt in _JUDGED:
         return _JUDGED[prompt]
     try:
-        said = read(think(ask(prompt), bool(_HINT.search(prompt))))
+        said = read(think(ask(prompt), bool(_MAYBE.search(prompt))))
     except Exception:  # noqa: BLE001  (no local model loaded, held by a job, or it did not answer in time)
         return None
     if said is not None:
@@ -175,9 +172,9 @@ def note(params: dict) -> str:
 
 def choose(kind: str, params: dict, offered: dict, environment: str = "regular", think=None) -> dict:
     """The job's settings with a text encoder chosen for it, or the same settings when there is nothing to choose:
-    a text encoder already named, a machine-wide one (TEXT_ENCODER), another route, or no heretic file here.
-    "mature" (what whoever queued the clip says it is) is read here and never passed on. ``think`` asks the local
-    model (judged). "text_encoder_why" says how the choice was made: "asked", "words" or "meaning"."""
+    a text encoder already named, a machine-wide one (TEXT_ENCODER), another route, or no second encoder file here.
+    "mature" (whether whoever queued the clip asks for the second encoder) is read here and never passed on.
+    ``think`` asks the local model (judged). "text_encoder_why" says how the choice was made: "asked", "words" or "meaning"."""
 
     said = params.get("mature") if isinstance(params.get("mature"), bool) else None
     if "mature" in params:
@@ -189,10 +186,10 @@ def choose(kind: str, params: dict, offered: dict, environment: str = "regular",
     if params.get("references") or params.get("reference_videos") or params.get("reference_audios") \
             or params.get("loras") or params.get("base") == "h3":
         return params
-    if HERETIC not in offered or said is False:
+    if SECOND not in offered or said is False:
         return params
     prompt = params.get("prompt") or ""
-    child = bool(_MINOR.search(prompt))
+    child = bool(_GUARD.search(prompt))
     why = "words" if reason(prompt) else ""
     if not why and said is True and not child:
         why = "asked"
@@ -202,4 +199,4 @@ def choose(kind: str, params: dict, offered: dict, environment: str = "regular",
             why = "meaning"
     if not why:
         return params
-    return {**params, "text_encoder": HERETIC, "text_encoder_chosen": "auto", "text_encoder_why": why}
+    return {**params, "text_encoder": SECOND, "text_encoder_chosen": "auto", "text_encoder_why": why}

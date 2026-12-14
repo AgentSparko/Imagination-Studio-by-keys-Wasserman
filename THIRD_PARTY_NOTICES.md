@@ -597,9 +597,8 @@ SOFTWARE.
 
 # Third-party notices: the second MiniMax H3 text encoder
 
-`--uncensored-encoder` (`oneshot-setup-cuda.sh`, DGX Spark and RTX Pro 6000 only) downloads one file that the Studio
-chooses by itself for a FastH3 clip whose prompt has violent or mature action (`app/encoders.py`). Nothing of it is in
-this repository.
+`--second-encoder` (`oneshot-setup-cuda.sh`, DGX Spark and RTX Pro 6000 only) downloads one file that the Studio can
+choose for a FastH3 clip (`app/encoders.py`). Nothing of it is in this repository.
 
 ## Qwen3-VL-32B-Heretic-MiniMax-H3-NVFP4, by sakamakismile (Lna-Lab)
 

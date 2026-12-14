@@ -419,69 +419,69 @@ def cuda_rows(arch="aarch64"):
     return [line.split("|") for line in out.splitlines()]
 
 
-def test_the_uncensored_encoder_is_offered_unticked_and_not_part_of_all():
+def test_the_second_encoder_is_offered_unticked_and_not_part_of_all():
     for arch in ("aarch64", "x86_64"):  # a DGX Spark and an RTX Pro 6000: both Blackwell, both run NVFP4
-        row = next(r for r in cuda_rows(arch) if r[0] == "uncensored-encoder")
-        assert row[1:4] == ["ask", "0", "0"] and row[5] == "--uncensored-encoder" and row[6] == "" and row[7] == ""
-        assert row[8] == "Uncensored text encoder" and int(row[4]) >= 15000
-        assert "violent or mature action" in row[9] and "regular one" in row[9]
+        row = next(r for r in cuda_rows(arch) if r[0] == "second-encoder")
+        assert row[1:4] == ["ask", "0", "0"] and row[5] == "--second-encoder" and row[6] == "" and row[7] == ""
+        assert row[8] == "Second text encoder" and int(row[4]) >= 15000
+        assert "second MiniMax H3 text encoder" in row[9] and "choose for a clip" in row[9]
         assert "third party" in row[9] and "Apache-2.0" in row[9] and "TensorFold" not in "|".join(row)
-    number = str(next(i for i, r in enumerate(cuda_rows(), 1) if r[0] == "uncensored-encoder"))
+    number = str(next(i for i, r in enumerate(cuda_rows(), 1) if r[0] == "second-encoder"))
     code, flags, drawn = run_list([""])
-    assert code == 0 and flags == SPARK_OPTIONAL and "--uncensored-encoder" not in drawn  # Enter leaves it out
-    assert re.search(rf"\b{number} +\[ \] Uncensored text encoder", drawn) and "not part of a, d or --all" in drawn
-    assert run_list([number, ""])[1] == SPARK_OPTIONAL + " --uncensored-encoder"
-    assert run_list(["n", number, ""])[1] == "--uncensored-encoder"
+    assert code == 0 and flags == SPARK_OPTIONAL and "--second-encoder" not in drawn  # Enter leaves it out
+    assert re.search(rf"\b{number} +\[ \] Second text encoder", drawn) and "not part of a, d or --all" in drawn
+    assert run_list([number, ""])[1] == SPARK_OPTIONAL + " --second-encoder"
+    assert run_list(["n", number, ""])[1] == "--second-encoder"
     assert run_list(["a", ""])[1] == SPARK_OPTIONAL  # a ticks what --all installs, not this
-    assert run_list([number, "a", ""])[1] == SPARK_OPTIONAL + " --uncensored-encoder"  # a leaves a ticked one ticked
+    assert run_list([number, "a", ""])[1] == SPARK_OPTIONAL + " --second-encoder"  # a leaves a ticked one ticked
     assert run_list([number, "d", ""])[1] == SPARK_OPTIONAL and run_list([number, "n", ""])[1] == ""
     assert run_list([number, number, ""])[1] == SPARK_OPTIONAL
     assert "Download: about 488 GB" in drawn and "Download: about 504 GB" in run_list([number, ""])[2]
     mac = subprocess.run([BASH, "-c", f'. "{LIB}"; checklist_rows_mac 256 "Apple M5 Ultra"'], capture_output=True, text=True, timeout=20).stdout
-    assert "uncensored" not in mac  # NVFP4 does not run on a Mac
+    assert "second-encoder" not in mac  # NVFP4 does not run on a Mac
 
 
-def test_the_cuda_installer_fetches_the_uncensored_encoder_only_when_asked():
+def test_the_cuda_installer_fetches_the_second_encoder_only_when_asked():
     cuda = (ROOT / "oneshot-setup-cuda.sh").read_text()
-    assert "--uncensored-encoder) UNCENSORED_TE=1;;" in cuda and "UNCENSORED_TE=0" in cuda
+    assert "--second-encoder) SECOND_TE=1;;" in cuda and "SECOND_TE=0" in cuda
     all_line = next(line for line in cuda.splitlines() if line.strip().startswith("--all)"))
-    assert "UNCENSORED" not in all_line
+    assert "SECOND_TE" not in all_line
     # where it is on disk an upgrade keeps it, and the check that follows reports it
-    assert '[ ! -s "$MODELS/FastH3-Comfy/text_encoders/qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors" ] || UNCENSORED_TE=1' in cuda
-    assert '$([ "$UNCENSORED_TE" = 0 ] || echo --uncensored-encoder)' in cuda
-    assert '[ "$VERIFY" = 0 ] || [ ! -s "$UNCENSORED_DIR/$UNCENSORED_FILE" ] || UNCENSORED_TE=1' in cuda
+    assert '[ ! -s "$MODELS/FastH3-Comfy/text_encoders/qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors" ] || SECOND_TE=1' in cuda
+    assert '$([ "$SECOND_TE" = 0 ] || echo --second-encoder)' in cuda
+    assert '[ "$VERIFY" = 0 ] || [ ! -s "$SECOND_TE_DIR/$SECOND_TE_FILE" ] || SECOND_TE=1' in cuda
     # the folder the Studio reads (app/server.py text_encoders), a pinned revision, the size and SHA-256 Hugging Face lists
-    assert 'UNCENSORED_DIR="$MODELS/FastH3-Comfy/text_encoders"' in cuda
-    assert "UNCENSORED_REPO=sakamakismile/Qwen3-VL-32B-Heretic-MiniMax-H3-NVFP4" in cuda
-    assert "UNCENSORED_REVISION=2814607c9e6034e2cf2c76da82f996d179567551" in cuda and "UNCENSORED_BYTES=15683129587" in cuda
-    assert "UNCENSORED_SHA256=a166c7bbbe66a22065159e478335fee4a633c4a3e3bb34c8e8ac4cc91bf4996f" in cuda
-    assert '--revision "$UNCENSORED_REVISION"' in cuda and "NEED=$((NEED + 16))" in cuda
+    assert 'SECOND_TE_DIR="$MODELS/FastH3-Comfy/text_encoders"' in cuda
+    assert "SECOND_TE_REPO=sakamakismile/Qwen3-VL-32B-Heretic-MiniMax-H3-NVFP4" in cuda
+    assert "SECOND_TE_REVISION=2814607c9e6034e2cf2c76da82f996d179567551" in cuda and "SECOND_TE_BYTES=15683129587" in cuda
+    assert "SECOND_TE_SHA256=a166c7bbbe66a22065159e478335fee4a633c4a3e3bb34c8e8ac4cc91bf4996f" in cuda
+    assert '--revision "$SECOND_TE_REVISION"' in cuda and "NEED=$((NEED + 16))" in cuda
     # the encoder app/encoders.py chooses is the file the installer puts there
     sys.path.insert(0, str(ROOT / "app"))
     import encoders
-    assert "UNCENSORED_FILE=" + encoders.HERETIC in cuda
+    assert "SECOND_TE_FILE=" + encoders.SECOND in cuda
     # the brand rule: no line about this encoder names TensorFold
     for line in cuda.splitlines():
-        if re.search(r"uncensored|UNCENSORED|heretic", line):
+        if re.search(r"second-encoder|SECOND_TE|heretic", line):
             assert "TensorFold" not in line and "tensorfold" not in line, line
 
 
-def test_the_mac_installer_says_the_uncensored_encoder_is_not_for_a_mac(tmp_path):
+def test_the_mac_installer_says_the_second_encoder_is_not_for_a_mac(tmp_path):
     mac = (ROOT / "oneshot-setup.sh").read_text()
     spark_args = next(line for line in mac.splitlines() if "SPARK_ARGS+=(\"$arg\")" in line and "--h3-image" in line)
-    assert "|--uncensored-encoder|" in spark_args  # on Linux it is handed to the CUDA install
-    code, said = mac_install(tmp_path, 96, "--uncensored-encoder", "--no-render")
-    assert code == 0 and "--uncensored-encoder: not for a Mac" in said and "NVIDIA Blackwell GPU" in said
+    assert "|--second-encoder|" in spark_args  # on Linux it is handed to the CUDA install
+    code, said = mac_install(tmp_path, 96, "--second-encoder", "--no-render")
+    assert code == 0 and "--second-encoder: not for a Mac" in said and "NVIDIA Blackwell GPU" in said
     assert "need=96 video=1" in said  # the rest of the install goes on
 
 
 @pytest.mark.skipif(not big_enough(), reason="the installer's preflight wants a machine of 100 GB (a DGX Spark's) or more")
-def test_the_uncensored_encoder_counts_its_disk_only_when_asked(tmp_path):
+def test_the_second_encoder_counts_its_disk_only_when_asked(tmp_path):
     base = 5 + 26 + 75 + 1 + 1
     assert disk_need(tmp_path, "gb10") == (0, f"need={base} ref2va=0 swap=0 vram=unified")
     _, with_all = disk_need(tmp_path, "gb10", "--all")
-    _, with_both = disk_need(tmp_path, "gb10", "--all", "--uncensored-encoder")
+    _, with_both = disk_need(tmp_path, "gb10", "--all", "--second-encoder")
     assert int(with_both.split()[0][5:]) == int(with_all.split()[0][5:]) + 16
-    assert disk_need(tmp_path, "gb10", "--uncensored-encoder") == (0, f"need={base + 16} ref2va=0 swap=0 vram=unified")
+    assert disk_need(tmp_path, "gb10", "--second-encoder") == (0, f"need={base + 16} ref2va=0 swap=0 vram=unified")
     have = ["FastH3-Comfy/text_encoders/qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors"]
-    assert disk_need(tmp_path, "gb10", "--uncensored-encoder", have=have) == (0, f"need={base} ref2va=0 swap=0 vram=unified")
+    assert disk_need(tmp_path, "gb10", "--second-encoder", have=have) == (0, f"need={base} ref2va=0 swap=0 vram=unified")

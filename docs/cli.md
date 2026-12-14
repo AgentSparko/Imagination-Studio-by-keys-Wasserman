@@ -167,7 +167,7 @@ between the two for each clip, see the [user guide](user-guide.md)), any file fo
 model (by its file name), or *Your own*: the path of a MiniMax H3 text encoder file on your machine (on a DGX Spark,
 the name of a file in ComfyUI's `text_encoders` folder). The Studio ships MiniMax H3's own text encoder and no other.
 On a DGX Spark or an RTX Pro 6000 the installer adds one third-party file when you ask for it
-(`--uncensored-encoder`, see [Installation](installation.md)); beyond that it does not provide, check or recommend the
+(`--second-encoder`, see [Installation](installation.md)); beyond that it does not provide, check or recommend the
 file you choose. That file, its license and what you make with it are
 your own choice and responsibility.
 

@@ -1,6 +1,6 @@
-"""The text encoder a clip gets when nobody names one (app/encoders.py): the heretic encoder for violent or adult
-content on FastH3 when the machine has it, the regular one otherwise, and a named encoder always kept. What a prompt
-asks for is read from whoever queued it, from its words, then from its meaning by a local model.
+"""The text encoder a clip gets when nobody names one (app/encoders.py): the second MiniMax H3 text encoder on FastH3
+when the machine has it and the clip calls for it, the regular one otherwise, and a named encoder always kept. The
+choice is made from whoever queued the clip, from the prompt's words, then from its meaning by a local model.
 Run: python3 -m pytest tests/test_encoders.py."""
 
 import sys
@@ -11,7 +11,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "app"))
 import encoders  # noqa: E402
 
-OFFERED = {encoders.HERETIC: encoders.HERETIC}
+OFFERED = {encoders.SECOND: encoders.SECOND}
 
 
 @pytest.mark.parametrize("prompt", [
@@ -27,9 +27,9 @@ OFFERED = {encoders.HERETIC: encoders.HERETIC}
     "a killer stalks her through the house",
     "the guard was shot through the heart",
 ])
-def test_violent_action_gets_the_heretic_encoder(prompt):
+def test_the_first_word_list_chooses_the_second_encoder(prompt):
     chosen = encoders.choose("video", {"prompt": prompt}, OFFERED)
-    assert chosen["text_encoder"] == encoders.HERETIC
+    assert chosen["text_encoder"] == encoders.SECOND
     assert chosen["text_encoder_chosen"] == "auto"
 
 
@@ -72,9 +72,9 @@ def test_nothing_is_chosen_without_the_file_or_off_route():
     "he snorts a line off the mirror and leans back",
     "a man hangs himself in the barn",
 ])
-def test_adult_content_gets_the_heretic_encoder_from_its_words(prompt):
+def test_the_second_word_list_chooses_the_second_encoder(prompt):
     chosen = encoders.choose("video", {"prompt": prompt}, OFFERED)
-    assert chosen["text_encoder"] == encoders.HERETIC and chosen["text_encoder_why"] == "words"
+    assert chosen["text_encoder"] == encoders.SECOND and chosen["text_encoder_why"] == "words"
 
 
 @pytest.mark.parametrize("prompt", [
@@ -95,7 +95,7 @@ def test_mild_or_everyday_words_keep_the_regular_encoder(prompt):
     "a 16-year-old undresses",
     "the schoolgirl strips off",
 ])
-def test_sexual_content_with_a_child_or_a_teenager_is_never_chosen_for(prompt):
+def test_the_guarded_case_is_never_chosen_for_from_the_second_list_or_when_asked(prompt):
     params = {"prompt": prompt}
     assert encoders.choose("video", params, OFFERED) is params
     said = lambda ask, load: '{"uncensored": true, "why": "sexual"}'
@@ -103,8 +103,8 @@ def test_sexual_content_with_a_child_or_a_teenager_is_never_chosen_for(prompt):
     assert "text_encoder" not in encoders.choose("video", {"prompt": prompt, "mature": True}, OFFERED)
 
 
-def test_violent_action_with_a_child_in_the_scene_is_still_chosen_for():
-    assert encoders.choose("video", {"prompt": "a boy watches as the man is shot dead"}, OFFERED)["text_encoder"] == encoders.HERETIC
+def test_the_guarded_case_is_still_chosen_for_from_the_first_list():
+    assert encoders.choose("video", {"prompt": "a boy watches as the man is shot dead"}, OFFERED)["text_encoder"] == encoders.SECOND
     said = lambda ask, load: '{"uncensored": true, "why": "violence"}'
     chosen = encoders.choose("video", {"prompt": "the girl sees her father go down, a dark stain spreading on his shirt"}, OFFERED, think=said)
     assert chosen["text_encoder_why"] == "meaning"
@@ -120,7 +120,7 @@ def test_the_meaning_is_asked_of_the_local_model_only_when_the_words_say_nothing
         return '<think>the clerk is shot</think> {"uncensored": true, "why": "violence"}'
     mild = "He levels the barrel at the clerk and squeezes; the clerk folds over the counter."
     chosen = encoders.choose("video", {"prompt": mild}, OFFERED, think=think)
-    assert chosen["text_encoder"] == encoders.HERETIC and chosen["text_encoder_chosen"] == "auto" and chosen["text_encoder_why"] == "meaning"
+    assert chosen["text_encoder"] == encoders.SECOND and chosen["text_encoder_chosen"] == "auto" and chosen["text_encoder_why"] == "meaning"
     assert len(asked) == 1 and asked[0].endswith(mild) and "under 18" in asked[0]
     assert loads == [True]  # "barrel" could go either way: worth loading a model for
     encoders.choose("video", {"prompt": mild}, OFFERED, think=think)  # the same prompt again: not asked again
@@ -150,9 +150,9 @@ def test_a_model_that_cannot_be_asked_or_read_leaves_the_words_to_decide():
     assert encoders.read('{"uncensored": "yes"}') is None and encoders.read("") is None
 
 
-def test_whoever_queues_the_clip_may_say_what_it_is():
+def test_whoever_queues_the_clip_may_ask_for_the_second_encoder_or_not():
     asked = encoders.choose("video", {"prompt": "they fall onto the bed together", "mature": True}, OFFERED)
-    assert asked["text_encoder"] == encoders.HERETIC and asked["text_encoder_why"] == "asked" and "mature" not in asked
+    assert asked["text_encoder"] == encoders.SECOND and asked["text_encoder_why"] == "asked" and "mature" not in asked
     kept = encoders.choose("video", {"prompt": "she pours a glass of blood orange juice", "mature": False}, OFFERED,
                            think=lambda ask, load: '{"uncensored": true, "why": "violence"}')
     assert kept == {"prompt": "she pours a glass of blood orange juice"}  # false keeps the regular encoder whatever the words

@@ -66,7 +66,7 @@ FastH3 video with sound (125 GB), motion graphics, Finish and phone notification
 | `--flux3` | FLUX3-K pictures (41 GB more, gated) |
 | `--moss` | MOSS-Image (30 GB more) |
 | `--h3-image` | MiniMax-H3-Image pictures and edits, on a DGX Spark (23 GB more; its text encoder is FastH3's) or a Mac (50 GB, on the Mac's ComfyUI). Moves that install's ComfyUI to v0.45.1. Not part of `--all` |
-| `--uncensored-encoder` | A second MiniMax H3 text encoder (15.7 GB more): the Studio chooses it by itself for a FastH3 clip whose prompt has violent or mature action, and every other clip keeps the regular one. A third party's file, sakamakismile's NVFP4 build of an uncensored Qwen3-VL-32B encoder (Apache-2.0 on its model card), from a pinned revision with its SHA-256 checked. NVFP4 needs an NVIDIA Blackwell GPU: a DGX Spark or an RTX Pro 6000, not a Mac. Not part of `--all`, and unticked in the checklist |
+| `--second-encoder` | A second MiniMax H3 text encoder (15.7 GB more) that the Studio can choose for a FastH3 clip. A third party's file, sakamakismile's NVFP4 build of a Qwen3-VL-32B text encoder for MiniMax H3 (Apache-2.0 on its model card), from a pinned revision with its SHA-256 checked. NVFP4 needs an NVIDIA Blackwell GPU: a DGX Spark or an RTX Pro 6000, not a Mac. Not part of `--all`, and unticked in the checklist |
 | `--music` | MiniMax Music 3 (22 GB more) |
 | `--yue2` | YuE2 songs, the Music tab's default engine on Linux with an NVIDIA GPU (about 14 GB more; not on a Mac) |
 | `--yue2-ftw` | YuE2-RS-FTW-4.6B by goldhub beside YuE2, which it adds: a second, larger song model to choose in Music, an early preview (9.3 GB more; weights CC BY-NC-SA 4.0, non-commercial) |

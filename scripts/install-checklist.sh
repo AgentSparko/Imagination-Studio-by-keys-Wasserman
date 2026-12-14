@@ -177,7 +177,7 @@ checklist_rows_cuda() {
     "remake|opt|0|0|55000|--remake|||Remake|Viggle Remake: recast people or change things in a clip (int8 and bf16; H3 licence: not EU, UK, KR, US)" \
     "layers|opt|0|0|3200|--layers|||Layers|Split a clip into layers by words: recolour, hide, write on them, depth fog and defocus, Resolve export" \
     "faces|opt|0|0|41|--faces|||Fix far faces|A person's small, smeared face drawn again and pasted back (no weights of its own; H3 licence: not EU, UK, KR, US)" \
-    "uncensored-encoder|ask|0|0|15700|--uncensored-encoder|||Uncensored text encoder|Chosen by the studio by itself for clips with violent or mature action; every other clip keeps the regular one. 15.7 GB, a third party's file (sakamakismile; Apache-2.0 on its model card)"
+    "second-encoder|ask|0|0|15700|--second-encoder|||Second text encoder|A second MiniMax H3 text encoder the studio can choose for a clip. 15.7 GB, a third party's file (sakamakismile; Apache-2.0 on its model card)"
 }
 
 # a size in MB as people read it: 150 MB, 2.3 GB, 41 GB

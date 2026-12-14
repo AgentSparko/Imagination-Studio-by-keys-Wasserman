@@ -2972,7 +2972,7 @@ def state() -> dict:
             "ref_media": ref2va_ready(), "reference_video_limit": REFERENCE_VIDEO_LIMIT,
             "reference_audio_limit": REFERENCE_AUDIO_LIMIT, "reference_total": REFERENCE_TOTAL,
             "text_encoders": sorted(text_encoders()),
-            "text_encoder_auto": encoders.HERETIC in text_encoders(),  # a clip's encoder is chosen for it (encoders.py)
+            "text_encoder_auto": encoders.SECOND in text_encoders(),  # a clip's encoder is chosen for it (encoders.py)
             # the picture models installed here, in the order the page offers them (IMAGE_MODELS)
             "image_models": [{"id": k, "label": IMAGE_MODELS[k][0], "note": IMAGE_MODELS[k][1]} for k in image_models()], "sharp": SHARP if "sharp" in PRESETS and "fh8" in QUALITIES else None, "custom": {"sides": CUSTOM_SIDES, "pixels": CUSTOM_PIXELS, "steps": CUSTOM_STEPS},
             "platform": machine()[0], "platform_label": machine()[1],
@@ -3336,8 +3336,8 @@ def queue_job(body: dict) -> dict:
         raise HTTPException(400, "unknown job kind")
     if WINCUDA and windows_cuda.unsupported(kind):  # refused when queued, with the reason: never sent to WSL or bash
         raise HTTPException(501, windows_cuda.unsupported(kind))
-    # a clip with violent or adult content gets the heretic text encoder when nobody named one (encoders.py): by what
-    # whoever queued it says, by the prompt's words, then by its meaning as a loaded local model reads it
+    # where a second MiniMax H3 text encoder is installed, the studio may choose it when nobody named one (encoders.py):
+    # when whoever queued the clip says so, from the prompt's words, then from its meaning as a loaded local model reads it
     params = encoders.choose(kind, params, text_encoders(), os.environ.get("TEXT_ENCODER", "regular"), encoder_think)
     placement = hub.placement(body.get("placement"), kind=kind)
     if kind == "long" and (params.get("last_image") or params.get("last_same") or params.get("last_frame_from")):
