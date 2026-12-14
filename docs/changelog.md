@@ -46,7 +46,9 @@ by itself on a Mac and a DGX Spark. The new parts are optional installs on a DGX
 - **Learn** has lessons for every room and every app, a search box and a list of goals that opens the right lesson.
 - **Undo and Redo** in the tools, the Editor, Nodes, Slate, Sound, Music and Graphics; **one picker** for every tool:
   the whole Library, search and upload.
-- **Updates**: a Windows-only setup step no longer stops a Mac's or a DGX Spark's update.
+- **Updates**: a Windows-only setup step no longer stops a Mac's or a DGX Spark's update. An install checked out at a
+  release tag or a commit (a detached checkout) no longer stops at "Updates are paused": the Updates page offers the
+  update, and **Update and restart** puts the install back on `main`. It is never moved by itself.
 
 ## New in 4.5.0 (2026-11-15)
 

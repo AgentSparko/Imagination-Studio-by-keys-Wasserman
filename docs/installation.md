@@ -467,8 +467,10 @@ that tracks another remote, or a local branch, is not updated from the app.
 **Automatic updates** is on by default, so an install stays on the latest version: Studio checks every six hours while
 it is open and installs when its queue and render engine are idle. Turn it off in Settings → Updates; the setting is
 saved for this installation. Updates preserve projects, media,
-models and runtime environments. Updates only move the branch forward: local code changes, untracked files, commits
-of your own that are not on GitHub, or a detached checkout pause updates without discarding work. Updates requiring changes to installation
+models and runtime environments. Updates only move the branch forward: local code changes, untracked files or commits
+of your own that are not on GitHub pause updates without discarding work. An install checked out at a release tag or
+a commit instead of a branch (a detached checkout) is not updated by itself: **Update and restart** on the Updates
+page moves it to the latest `main`, and it follows `main` from then on. Updates requiring changes to installation
 dependencies show a message asking you to run the installer first, as 3.1 to 3.2 does: `git pull && bash
 oneshot-setup.sh --upgrade` in the clone (on a Mac or a DGX Spark), then restart the app (quit and reopen the Mac
 app, or `bash scripts/app.sh`). See *Upgrade an existing install* under each build.
