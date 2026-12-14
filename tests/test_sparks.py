@@ -270,6 +270,10 @@ def test_what_a_worker_can_render_decides_what_it_is_given():
     chosen = {"prompt": "x", "text_encoder": "qwen3vl_32b_heretic_minimax_h3_nvfp4.safetensors", "text_encoder_chosen": "auto"}
     assert sparks.capable("video", chosen, plain) == "" and sparks.capable("video", chosen, {**plain, "platform": "mac"}) == ""
     assert sparks.as_asked(chosen) == {"prompt": "x"}
+    # what was read from the prompt's meaning, or said by whoever queued it, goes with the clip: the worker's words would miss it
+    assert sparks.as_asked({**chosen, "text_encoder_why": "words"}) == {"prompt": "x"}
+    assert sparks.as_asked({**chosen, "text_encoder_why": "meaning"}) == {"prompt": "x", "mature": True}
+    assert sparks.as_asked({**chosen, "text_encoder_why": "asked"}) == {"prompt": "x", "mature": True}
     named = {**chosen, "text_encoder_chosen": None}
     assert "text encoder" in sparks.capable("video", named, plain) and sparks.as_asked(named) is named
     assert "FastH3" in sparks.capable("video", {}, {}) and "only single clips" in sparks.capable("scout", {}, plain)

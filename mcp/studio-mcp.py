@@ -84,8 +84,12 @@ TOOLS = [
                                                 "description": "Ref2VA (slow: 20 passes, about 15 minutes for 5 s at sharp; only when asked for): up to 9 Library pictures the clip takes its people, things and places "
                                                                "from; the prompt must name them <Picture 1>, <Picture 2>... in this "
                                                                "order (\"<Picture 1> walks beside <Picture 2>\"); no first_frame then"},
+                                 "mature": {"type": "boolean", "description": "true when what the filmmaker asked for is violent, gory, sexual between adults or "
+                                                                              "otherwise adult in meaning, even where the prompt's own words are mild; false when it "
+                                                                              "plainly is not (a blood orange, a photo shoot). The studio chooses the text encoder from "
+                                                                              "it. Leave it out when unsure: the studio then reads the prompt itself"},
                                  "text_encoder": {"type": "string", "description": "leave it out: the studio chooses (the heretic encoder for violent "
-                                                                                   "or mature action, the regular one otherwise). Name a file from "
+                                                                                   "or adult content, the regular one otherwise). Name a file from "
                                                                                    "studio_state's text_encoders, or regular, only when the filmmaker "
                                                                                    "asks for one; the clip stays on FastH3 at the chosen preset and quality"},
                                  "looks": {"type": "array", "items": {"type": "string"},
@@ -122,6 +126,8 @@ TOOLS = [
                                  "first_frame": {"type": "string", "description": "Library path of the opening picture"},
                                  "preset": {"type": "string", "description": "a preset from studio_state"},
                                  "quality": {"type": "string", "description": "a quality from studio_state"},
+                                 "mature": {"type": "boolean", "description": "as queue_clip's: true when what was asked for is violent, gory, sexual between "
+                                                                              "adults or otherwise adult in meaning, false when it plainly is not; leave out when unsure"},
                                  "seed": {"type": "integer"}, "title": {"type": "string"}}, ("prompt", "total_seconds"))},
     {"name": "restyle_clip", "description": "Make a Library clip again in a new look, in three steps: its first frame redrawn in the look, "
                                             "its motion read by Motion Previs, then the clip made from its depth layer and the new frame "
@@ -664,7 +670,7 @@ def run(name: str, args: dict):
         made = call("POST", "/api/slate/picture-prompt", body)
         return {k: made.get(k) for k in ("prompt", "aspect", "width", "height", "model")}
     if name == "queue_clip":
-        params = {k: args[k] for k in ("prompt", "preset", "quality", "seconds", "seed", "text_encoder") if args.get(k) not in (None, "")}
+        params = {k: args[k] for k in ("prompt", "preset", "quality", "seconds", "seed", "text_encoder", "mature") if args.get(k) not in (None, "")}
         if "quality" not in params and not call("GET", "/api/state").get("turbo"):
             params["quality"] = "fh8"  # without MiniMax H3 Turbo the clip goes to FastH3
         if args.get("image_prompt"):
@@ -699,7 +705,7 @@ def run(name: str, args: dict):
         params = {k: args[k] for k in ("image", "prompt", "image_model", "seed") if args.get(k) not in (None, "")}
         return job_summary(call("POST", "/api/jobs", {"kind": "edit", "title": args.get("title") or "agent: edit", "params": params}))
     if name == "queue_long":
-        params = {k: args[k] for k in ("prompt", "total_seconds", "segment_seconds", "beats", "preset", "quality", "seed") if args.get(k) not in (None, "")}
+        params = {k: args[k] for k in ("prompt", "total_seconds", "segment_seconds", "beats", "preset", "quality", "seed", "mature") if args.get(k) not in (None, "")}
         if args.get("first_frame"):
             params["image"] = args["first_frame"]
         return job_summary(call("POST", "/api/jobs", {"kind": "long", "title": args.get("title") or "agent: long take", "params": params}))

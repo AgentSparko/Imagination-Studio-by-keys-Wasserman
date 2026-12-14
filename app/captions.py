@@ -118,9 +118,11 @@ def _vision(picture: Path, endpoint: str, model: str, ask: str = ASK) -> str:
         return json.loads(answer.read())["choices"][0]["message"]["content"]
 
 
-def ask_words(ask: str, limit: int = 700) -> str:
+def ask_words(ask: str, limit: int = 700, timeout: int = 120, load: bool = False) -> str:
     """The local model's answer to a question in words alone, asked only of a model that is loaded: the Studio's own
-    engine is never loaded for it (Busy then), so a question costs seconds or nothing. Only a local model is used."""
+    engine is never loaded for it (Busy then), so a question costs seconds or nothing. Only a local model is used.
+    With ``load`` the Studio's engine is loaded for the question when no job holds its memory (about half a minute on a
+    DGX Spark); while a job holds it the answer is still Busy."""
 
     import qa
     brain = qa.default_brain()
@@ -129,13 +131,13 @@ def ask_words(ask: str, limit: int = 700) -> str:
     def post(base: str, name: str) -> str:
         body = json.dumps({"model": name, "temperature": 0, "max_tokens": limit, "messages": [{"role": "user", "content": ask}]}).encode()
         request = urllib.request.Request(base.rstrip("/") + "/chat/completions", body, {"Content-Type": "application/json"})
-        with urllib.request.urlopen(request, timeout=120) as answer:
+        with urllib.request.urlopen(request, timeout=timeout) as answer:
             return json.loads(answer.read())["choices"][0]["message"]["content"]
 
     try:
         engine = qa.bolt_engine(endpoint)
         if engine is not None:
-            if not engine.engine().loaded():
+            if not load and not engine.engine().loaded():
                 raise Busy(f"the Studio's {engine.NAME} is not loaded")
             with engine.request(wait=False) as live:
                 return post(live, model or qa.engine_model())

@@ -433,7 +433,8 @@ function sharpCreate() { if (isRef()) C.start = "text";
 /* ---------- Keys and Wasserman LoRA Hub ---------- */
 // what a job carries: the picked LoRAs that are installed on this machine
 // another text encoder file found on this machine, picked by its file name ("" is the model's own)
-const encoderOf = () => C.textEncoder === "__own" ? String(C.textEncoderPath || "").trim() : (S && (S.text_encoders || []).includes(C.textEncoder)) ? C.textEncoder : "";
+const encoderOf = () => C.textEncoder === "__own" ? String(C.textEncoderPath || "").trim() : (S && (S.text_encoders || []).includes(C.textEncoder)) ? C.textEncoder
+  : C.textEncoder === "regular" && S && S.text_encoder_auto ? "regular" : "";  // "": the studio chooses where it can (encoders.py)
 const encoderName = f => f.split("/").pop().replace(/\.safetensors$/, "").replace(/^qwen3vl_32b_minimax_h3_/, "").replace(/[_-]+/g, " ");
 const lorasOf = obj => (obj.loras || []).filter(p => LORAS.some(r => r.id === p.id && r.installed));
 // A LoRA made for one job on the reference model (Character Swap, Lineart Anime, Keyframe Animation): what the clip
@@ -589,7 +590,7 @@ function videoControls(after) {
       el("div", { class: "note" }, "Multiples of 32, each side " + S.custom.sides[0] + " to " + S.custom.sides[1] + ", at most 1344 × 768 pixels in all. No time estimate for a custom size.")) : null,
     loraHub(C, () => { C.prompt = ""; }),
     el("label", {}, "Text encoder"),
-    choice(C, "textEncoder", { "": ["Regular", "MiniMax H3's own"], ...Object.fromEntries((S.text_encoders || []).map(f => [f, [encoderName(f), "a file in this machine's text_encoders folder"]])), "__own": ["Your own", "a text encoder file you choose"] }, changed, true),
+    choice(C, "textEncoder", { ...(S.text_encoder_auto ? { "": ["Automatic", "the studio chooses for each clip"], regular: ["Regular", "MiniMax H3's own, for every clip"] } : { "": ["Regular", "MiniMax H3's own"] }), ...Object.fromEntries((S.text_encoders || []).map(f => [f, [encoderName(f), "a file in this machine's text_encoders folder"]])), "__own": ["Your own", "a text encoder file you choose"] }, changed, true),
     C.textEncoder === "__own" ? el("div", {}, bind(C, "textEncoderPath", el("input", { placeholder: S.platform === "spark" ? "name of a .safetensors file in ComfyUI's text_encoders folder" : "/path/to/your-text-encoder.safetensors" })),
       el("div", { class: "note" }, "Any MiniMax H3 text encoder file on this machine. The Studio does not provide, check or recommend it: the file, its license and what you make with it are your own choice and responsibility.")) : null,
     !S.x2 ? null : el("div", {}, el("label", {}, "Upscale"), el("label", { class: "switch" }, two, el("span", {}, "2x upscale", el("small", {}, UPSCALED[C.res] ? "2x decoder → " + UPSCALED[C.res][1] + ", about 10 s more" : "already part of this output")))));

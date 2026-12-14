@@ -162,7 +162,8 @@ sizes above 864x480, a last frame with the Qwen scout route in one job, and *mak
 From the scripts, `TEXT_ENCODER` may be the path of another MiniMax H3 text encoder file (on a DGX Spark, the name
 of a file in ComfyUI's `text_encoders` folder); unset, it is MiniMax's own. On the Mac FastH3 then runs on the MLX
 engine, not the native one.
-In the app, *Text encoder* is *Regular* (MiniMax H3's own), any file found in the `text_encoders` folder beside the
+In the app, *Text encoder* is *Regular* (MiniMax H3's own; where the second encoder is installed, *Automatic* chooses
+between the two for each clip, see the [user guide](user-guide.md)), any file found in the `text_encoders` folder beside the
 model (by its file name), or *Your own*: the path of a MiniMax H3 text encoder file on your machine (on a DGX Spark,
 the name of a file in ComfyUI's `text_encoders` folder). The Studio ships MiniMax H3's own text encoder and no other.
 On a DGX Spark or an RTX Pro 6000 the installer adds one third-party file when you ask for it

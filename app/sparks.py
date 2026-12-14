@@ -387,11 +387,14 @@ def word_of(platform: str | None) -> str:
 def as_asked(params: dict) -> dict:
     """A job's settings without a text encoder this machine chose by itself when the clip was queued (encoders.choose,
     "text_encoder_chosen": "auto"): nobody asked for that file, so a worker is never refused for lacking it, and a worker
-    given the clip chooses again from its own files. A text encoder the person or the agent named is kept."""
+    given the clip chooses again from its own files. What was read from the prompt's meaning, or said by whoever queued
+    the clip, goes with it ("mature"), since the worker's own words-only reading would miss it. A text encoder the
+    person or the agent named is kept."""
 
     if params.get("text_encoder_chosen") != "auto":
         return params
-    return {key: value for key, value in params.items() if key not in ("text_encoder", "text_encoder_chosen")}
+    kept = {key: value for key, value in params.items() if key not in ("text_encoder", "text_encoder_chosen", "text_encoder_why")}
+    return {**kept, "mature": True} if params.get("text_encoder_why") in ("meaning", "asked") else kept
 
 
 def capable(kind: str, params: dict, info: dict | None, spark: bool = True) -> str:

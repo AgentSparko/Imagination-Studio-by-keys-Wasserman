@@ -98,9 +98,18 @@ are in the folded **Advanced** section under them, whose line reads *Advanced ·
 (LoRAs), text encoder*. Click it to open it; it is already open when a look, a text encoder, a custom size or a
 number of passes is set.
 
-When the text encoder is left as it is, the Studio chooses one for each FastH3 clip from text or a first frame: a clip
-whose prompt has violent or mature action runs with the second MiniMax H3 text encoder, where it is installed, and
-every other clip keeps the regular one. No installer adds that file unless you ask for it: on a DGX Spark or an RTX
+When the text encoder is left on *Automatic*, the Studio chooses one for each FastH3 clip from text or a first frame:
+a clip with violent action, nudity or sex between adults, hard drug use or self-harm runs with the second MiniMax H3
+text encoder, where it is installed, and every other clip keeps the regular one. It reads the prompt's words first.
+Where the words say nothing it reads the meaning with the local model, so "she fires at him and he goes down" is
+caught as well as "gunfire"; nothing leaves this machine. That takes under a second on a DGX Spark while the model is
+loaded. When it is not, the model is loaded for a prompt with a word that could go either way (fires, a blade, a bed,
+a needle), which holds the clip in *queueing* for about half a minute; an everyday prompt is not held up, and a prompt
+queued while a render holds the model's memory is read by its words alone. `STUDIO_ENCODER_READ` changes this:
+`always` loads the model for every prompt, `loaded` never loads it, `words` asks no model. The agent says what a clip
+is when it queues one, from what you asked it for. The clip's log
+says how the encoder was chosen. *Regular* keeps MiniMax H3's own encoder for every clip. The second encoder is never
+chosen for sexual content when the prompt names a child or a teenager. No installer adds that file unless you ask for it: on a DGX Spark or an RTX
 Pro 6000 run `bash oneshot-setup-spark.sh --uncensored-encoder`, or tick *Uncensored text encoder* in the install
 checklist (15.7 GB, a third party's file; see [Installation](installation.md)). It needs an NVIDIA Blackwell GPU, so
 a Mac keeps the regular encoder for every clip.

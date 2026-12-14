@@ -1304,6 +1304,22 @@ def image_model_env(params: dict) -> dict:
     return {"IMAGE_MODEL": name}
 
 
+ENCODER_READ = os.environ.get("STUDIO_ENCODER_READ", "hints").strip().lower()
+
+
+def encoder_think(ask: str, load: bool = False) -> str:
+    """A question about a prompt's meaning (encoders.judged), answered by the local model: under a second on a DGX Spark
+    when it is loaded. When it is not, the Studio's engine is loaded for the question (about half a minute, unless a job
+    holds its memory) as STUDIO_ENCODER_READ says: "hints" (the default) for a prompt with a word that could go either
+    way (``load``), "always" for every prompt, "loaded" never, and "words" asks no model at all. Raises when it cannot
+    be asked."""
+
+    if ENCODER_READ == "words":
+        raise RuntimeError("the prompt's meaning is not read here (STUDIO_ENCODER_READ=words)")
+    import captions
+    return captions.ask_words(ask, limit=200, timeout=20, load=ENCODER_READ == "always" or load and ENCODER_READ != "loaded")
+
+
 def text_encoders() -> dict[str, str]:
     """Other MiniMax H3 text encoder files found on this machine: file name -> what TEXT_ENCODER is set to for it.
     A file put in the text_encoders folder beside the model (on a Spark, ComfyUI's own folder) is offered by name."""
@@ -2640,7 +2656,7 @@ def local_ram_need(job: dict) -> int | None:
         card = memory_guard.device()
         if (room.get("route") == "int8" and card and card["total_mb"] >= 96000
                 and memory_guard.room_budget_mb() is None and not found and not params.get("loras")
-                and not params.get("text_encoder") and os.environ.get("TEXT_ENCODER", "regular") in ("", "regular")
+                and params.get("text_encoder") in (None, "", "regular") and os.environ.get("TEXT_ENCODER", "regular") in ("", "regular")
                 and os.environ.get("SPARK_ENGINE", "tensorfold") == "tensorfold"
                 and sized.get("SPARK_BASE") != "h3" and os.environ.get("SPARK_BASE") != "h3"
                 and frames <= 243 and (room.get("rows") or 0) <= 75336
@@ -2757,6 +2773,8 @@ def perform_job(job: dict, worker: dict | None = None) -> None:
             if job["kind"] == "qualification" or gpu_kind and local_bounded:
                 if WINCUDA and windows_runtime.release_native():
                     job["log"] += "[studio] Native ComfyUI was unloaded before the bounded recipe.\n"
+        if job["params"].get("text_encoder_chosen") == "auto" and "text encoder:" not in job["log"]:
+            job["log"] += encoders.note(job["params"])
         # a Drama 3 server kept loaded after a voice take (voice.py) never stands beside a render here, nor MiniMax Music 3
         # kept loaded after a song (music.py): each is unloaded before any other job of this machine's queue
         if job["kind"] not in ("voice", "export", "soundtrack", "finish", "graphics", "hlg") and worker is None and not job.get("remote"):
@@ -2954,6 +2972,7 @@ def state() -> dict:
             "ref_media": ref2va_ready(), "reference_video_limit": REFERENCE_VIDEO_LIMIT,
             "reference_audio_limit": REFERENCE_AUDIO_LIMIT, "reference_total": REFERENCE_TOTAL,
             "text_encoders": sorted(text_encoders()),
+            "text_encoder_auto": encoders.HERETIC in text_encoders(),  # a clip's encoder is chosen for it (encoders.py)
             # the picture models installed here, in the order the page offers them (IMAGE_MODELS)
             "image_models": [{"id": k, "label": IMAGE_MODELS[k][0], "note": IMAGE_MODELS[k][1]} for k in image_models()], "sharp": SHARP if "sharp" in PRESETS and "fh8" in QUALITIES else None, "custom": {"sides": CUSTOM_SIDES, "pixels": CUSTOM_PIXELS, "steps": CUSTOM_STEPS},
             "platform": machine()[0], "platform_label": machine()[1],
@@ -3317,8 +3336,9 @@ def queue_job(body: dict) -> dict:
         raise HTTPException(400, "unknown job kind")
     if WINCUDA and windows_cuda.unsupported(kind):  # refused when queued, with the reason: never sent to WSL or bash
         raise HTTPException(501, windows_cuda.unsupported(kind))
-    # a clip with violent or mature action gets the heretic text encoder when nobody named one (encoders.py)
-    params = encoders.choose(kind, params, text_encoders(), os.environ.get("TEXT_ENCODER", "regular"))
+    # a clip with violent or adult content gets the heretic text encoder when nobody named one (encoders.py): by what
+    # whoever queued it says, by the prompt's words, then by its meaning as a loaded local model reads it
+    params = encoders.choose(kind, params, text_encoders(), os.environ.get("TEXT_ENCODER", "regular"), encoder_think)
     placement = hub.placement(body.get("placement"), kind=kind)
     if kind == "long" and (params.get("last_image") or params.get("last_same") or params.get("last_frame_from")):
         raise HTTPException(400, "a last frame is for single clips: a long video is a chain of clips")

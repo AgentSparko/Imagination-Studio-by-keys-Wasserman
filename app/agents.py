@@ -2527,7 +2527,8 @@ LOCAL_HINTS = {
                     "preset": "leave out unless a size is asked for; 'small' is 864x480"},
     "queue_clip": {"quality": "leave out (FastH3 4 passes, the fastest) unless the filmmaker names a quality",
                    "preset": "leave out unless a size is asked for; 'small' is 864x480",
-                   "seconds": "the length asked for; 22 frames is 0.92 s, the shortest"},
+                   "seconds": "the length asked for; 22 frames is 0.92 s, the shortest",
+                   "mature": "true when what is asked for is violent, gory, sexual between adults or otherwise adult in meaning; false when it plainly is not; leave out when unsure"},
     "queue_long": {"quality": "leave out (FastH3 4 passes, the fastest) unless the filmmaker names a quality"},
     "queue_edit": {"image_model": "leave out (Qwen 2.1 Turbo) unless the filmmaker names a model"},
 }

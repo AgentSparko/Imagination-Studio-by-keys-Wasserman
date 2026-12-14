@@ -31,8 +31,11 @@ by itself on a Mac and a DGX Spark. The new parts are optional installs on a DGX
 - **The agent**: "Not sure what to make?" offers a kind of piece, a feel and a length, then three ideas, or the agent
   asks you questions first. It keeps characters steady with first frames at the Wasserman Sharp Spec, and has Remake,
   Fix far faces and a trim as tools.
-- **The text encoder is chosen for a clip**: where a second MiniMax H3 text encoder is installed, a clip whose prompt
-  describes violent action runs with it and every other clip keeps the regular one. A named encoder is always kept.
+- **The text encoder is chosen for a clip**: where a second MiniMax H3 text encoder is installed, a clip with violent
+  action, nudity or sex between adults, hard drug use or self-harm runs with it and every other clip keeps the regular
+  one. The studio reads the prompt's words, then its meaning with the local model when one is loaded, and the agent
+  says what a clip is when it queues one. Text encoder on the Create page is Automatic or Regular; a named encoder is
+  always kept.
   On a DGX Spark or an RTX Pro 6000 the installer adds that file when you ask for it (`--uncensored-encoder`, or its
   row in the list): it is not part of `--all` and starts unticked.
 - **Export** has a Loudness choice (online, -14 LUFS, or as mixed), and a clip with no sound, such as a title card, no
