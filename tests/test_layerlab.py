@@ -140,6 +140,7 @@ def test_a_track_takes_candidates_the_find_has(lab):
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 def test_a_held_picture_keeps_its_frames_past_the_sound(tmp_path):
+    pytest.importorskip("cv2")  # the engine's frame helpers import OpenCV, which a run without the engines has not got
     sys.path.insert(0, str(ROOT / "spark/layerlab"))
     import numpy as np
     import frames
