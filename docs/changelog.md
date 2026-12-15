@@ -7,8 +7,10 @@ Historical release notes, retained as written for provenance. Old install comman
 ## New in 5.0.0 (2026-12-14)
 
 **Change a clip you already made**, **notes the agent carries out**, and **one room for every app and look**. The
-engines are the same as 4.2.1's, and so is the carrier image. To update, `git pull` and restart; the updater does this
-by itself on a Mac and a DGX Spark. The new parts are optional installs on a DGX Spark or an NVIDIA GPU: run
+engines are the same as 4.2.1's, and so is the carrier image. To update from 4.5.0 or earlier, run
+`git pull && bash oneshot-setup.sh --upgrade` in the Studio's folder, then restart it (on Windows: `git pull`, then
+run the setup again). The Updates page shows this command instead of installing, because the installer changed;
+later updates install from the page as before. The new parts are optional installs on a DGX Spark or an NVIDIA GPU: run
 `bash oneshot-setup-spark.sh` and tick them in its list, or name them (`--remake`, `--layers`, `--faces`, `--yue2-ftw`).
 
 - **Remake**: re-shoot a clip with Viggle Remake. Say who a person becomes, or what changes, and press one button:
